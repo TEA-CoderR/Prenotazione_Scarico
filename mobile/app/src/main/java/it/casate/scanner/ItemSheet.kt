@@ -407,7 +407,8 @@ private fun MainActivity.urgentBlock(body: LinearLayout, p: Pending, v: Verdict,
     val note = ui.text("", 12f, C.MUTED).apply { gravity = Gravity.CENTER }
     val upd = { note.text = colli(p.boxes) + (pack?.let { " = ${n(it * p.boxes)} pz" } ?: "") }
     upd()
-    box.addView(Stepper(ui, { p.boxes }, { p.boxes = it }, 1, 56, 36f, "Quanti colli?", onChange = upd, onDone = {}).view, ui.lp(top = 10))
+    // onDone redraws the card so the "Salva · n" / "Ordina urgenza · n" button shows the new number
+    box.addView(Stepper(ui, { p.boxes }, { p.boxes = it }, 1, 56, 36f, "Quanti colli?", onChange = upd, onDone = { showItem() }).view, ui.lp(top = 10))
     box.addView(note, ui.lp(top = 8))
     body.addView(box, ui.lp(top = 12))
     if (info != null && (info.stock ?: 0.0) <= 0) body.addView(ui.text("Lo scaffale è vuoto", 12f, C.RED_INK, ui.bold), ui.lp(top = 8))
