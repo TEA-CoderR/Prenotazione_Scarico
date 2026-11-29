@@ -128,6 +128,12 @@ class Api(private val ctx: Context) {
 
     fun fetchList(): ServerView = keepView(request("GET", "/api/scanner/list").second)
 
+    /** The store's past lists (newest first) with what the purchasing office ordered: «Ordini passati». */
+    fun fetchHistory(weeks: Int = 12): List<ListState> {
+        val a = JSONObject(request("GET", "/api/scanner/history?weeks=$weeks").second).optJSONArray("lists") ?: return emptyList()
+        return (0 until a.length()).mapNotNull { parseHistoryList(a.optJSONObject(it)) }
+    }
+
     /** Sends the queued changes; returns the server's list after them. */
     fun pushLines(lines: Collection<Line>): ServerView {
         val a = JSONArray()
@@ -222,6 +228,8 @@ class Api(private val ctx: Context) {
             updatedAt = if (o.has("at")) o.optLong("at") else time(str(o, "updatedAt")),
         )
 
+        fun parseHistoryList(o: JSONObject?): ListState? = parseList(o)
+
         private fun parseList(o: JSONObject?): ListState? {
             o ?: return null
             val lines = ArrayList<Line>()
@@ -229,18 +237,25 @@ class Api(private val ctx: Context) {
             val fb = o.optJSONObject("feedback")?.let { f ->
                 val boxes = HashMap<String, Int>()
                 val notes = HashMap<String, String>()
+                val results = HashMap<String, Feedback.Result>()
                 f.optJSONObject("lines")?.let { m ->
                     for (k in m.keys()) {
                         val x = m.optJSONObject(k) ?: continue
                         boxes[k] = x.optDouble("boxes", 0.0).toInt()
                         x.optString("note").takeIf { it.isNotEmpty() }?.let { notes[k] = it }
+                        val st = str(x, "status")
+                        val sub = str(x, "subEan")
+                        if (st != null || sub != null) results[k] = Feedback.Result(
+                            st.orEmpty(), str(x, "supplier").orEmpty(), str(x, "why").orEmpty(),
+                            if (x.has("pieces") && !x.isNull("pieces")) x.optDouble("pieces") else null,
+                            sub.orEmpty(), str(x, "subName").orEmpty())
                     }
                 }
                 val del = ArrayList<Pair<String, String>>()
                 f.optJSONArray("deliveries")?.let { a ->
                     for (i in 0 until a.length()) a.optJSONObject(i)?.let { del.add(Pair(it.optString("supplier"), it.optString("when"))) }
                 }
-                Feedback(boxes, notes, del)
+                Feedback(boxes, notes, del, results, time(str(f, "orderedAt")))
             }
             return ListState(
                 id = o.optInt("id"), week = o.optString("week"), status = o.optString("status"),

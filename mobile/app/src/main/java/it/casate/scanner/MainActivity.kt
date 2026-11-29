@@ -51,7 +51,7 @@ class MainActivity : Activity() {
     internal val main = Handler(Looper.getMainLooper())
     private var tones: ToneGenerator? = null
 
-    internal enum class Tab { SCAN, LIST, TASKS, REQUESTS, VOLANTINO }
+    internal enum class Tab { SCAN, LIST, TASKS, REQUESTS, VOLANTINO, HISTORY }
     internal var tab = Tab.SCAN
     /** A full-screen page over the tabs (pairing, counting): scans are ignored there. */
     internal var fullScreen = false
@@ -319,6 +319,7 @@ class MainActivity : Activity() {
             countBack != null -> { val b = countBack!!; countBack = null; b() }
             !api.paired -> super.onBackPressed()
             tab == Tab.SCAN && searchExit != null -> searchExit!!()
+            tab == Tab.HISTORY -> historyBack()
             tab != Tab.SCAN -> { reqFilter = null; go(Tab.SCAN) }
             else -> super.onBackPressed()
         }
@@ -344,6 +345,7 @@ class MainActivity : Activity() {
             Tab.TASKS -> tasksTab()
             Tab.REQUESTS -> requestsTab()
             Tab.VOLANTINO -> volantinoTab()
+            Tab.HISTORY -> historyTab()
         }
         col.addView(content, ui.lp(h = 0, weight = 1f))
         statusBar(dark = true)

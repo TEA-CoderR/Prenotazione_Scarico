@@ -226,6 +226,90 @@ MARK_JS = """() => {
 }"""
 
 
+# 8 · past orders (Ordini passati): one week, what was ordered, substituted, not ordered and why
+def _hrow(ph, cls, name, sub, sub_cls, qty, unit="colli", qty_cls="", mk_=None):
+    at = f' data-mk="{mk_}"' if mk_ else ""
+    return (f'<div style="display:flex;gap:12px;align-items:flex-start;padding:11px 10px 11px 12px;border-top:1px solid #E9EDF3"{at}>'
+            f'<div class="ph {cls}" style="width:40px;height:40px">{ph}</div><div class="mid"><div class="nm" style="font-weight:500;-webkit-line-clamp:1">{name}</div>'
+            f'<div class="sb {sub_cls}" style="white-space:normal">{sub}</div></div>'
+            f'<div style="text-align:right;flex:none"><div class="mono {qty_cls}" style="font-weight:700;font-size:15px">{qty}</div>'
+            f'<div style="font-size:11px;color:#5B6478">{unit}</div></div></div>')
+
+
+def _hnums(a, b, c, d):
+    def one(n, lbl, col):
+        return (f'<div style="flex:1"><div class="mono" style="font-weight:700;font-size:20px;color:{col if n else "#8A93A6"}">{n}</div>'
+                f'<div style="font-size:11px;color:#5B6478">{lbl}</div></div>')
+    return ('<div style="display:flex;gap:6px;margin-top:10px">' + one(a, "ordinati", "#0B6B4B") + one(b, "sostituiti", "#1D4FD8")
+            + one(c, "ridotti", "#7A5300") + one(d, "non ordinati", "#B42318") + '</div>')
+
+
+def _hbar(a, b, c, d):
+    parts = [(a, "#0E9F6E"), (c, "#F5A524"), (b, "#2F6BFF"), (d, "#D92D20")]
+    return ('<div style="display:flex;height:6px;border-radius:999px;overflow:hidden;background:#E8ECF3;margin-top:10px">'
+            + "".join(f'<i style="flex:{n};background:{col}"></i>' for n, col in parts if n) + '</div>')
+
+
+def _hseg(on, counts):
+    cells = []
+    for i, (lbl, n, col) in enumerate(zip(("Tutti", "Ordinati", "Sostituiti", "Non ordinati"), counts,
+                                          ("#0B1220", "#0B1220", "#1D4FD8", "#B42318"))):
+        sel = i == on
+        cells.append(f'<div style="flex:1;text-align:center;padding:6px 2px;border-radius:11px;{"background:#fff;" if sel else ""}">'
+                     f'<div class="mono" style="font-weight:700;font-size:16px;color:{col}">{n}</div>'
+                     f'<div style="font-size:11px;color:{"#0B1220" if sel else "#5B6478"};font-weight:{700 if sel else 500}">{lbl}</div></div>')
+    return '<div style="display:flex;background:#E8ECF3;border-radius:14px;padding:3px;margin:12px 14px 0">' + "".join(cells) + '</div>'
+
+
+SCREENS["guide_history"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">Ordini · Sett. 47</div>'
+    '<div class="s">16–22 nov · ordinato 23/11</div></div></div>'
+    '<div class="card" style="margin:12px 14px 0;border-radius:18px" data-mk="1">'
+    '<div class="cap" style="margin:0">48 ARTICOLI CHIESTI</div>' + _hnums(38, 3, 3, 4) + _hbar(38, 3, 3, 4)
+    + '<div style="display:flex;gap:8px;align-items:center;border-top:1px solid #E9EDF3;margin-top:12px;padding-top:10px;font-size:12px;font-weight:600">'
+      '<span style="color:#5B6478">🚚</span>MELONI 20&nbsp;&nbsp; PETRILLO 14&nbsp;&nbsp; NEW GRIECO 7</div></div>'
+    + '<div data-mk="2">' + _hseg(3, (48, 41, 3, 4)) + '</div>'
+    + '<div style="margin:12px 14px 0;background:#fff;border:1px solid #E1E6EF;border-radius:18px;overflow:hidden">'
+    + _hrow("PR", "o", "PRIL GEL LAVASTOVIGLIE 30 LAV", "Nessun grossista lo aveva questa settimana", "or", "2 → 0", mk_=3)
+    + _hrow("SV", "o", "SVELTO PIATTI ACETO 1000 ML", "Non ordinato: scorta per ~95 giorni", "or", "1 → 0")
+    + _hrow("DX", "o", "DIXAN PULITO 40 MISURINI", "Lo aveva solo un grossista che questa settimana non usiamo", "or", "3 → 0")
+    + _hrow("CC", "o", "COCCOLINO CREATIONS 37 LAV", "Nessun grossista lo aveva questa settimana", "or", "1 → 0")
+    + '</div>'
+    + '<div style="text-align:center;font-size:12px;color:#8A93A6;margin-top:10px">Tocca un articolo per la scheda</div>'
+)
+
+SCREENS["guide_history_sub"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">Ordini · Sett. 47</div>'
+    '<div class="s">16–22 nov · ordinato 23/11</div></div></div>'
+    + _hseg(0, (48, 41, 3, 4))
+    + '<div style="margin:12px 14px 0;background:#fff;border:1px solid #E1E6EF;border-radius:18px;overflow:hidden">'
+    + _hrow("NI", "b", "NICKY MAGIA NATALE 4 ROT.", "Al suo posto: NICKY ELITE 6 ROTOLI · da MELONI · 24 pz", "bl", "2", mk_=1)
+    + _hrow("LY", "b", "LYSOFORM NUOVO 750 ML", "Al posto di LYSOFORM CLASSICO 750 ML · da PETRILLO", "bl", "1")
+    + _hrow("AC", "o", "ACE GENTILE 2 LT", "Ridotto da 4 a 2: già in arrivo 2 colli", "am", "4 → 2", qty_cls="am", mk_=2)
+    + _hrow("ML", "g", "MASTROLINDO LIMONE 1000 ML", "Ordinato da MELONI · 36 pz", "", "3", mk_=3)
+    + _hrow("CO", "g", "COCCOLINO DILUITO 50 LAV", "Ordinato da NEW GRIECO · 8 pz", "", "2")
+    + _hrow("FX", "g", "FAIRY PLATINUM 22 CAPS", "Arriva da MARLIA (trasferimento tra negozi)", "", "1")
+    + '</div>'
+)
+
+SCREENS["guide_history_weeks"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">Ordini passati</div>'
+    '<div class="s">Ultime 6 settimane · tocca una settimana</div></div></div>'
+    + "".join(
+        f'<div class="card" style="border-radius:18px;margin:12px 14px 0"{(" data-mk=" + chr(34) + mk_ + chr(34)) if mk_ else ""}>'
+        f'<div style="display:flex;align-items:center;gap:8px"><div class="grow"><div style="font-weight:700;font-size:17px">{wk}</div>'
+        f'<div style="font-size:12px;color:#5B6478">{sub}</div></div>'
+        f'<span style="font-size:12px;font-weight:700;padding:5px 12px 5px 10px;border-radius:999px;background:{fill};color:{fg};letter-spacing:.04em">● {st}</span>'
+        f'<span style="color:#8A93A6">›</span></div>'
+        + (_hnums(*n) + _hbar(*n) if n else '<div style="font-size:13px;color:#5B6478;margin-top:10px">L\'ufficio acquisti la sta ordinando</div>')
+        + '</div>'
+        for wk, sub, st, fg, fill, n, mk_ in (
+            ("Sett. 48", "23–29 nov · 52 articoli · inviata 28/11", "IN LAVORAZIONE", "#1D4FD8", "#EAF0FF", None, "1"),
+            ("Sett. 47", "16–22 nov · 48 articoli · ordinato 23/11", "ORDINATO", "#0B6B4B", "#DCF7EC", (38, 3, 3, 4), "2"),
+            ("Sett. 46", "9–15 nov · 44 articoli · ordinato 16/11", "ORDINATO", "#0B6B4B", "#DCF7EC", (40, 1, 2, 1), None),
+            ("Sett. 45", "2–8 nov · 39 articoli · ordinato 9/11", "ORDINATO", "#0B6B4B", "#DCF7EC", (35, 0, 1, 3), None)))
+)
+
 def render(names=None):
     from playwright.sync_api import sync_playwright
     os.makedirs(OUT, exist_ok=True)

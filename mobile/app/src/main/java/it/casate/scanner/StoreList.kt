@@ -18,7 +18,20 @@ data class Line(
     val updatedAt: Long = 0,
 )
 
-data class Feedback(val boxes: Map<String, Int>, val notes: Map<String, String>, val deliveries: List<Pair<String, String>>)
+/**
+ * What the purchasing office did with a sent list. boxes / notes: decided when it checked the list. results: once
+ * the wholesalers were compared (orderedAt > 0) — ordered (supplier, pieces) · missing (why) · transfer · skipped.
+ */
+data class Feedback(
+    val boxes: Map<String, Int>,
+    val notes: Map<String, String>,
+    val deliveries: List<Pair<String, String>>,
+    val results: Map<String, Result> = emptyMap(),
+    val orderedAt: Long = 0,
+) {
+    data class Result(val status: String, val supplier: String = "", val why: String = "", val pieces: Double? = null,
+                      val subEan: String = "", val subName: String = "")
+}
 
 data class ListState(
     val id: Int = 0,
@@ -218,21 +231,9 @@ object Feedbacks {
 
     /** What happened to a sent list, line by line, once the purchasing office has ordered. */
     fun summary(list: ListState): Summary? {
-        val f = list.feedback ?: return null
-        var ordered = 0
-        var reduced = 0
-        var none = 0
-        var sub = 0
-        for (l in list.lines.filter { it.boxes > 0 }) {
-            val got = f.boxes[l.ean]
-            when {
-                l.kind == "sub" -> sub++
-                got == null || got >= l.boxes -> ordered++
-                got <= 0 -> none++
-                else -> reduced++
-            }
-        }
-        return Summary(ordered, reduced, none, sub)
+        list.feedback ?: return null
+        val w = History.week(list)        // same reading as «Ordini passati» (not ordered also when no wholesaler had it)
+        return Summary(w.ordered - w.reduced, w.reduced, w.notOrdered, w.substituted)
     }
 }
 
