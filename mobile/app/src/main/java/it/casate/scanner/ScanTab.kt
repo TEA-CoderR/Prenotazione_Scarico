@@ -168,6 +168,7 @@ internal fun MainActivity.scanTab(): View {
         rest.addView(r, ui.lp(bottom = 12))
     }
     if (catalog != null) rest.addView(volantinoCard(), ui.lp(bottom = 12))
+    if (list.server?.previous != null) rest.addView(historyCard(), ui.lp(bottom = 12))
 
     // scan target: corner marks + moving beam
     val target = FrameLayout(this)

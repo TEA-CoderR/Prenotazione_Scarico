@@ -229,11 +229,36 @@ export async function markReceived(db: Db, id: number, now = new Date()) {
   return listView(s, (await linesOf(db, [id])).get(id) ?? []);
 }
 
+export const FEEDBACK_STATUS = ["ordered", "missing", "transfer", "skipped"] as const;
+
 export const feedbackSchema = z.object({
-  /** ean → boxes actually ordered (0 = not ordered) and a short note ("sostituito con …") */
-  lines: z.record(z.string(), z.object({ boxes: z.number().min(0).max(9999), note: z.string().max(160).optional() })).default({}),
+  /**
+   * ean (as in the store's list) → what the purchasing office did with it.
+   * boxes / note: decided when the office checked the list (0 = not ordered).
+   * The rest comes once the wholesalers were compared (the order is really placed): status, the wholesaler,
+   * why it was not ordered, pieces ordered and the item ordered in its place (Griglia substitute).
+   */
+  lines: z
+    .record(
+      z.string(),
+      z.object({
+        boxes: z.number().min(0).max(9999),
+        note: z.string().max(160).optional(),
+        status: z.enum(FEEDBACK_STATUS).optional(),
+        supplier: z.string().max(80).optional(),
+        why: z.string().max(160).optional(),
+        pieces: z.number().min(0).max(999999).optional(),
+        subEan: z.string().max(20).optional(),
+        subName: z.string().max(120).optional(),
+      }),
+    )
+    .default({}),
   note: z.string().max(400).optional(),
   deliveries: z.array(z.object({ supplier: z.string().max(80), when: z.string().max(40) })).max(30).optional(),
+  /** When the wholesalers were compared (the lines then have a status). */
+  orderedAt: z.string().max(40).optional(),
+  /** Which comparison of the purchasing program wrote it (a later one may replace it, an older one not). */
+  run: z.string().max(40).optional(),
 });
 
 export async function setFeedback(db: Db, id: number, raw: unknown, now = new Date()) {
@@ -246,6 +271,27 @@ export async function setFeedback(db: Db, id: number, raw: unknown, now = new Da
     .returning();
   if (!s) throw new BookingError("NOT_FOUND", "Unknown list");
   return listView(s, (await linesOf(db, [id])).get(id) ?? []);
+}
+
+/**
+ * Scanner side: the store's past lists (before this week's), newest first, with what the purchasing office
+ * ordered — the «Ordini passati» page. Only lists that had something in them.
+ */
+export async function storeHistory(db: Db, entityCode: number | null, now = new Date(), weeks = 12) {
+  const store = needStore(entityCode);
+  const { week } = nextDeadline(now, await getRule(db));
+  const rows = await db
+    .select()
+    .from(storeList)
+    .where(and(eq(storeList.entityCode, store), lt(storeList.week, week), gte(storeList.week, addDays(week, -7 * weeks))))
+    .orderBy(desc(storeList.week));
+  const lines = await linesOf(db, rows.map((r) => r.id));
+  return {
+    week,
+    lists: rows
+      .map((r) => listView(r, (lines.get(r.id) ?? []).filter((l) => l.boxes > 0)))
+      .filter((l) => l.lines.length > 0),
+  };
 }
 
 /** Old lists are kept half a year. */

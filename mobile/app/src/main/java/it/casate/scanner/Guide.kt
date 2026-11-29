@@ -18,6 +18,19 @@ object Guide {
     data class Release(val id: String, val title: String, val pages: List<Page>)
 
     val RELEASES = listOf(
+        Release("2026-11-29", "Ordini passati", listOf(
+            Page("guide_history_weeks", "Ordini passati", listOf(
+                "Dalla home apri «Ordini passati»: una scheda per settimana. Qui la lista è ancora in mano all'ufficio.",
+                "Quando l'ufficio ha ordinato vedi subito quanti articoli sono stati ordinati, sostituiti, ridotti e non ordinati.")),
+            Page("guide_history", "Cosa non è arrivato e perché", listOf(
+                "In alto i numeri della settimana e da quali grossisti arriva la merce.",
+                "Tocca «Non ordinati», «Sostituiti»… per vedere solo quegli articoli.",
+                "Ogni articolo dice perché non è stato ordinato: nessun grossista lo aveva, scorta alta, ecc.")),
+            Page("guide_history_sub", "Ordinati e sostituiti", listOf(
+                "In blu l'articolo ordinato al suo posto (e da chi).",
+                "In giallo i colli ridotti: a destra quanti ne avevi chiesti e quanti sono stati ordinati.",
+                "Gli altri: da quale grossista e quanti pezzi. Tocca un articolo per aprire la sua scheda. Nella scheda, «Salva» ora mostra il numero giusto di colli.")),
+        )),
         Release("2026-11-28", "Aggiornamento di novembre", listOf(
             Page("guide_search", "Cerca per nome", listOf(
                 "Scrivi il nome (anche solo una parte) e premi «Cerca». Il codice a barre funziona come sempre.",

@@ -136,6 +136,9 @@ internal fun MainActivity.tasksTab(): View {
                 c.addView(ui.listRow(ui.iconBadge(Icons.TRUCK, 0xFFF1F4F8.toInt(), C.INK, 40, 20, 2f), d.first, "Scarico ${d.second}"))
             }
         }
+        c.addView(ui.divider())
+        c.addView(ui.listRow(null, "Tutti gli articoli della settimana", "Ordinati, sostituiti, non ordinati e perché", C.MUTED,
+            ui.icon(Icons.NEXT, C.FAINT, 18, 2.2f)) { openHistory(prev.week) })
     }
 
     if (body.childCount == 0) {

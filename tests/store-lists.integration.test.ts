@@ -12,6 +12,7 @@ import {
   putLines,
   setFeedback,
   setRule,
+  storeHistory,
   submitList,
 } from "@/lib/store-lists";
 
@@ -108,6 +109,22 @@ describe.skipIf(!url)("store lists (PostgreSQL)", () => {
     const v = await currentList(db, 1, mon);
     expect(v.previous).toMatchObject({ status: "ordered", feedback: { lines: { "1": { boxes: 1 } } } });
     await expectCode(setFeedback(db, 999, {}, mon), "NOT_FOUND");
+
+    // the wholesalers were compared: status, wholesaler, why not ordered, substitute
+    await setFeedback(db, id, {
+      lines: {
+        "1": { boxes: 1, note: "ridotto", status: "ordered", supplier: "MELONI", pieces: 6 },
+        "2": { boxes: 2, status: "missing", why: "Nessun grossista lo ha questa settimana" },
+        "3": { boxes: 1, status: "ordered", supplier: "PETRILLO", subEan: "800", subName: "NUOVO" },
+      },
+      orderedAt: "2026-11-23T10:00:00Z",
+    }, mon);
+    const h = await storeHistory(db, 1, mon);
+    expect(h.lists.map((l) => l.week)).toEqual(["2026-11-22"]);
+    expect(h.lists[0].feedback).toMatchObject({ orderedAt: "2026-11-23T10:00:00Z", lines: { "2": { status: "missing" }, "3": { subName: "NUOVO" } } });
+    expect((await storeHistory(db, 2, mon)).lists).toEqual([]);
+    await expectCode(setFeedback(db, id, { lines: { "1": { boxes: 1, status: "boh" } } }, mon), "VALIDATION");
+    await expectCode(storeHistory(db, null, mon), "FORBIDDEN");
 
     await setRule(db, { day: 3, time: "12:00" }, mon);
     expect((await currentList(db, 1, mon)).week).toBe("2026-11-25");
