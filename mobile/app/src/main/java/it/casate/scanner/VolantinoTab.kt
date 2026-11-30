@@ -1,13 +1,17 @@
 package it.casate.scanner
 
 import android.app.AlertDialog
+import android.graphics.Color
 import android.view.Gravity
 import android.view.View
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 
 /** The view open on the VOLANTINO page. */
 internal var volFilter = Volantino.Filter.TODO
+/** The department chosen on the VOLANTINO page (null = all, grouped by department). */
+internal var volCat: String? = null
 
 /** VOLANTINO card on the home page: the next promotion and how much is left to prepare, or «not uploaded yet». */
 internal fun MainActivity.volantinoCard(): View {
@@ -87,7 +91,23 @@ internal fun MainActivity.volantinoTab(): View {
     root.addView(seg)
     root.addView(ui.divider())
 
-    val page = Volantino.page(rows, volFilter) { e -> catalog?.find(e)?.name ?: e }
+    val all = Volantino.page(rows, volFilter) { e -> catalog?.find(e)?.name ?: e }
+    // departments of this view: chips under the tabs (tap = only that one, tap again = all)
+    val cats = Volantino.cats(all)
+    if (volCat != null && cats.none { it.first == volCat }) volCat = null
+    if (cats.size > 1) {
+        val chips = ui.row()
+        chips.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10))
+        chips.addView(catChip("Tutti", all.size, volCat == null) { volCat = null; render() })
+        for ((c, n) in cats) chips.addView(catChip(c, n, c == volCat) { volCat = if (c == volCat) null else c; render() },
+            ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
+        root.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setBackgroundColor(C.CANVAS)
+            addView(chips)
+        })
+    }
+    val page = Volantino.inCat(all, volCat)
     val body = ui.col()
     if (page.isEmpty()) {
         val (t, h) = when (volFilter) {
@@ -101,9 +121,13 @@ internal fun MainActivity.volantinoTab(): View {
         e.addView(ui.text(h, 13f, C.MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 4))
         body.addView(e, ui.lp(top = 30))
     }
-    for (r in page) {
-        body.addView(volRow(v, r))
-        body.addView(ui.divider(68))
+    // all departments: one titled group each (A→Z); one department: its items only
+    for ((cat, rs) in if (volCat == null) Volantino.groups(page) else listOf(null to page)) {
+        if (cat != null) body.addView(catHeader(cat, rs.size))
+        for (r in rs) {
+            body.addView(volRow(v, r))
+            body.addView(ui.divider(68))
+        }
     }
     body.addView(ui.text("Solo gli articoli che si ordinano nella lista DETERSIVI · stima dai volantini passati", 11f, C.FAINT)
         .apply { gravity = Gravity.CENTER; setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(16)) })
@@ -208,4 +232,25 @@ private fun MainActivity.addVol(v: VolantinoInfo, r: Volantino.Row, boxes: Int, 
     val old = list.line(line.ean)
     change(if (old != null && old.boxes > 0) line.copy(boxes = maxOf(old.boxes, boxes)) else line)
     if (!quiet) toast("In lista: ${line.name.take(30)} · ${line.boxes} ${colli(line.boxes)}")
+}
+
+/** A department chip: name + number (selected = dark, like the filters of «Ordini passati»). */
+private fun MainActivity.catChip(label: String, n: Int, on: Boolean, onClick: () -> Unit): View {
+    val r = ui.row()
+    r.minimumHeight = ui.dp(36)
+    r.background = if (on) ui.bg(C.INK, 999) else ui.bg(C.CARD, 999, C.LINE2)
+    r.setPadding(ui.dp(12), 0, ui.dp(10), 0)
+    r.addView(ui.text(label, 13f, if (on) Color.WHITE else C.INK, if (on) ui.bold else ui.medium).oneLine())
+    r.addView(ui.num("$n", 12f, if (on) 0xFFC9D3E8.toInt() else C.FAINT), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
+    return ui.tap(r, 999) { r.haptic(); onClick() }
+}
+
+/** Title of a department in the list: «BUCATO» on the left, how many items on the right. */
+private fun MainActivity.catHeader(cat: String, n: Int): View {
+    val h = ui.row()
+    h.setBackgroundColor(C.CANVAS)
+    h.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(6))
+    h.addView(ui.caption(cat), ui.lp(w = 0, weight = 1f))
+    h.addView(ui.text("$n", 12f, C.MUTED, ui.bold))
+    return h
 }

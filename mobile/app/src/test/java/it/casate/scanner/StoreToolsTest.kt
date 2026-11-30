@@ -49,6 +49,34 @@ class StoreToolsTest {
     }
 
     @Test
+    fun volantinoDepartmentsChipsAndGroups() {
+        val v = VolItem(1.49, 54.0, 0, "OTT 26", 48, false)
+        val items = listOf("1" to StoreInfo(vol = v.copy(cat = "BUCATO")), "2" to StoreInfo(vol = v.copy(cat = "IGIENE  CORPO")),
+            "3" to StoreInfo(vol = v.copy(cat = "BUCATO")), "4" to StoreInfo(vol = v))
+        val rows = Volantino.rows(items, { null }, { 6.0 })
+        assertEquals(listOf("Bucato" to 2, "Igiene corpo" to 1, "Altro" to 1), Volantino.cats(rows))     // A→Z, «Altro» last
+        assertEquals(listOf("Bucato", "Igiene corpo", "Altro"), Volantino.groups(rows).map { it.first })
+        assertEquals(listOf("1", "3"), Volantino.inCat(rows, "Bucato").map { it.ean })
+        assertEquals(4, Volantino.inCat(rows, null).size)
+        // catalog published before departments: no chips, one group without title
+        val old = Volantino.rows(listOf("1" to StoreInfo(vol = v), "2" to StoreInfo(vol = v)), { null }, { 6.0 })
+        assertTrue(Volantino.cats(old).isEmpty())
+        assertEquals(listOf<String?>(null), Volantino.groups(old).map { it.first })
+        assertTrue(Volantino.groups(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun nextVolantinoTagOnTheCard() {
+        val v = VolantinoInfo("DIC", "2026-12-03", "2026-12-20", 18, 3)
+        val d = { m: Int, day: Int -> java.time.LocalDate.of(2026, m, day) }
+        assertEquals("dal 03/12" to false, Volantino.cardTag(v, false, d(11, 30)))
+        assertEquals("dal 03/12" to false, Volantino.cardTag(v, true, d(11, 30)))       // another offer now: both shown
+        assertEquals("fino 20/12" to true, Volantino.cardTag(v, false, d(12, 5)))
+        assertNull(Volantino.cardTag(v, true, d(12, 5)))                                // running and the till has it: red OFFERTA
+        assertNull(Volantino.cardTag(v, false, d(12, 21)))                              // over
+    }
+
+    @Test
     fun listSectionsCheckFirstThenGrigliaRestLast() {
         val lines = listOf(Line("1", "Zeta", 2), Line("2", "Alfa", 1), Line("3", "Nicky", 1, "urgent"),
             Line("4", "Sost", 1, "sub"), Line("5", "Avviso", 0, "remind"), Line("6", "Tolto", 0))

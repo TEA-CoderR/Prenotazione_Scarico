@@ -23,6 +23,8 @@ internal object HistoryState {
     /** the week open (list week date), null = the list of weeks */
     var open: String? = null
     var filter: History.Filter? = null
+    /** wholesaler tapped in the summary: only its items (null = all) */
+    var supplier: String? = null
 }
 
 private val DAY_MONTH = DateTimeFormatter.ofPattern("d MMM", Locale.ITALIAN)
@@ -38,6 +40,7 @@ private fun span(week: String): String = runCatching {
 internal fun MainActivity.openHistory(week: String? = null) {
     HistoryState.open = week
     HistoryState.filter = null
+    HistoryState.supplier = null
     go(MainActivity.Tab.HISTORY)
     loadHistory(false)
 }
@@ -66,6 +69,7 @@ internal fun MainActivity.historyBack() {
     if (HistoryState.open != null) {
         HistoryState.open = null
         HistoryState.filter = null
+        HistoryState.supplier = null
         render()
     } else go(MainActivity.Tab.SCAN)
 }
@@ -199,13 +203,16 @@ private fun MainActivity.weekCard(w: History.Week): View {
         c.addView(ui.text(if (w.list.receivedAt > 0) "L'ufficio acquisti la sta ordinando" else "In attesa dell'ufficio acquisti",
             13f, C.MUTED), ui.lp(top = 10))
     }
-    ui.tap(c, 18) { HistoryState.open = w.list.week; HistoryState.filter = null; render() }
+    ui.tap(c, 18) { HistoryState.open = w.list.week; HistoryState.filter = null; HistoryState.supplier = null; render() }
     return c
 }
 
 private fun MainActivity.historyWeek(w: History.Week): View {
     val s = HistoryState
     val f = s.filter ?: History.firstFilter(w).also { s.filter = it }
+    val sups = w.suppliers
+    if (s.supplier != null && sups.none { it.first == s.supplier }) s.supplier = null
+    val sup = s.supplier
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
     val sub = listOf(span(w.list.week), when {
@@ -222,14 +229,22 @@ private fun MainActivity.historyWeek(w: History.Week): View {
     sum.addView(ui.caption("${w.items.size} articoli chiesti"))
     sum.addView(outcomeNumbers(w), ui.lp(top = 10))
     sum.addView(outcomeBar(w), ui.lp(top = 10, h = ui.dp(6)))
-    val sups = w.suppliers
     if (sups.isNotEmpty()) {
+        // the wholesalers it comes from: tap one = only what was ordered from it (tap again = all)
         sum.addView(ui.divider(), ui.lp(top = 14, h = ui.dp(1)))
-        val sr = ui.row()
-        sr.addView(ui.icon(Icons.TRUCK, C.MUTED, 18, 1.8f))
-        sr.addView(ui.text(sups.joinToString("   ") { "${it.first} ${it.second}" }, 12f, C.INK, ui.medium).lines(2),
-            ui.lp(w = 0, weight = 1f, start = 8))
-        sum.addView(sr, ui.lp(top = 12))
+        val cap = ui.row()
+        cap.addView(ui.icon(Icons.TRUCK, C.MUTED, 16, 1.8f))
+        cap.addView(ui.caption("Per grossista"), ui.lp(w = 0, weight = 1f, start = 6))
+        if (sup != null) cap.addView(ui.tap(ui.text("Mostra tutti", 12f, C.BLUE_INK, ui.bold).apply {
+            setPadding(ui.dp(8), ui.dp(4), ui.dp(2), ui.dp(4)) }, 8) { s.supplier = null; render() })
+        sum.addView(cap, ui.lp(top = 12))
+        val flow = FlowLayout(this, ui.dp(6), ui.dp(6))
+        for ((name, n) in sups) flow.addView(supplierChip(name, n, name == sup) {
+            s.supplier = if (name == sup) null else name
+            s.filter = History.Filter.ALL
+            render()
+        })
+        sum.addView(flow, ui.lp(top = 8))
     }
     for (d in w.list.feedback?.deliveries.orEmpty())
         sum.addView(ui.text("${d.first} · scarico ${d.second}", 12f, C.MUTED).oneLine(), ui.lp(top = 4))
@@ -240,7 +255,7 @@ private fun MainActivity.historyWeek(w: History.Week): View {
     seg.background = ui.bg(0xFFE8ECF3.toInt(), 14)
     seg.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3))
     for (x in History.Filter.values()) {
-        val n = w.count(x)
+        val n = w.count(x, sup)
         val on = x == f
         val c = ui.col()
         c.gravity = Gravity.CENTER
@@ -260,7 +275,9 @@ private fun MainActivity.historyWeek(w: History.Week): View {
     }
     body.addView(seg, ui.lp(top = 14))
 
-    val rows = w.page(f)
+    val rows = w.page(f, sup)
+    if (sup != null) body.addView(ui.text("Ordinati da $sup · ${rows.size} ${if (rows.size == 1) "articolo" else "articoli"}",
+        13f, C.INK, ui.bold).oneLine(), ui.lp(top = 14))
     if (rows.isEmpty()) {
         body.addView(ui.text(when (f) {
             History.Filter.NOT -> "Tutto ordinato"
@@ -274,9 +291,9 @@ private fun MainActivity.historyWeek(w: History.Week): View {
             if (i > 0) card.addView(ui.divider(56))
             card.addView(historyRow(item))
         }
-        body.addView(card, ui.lp(top = 12))
+        body.addView(card, ui.lp(top = if (sup != null) 8 else 12))
     }
-    body.addView(ui.text("Colli come nella lista del negozio · tocca un articolo per la scheda", 12f, C.FAINT)
+    body.addView(ui.text("Colli come nella lista del negozio · tocca un grossista per vedere solo i suoi articoli", 12f, C.FAINT)
         .apply { gravity = Gravity.CENTER }, ui.lp(top = 12))
     val sv = ScrollView(this)
     sv.isFillViewport = true
@@ -313,4 +330,21 @@ private fun MainActivity.historyRow(item: History.Item): View {
     row.addView(q, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(8) })
     ui.tap(row, 12) { openItem(item.ean) }
     return row
+}
+
+/** A wholesaler in the summary: name + how many items (selected = filled, the list shows only its items). */
+private fun MainActivity.supplierChip(name: String, n: Int, on: Boolean, onClick: () -> Unit): View {
+    val r = ui.row()
+    r.minimumHeight = ui.dp(36)
+    r.background = if (on) ui.bg(C.INK, 999) else ui.bg(C.CARD, 999, C.LINE2)
+    r.setPadding(ui.dp(12), 0, ui.dp(6), 0)
+    r.addView(ui.text(name, 13f, if (on) android.graphics.Color.WHITE else C.INK, ui.bold).oneLine())
+    val k = ui.num("$n", 12f, if (on) C.INK else C.MUTED).apply {
+        gravity = Gravity.CENTER
+        minWidth = ui.dp(24)
+        background = ui.bg(if (on) android.graphics.Color.WHITE else 0xFFF1F4F8.toInt(), 999)
+        setPadding(ui.dp(6), ui.dp(2), ui.dp(6), ui.dp(2))
+    }
+    r.addView(k, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(6) })
+    return ui.tap(r, 999) { r.haptic(); onClick() }
 }

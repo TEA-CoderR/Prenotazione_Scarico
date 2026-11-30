@@ -40,18 +40,20 @@ object History {
                 .flatMap { i -> i.supplier.split(" · ").map { it.trim() }.filter { it.isNotEmpty() } }
                 .groupingBy { it }.eachCount().entries.sortedWith(compareBy({ -it.value }, { it.key })).map { it.key to it.value }
 
-        fun count(f: Filter) = when (f) {
-            Filter.ALL -> items.size
-            Filter.OK -> ordered
-            Filter.SUB -> substituted
-            Filter.NOT -> notOrdered
-        }
+        /** Only the items ordered from this wholesaler (null = all of them). */
+        fun of(supplier: String?): List<Item> =
+            if (supplier == null) items else items.filter { i -> i.supplier.split(" · ").any { it.trim() == supplier } }
 
-        fun page(f: Filter) = when (f) {
-            Filter.ALL -> items
-            Filter.OK -> items.filter { it.outcome == Outcome.OK || it.outcome == Outcome.LESS }
-            Filter.SUB -> items.filter { it.outcome == Outcome.SUB }
-            Filter.NOT -> items.filter { it.outcome == Outcome.NOT }
+        fun count(f: Filter, supplier: String? = null) = page(f, supplier).size
+
+        fun page(f: Filter, supplier: String? = null): List<Item> {
+            val all = of(supplier)
+            return when (f) {
+                Filter.ALL -> all
+                Filter.OK -> all.filter { it.outcome == Outcome.OK || it.outcome == Outcome.LESS }
+                Filter.SUB -> all.filter { it.outcome == Outcome.SUB }
+                Filter.NOT -> all.filter { it.outcome == Outcome.NOT }
+            }
         }
 
         /** «Ordinato» · «Deciso dall'ufficio» · «In lavorazione» · «Inviata» · «Non inviata» */

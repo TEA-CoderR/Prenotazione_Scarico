@@ -54,6 +54,8 @@ object C {
     /** "only if urgent": allowed, but an exception (not red = forbidden) */
     const val ORANGE = 0xFFC2410C.toInt()
     const val ORANGE_SOFT = 0xFFFFEDD5.toInt()
+    /** the next VOLANTINO (red = the offer running now) */
+    const val VIOLET = 0xFF6D28D9.toInt()
 }
 
 class Ui(private val a: Activity) {
