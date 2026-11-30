@@ -32,7 +32,7 @@ object Guide {
                 "Quando il volantino è iniziato resta solo l'etichetta rossa OFFERTA.")),
             Page("guide_history_supplier", "Ordini passati per grossista", listOf(
                 "Nel riepilogo della settimana tocca un grossista: vedi solo gli articoli ordinati da lui.",
-                "Sotto, quanti articoli ha mandato. Tocca di nuovo il grossista (o «Mostra tutti») per tornare a tutti.")),
+                "I grossisti stanno su una riga: se non ci stanno tutti, scorri di lato. «Tutti» (o di nuovo il grossista) torna a tutti gli articoli.")),
         )),
         Release("2026-11-29", "Ordini passati", listOf(
             Page("guide_history_weeks", "Ordini passati", listOf(
