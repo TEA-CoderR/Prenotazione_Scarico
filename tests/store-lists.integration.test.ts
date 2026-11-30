@@ -9,8 +9,10 @@ import {
   erpLists,
   markReceived,
   nextDeadline,
+  orderWeek,
   putLines,
   setFeedback,
+  setOfficeFeedback,
   setRule,
   storeHistory,
   submitList,
@@ -36,6 +38,16 @@ describe("weekly deadline", () => {
     // summer time: Sunday 10:00 = 08:00 UTC
     expect(nextDeadline(new Date("2026-06-20T10:00:00Z"), r).deadline).toEqual(new Date("2026-06-21T08:00:00Z"));
     expect(nextDeadline(SAT, { day: 3, time: "12:00" }).week).toBe("2026-11-25");
+  });
+});
+
+describe("order week", () => {
+  it("is the nearest deadline: Monday's comparison → Sunday just passed, Saturday's → the coming one", () => {
+    const r = { day: 7, time: "10:00" };
+    expect(orderWeek(new Date("2026-11-23T10:00:00Z"), r).week).toBe("2026-11-22");
+    expect(orderWeek(new Date("2026-11-25T10:00:00Z"), r).week).toBe("2026-11-22");
+    expect(orderWeek(SAT, r).week).toBe("2026-11-22");
+    expect(orderWeek(new Date("2026-11-26T10:00:00Z"), r).week).toBe("2026-11-29");
   });
 });
 
@@ -94,6 +106,50 @@ describe.skipIf(!url)("store lists (PostgreSQL)", () => {
     await putLines(db, foiano, { lines: [{ ean: "8001090213465", name: "SVELTO", boxes: 0, kind: "remind" }] }, SAT);
     const next = await currentList(db, 1, new Date("2026-11-24T08:00:00Z"));
     expect(next.reminders).toEqual([{ ean: "8001090213465", name: "SVELTO", week: "2026-11-22" }]);
+  });
+
+  it("a store that sent its old list sees what was really ordered, not the scans it did not use", async () => {
+    // FOIANO scanned something, but sent its old Excel list: the scans were not used
+    await putLines(db, foiano, { lines: [{ ean: "555", name: "SCANSIONATO", boxes: 4 }] }, SAT);
+    const mon = new Date("2026-11-23T09:00:00Z");
+    const fb = {
+      lines: {
+        "1": { name: "DIXAN", boxes: 2, status: "ordered", supplier: "MELONI", pieces: 12 },
+        "2": { name: "SVELTO", boxes: 1, status: "missing", why: "Nessun grossista lo aveva questa settimana" },
+      },
+      orderedAt: "2026-11-23T09:00:00+00:00",
+      run: "20261123_100000",
+    };
+    const r = await setOfficeFeedback(db, { entityCode: 1, at: "2026-11-23T09:00:00+00:00", feedback: fb }, mon);
+    expect(r).toMatchObject({ skipped: null, week: "2026-11-22", lines: 2 });
+    // MARLIA never scanned anything: the list is made
+    expect((await setOfficeFeedback(db, { entityCode: 2, at: "2026-11-23T09:00:00+00:00", feedback: fb }, mon)).skipped).toBeNull();
+
+    const h = await storeHistory(db, 1, mon);
+    expect(h.lists[0]).toMatchObject({ week: "2026-11-22", status: "ordered", feedback: { source: "office" } });
+    expect(h.lists[0].lines.map((l) => [l.ean, l.name, l.boxes])).toEqual([["1", "DIXAN", 2], ["2", "SVELTO", 1]]);
+    expect((await storeHistory(db, 2, mon)).lists[0].lines).toHaveLength(2);
+    const cur = await currentList(db, 1, mon);
+    expect(cur.previous?.lines.map((l) => l.ean)).toEqual(["1", "2"]);
+    // the purchasing program still gets the scans as they are
+    expect((await erpLists(db, "2026-11-22", mon)).lists.find((l) => l.entityCode === 1)?.lines.map((l) => l.ean)).toEqual(["555"]);
+
+    // an older comparison does not replace a newer one; a newer one does
+    expect((await setOfficeFeedback(db, { entityCode: 1, at: "2026-11-23T08:00:00Z", feedback: { ...fb, run: "20261123_090000" } }, mon)).skipped).toBe("older");
+    const newer = { ...fb, run: "20261124_090000", lines: { "1": { name: "DIXAN", boxes: 3, status: "ordered", supplier: "PETRILLO" } } };
+    expect((await setOfficeFeedback(db, { entityCode: 1, at: "2026-11-24T08:00:00Z", feedback: newer }, mon)).skipped).toBeNull();
+    expect((await storeHistory(db, 1, mon)).lists[0].lines.map((l) => [l.ean, l.boxes])).toEqual([["1", 3]]);
+    await expectCode(setOfficeFeedback(db, { entityCode: 1, at: "boh", feedback: fb }, mon), "VALIDATION");
+  });
+
+  it("the order of a scanner list that was used is not replaced by the office order", async () => {
+    await putLines(db, foiano, { lines: [{ ean: "1", name: "A", boxes: 2 }] }, SAT);
+    const mon = new Date("2026-11-23T08:00:00Z");
+    const id = (await erpLists(db, null, mon)).lists[0].id;
+    await setFeedback(db, id, { lines: { "1": { boxes: 2 } } }, mon);
+    const r = await setOfficeFeedback(db, { entityCode: 1, at: "2026-11-23T09:00:00Z", feedback: { lines: { "9": { boxes: 1 } } } }, mon);
+    expect(r).toMatchObject({ skipped: "list", week: "2026-11-22" });
+    expect((await storeHistory(db, 1, mon)).lists[0].lines.map((l) => l.ean)).toEqual(["1"]);
   });
 
   it("the purchasing program reads, marks received, sends back what was ordered; deadline can change", async () => {
