@@ -360,7 +360,7 @@ class Api(private val ctx: Context) {
                     }.orEmpty(),
                     vol = r.optJSONArray(15)?.let { x ->
                         VolItem(num(x, 0), x.optDouble(1, 0.0), x.optInt(2, 2), if (x.isNull(3)) "" else x.optString(3),
-                            num(x, 4)?.toInt(), x.optInt(5) == 1)
+                            num(x, 4)?.toInt(), x.optInt(5) == 1, if (x.length() > 6 && !x.isNull(6)) x.optString(6).trim() else "")
                     },
                 )
             }

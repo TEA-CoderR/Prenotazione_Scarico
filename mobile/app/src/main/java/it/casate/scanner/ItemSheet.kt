@@ -165,14 +165,20 @@ internal fun MainActivity.showItem() {
     p.fresh = false
 }
 
-/** Sale price (struck through when on offer) and the offer price; the purchase price is never shown. */
+/**
+ * Sale price (struck through when on offer), the offer price now (red OFFERTA) and the price in the next VOLANTINO
+ * (violet: «VOLANTINO € 2,49 · dal 03/12»), on a second line when both are there. The purchase price is never shown.
+ */
 private fun MainActivity.priceLine(info: StoreInfo?): View? {
     val price = info?.price?.takeIf { it > 0 }
     val promo = info?.promoPrice?.takeIf { it > 0 }
-    if (price == null && promo == null) return null
+    val v = catalog?.volantino
+    val next = if (v != null && info?.vol != null) Volantino.cardTag(v, promo != null, java.time.LocalDate.now()) else null
+    if (price == null && promo == null && next == null) return null
+    val box = ui.col()
+    box.background = ui.bg(C.CARD, 12, C.LINE)
+    box.setPadding(ui.dp(12), ui.dp(9), ui.dp(12), ui.dp(9))
     val pr = ui.row()
-    pr.background = ui.bg(C.CARD, 12, C.LINE)
-    pr.setPadding(ui.dp(12), ui.dp(9), ui.dp(12), ui.dp(9))
     pr.addView(ui.icon(Icons.TAG, C.MUTED, 16, 2f))
     pr.addView(ui.text("Prezzo ", 12f, C.MUTED), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
     if (price != null) {
@@ -182,7 +188,19 @@ private fun MainActivity.priceLine(info: StoreInfo?): View? {
     }
     pr.addView(View(this), ui.lp(w = 0, h = 1, weight = 1f))
     if (promo != null) pr.addView(ui.chip("OFFERTA " + eur(promo) + (if (info.promoEnd.isNotEmpty()) " · fino " + info.promoEnd else ""), Color.WHITE, C.RED, 12f))
-    return pr
+    box.addView(pr)
+    if (next != null) {
+        val vp = info!!.vol!!.price?.takeIf { it > 0 }
+        val chip = ui.chip("VOLANTINO" + (if (vp != null) " " + eur(vp) else "") + " · " + next.first, Color.WHITE, C.VIOLET, 12f)
+        if (promo == null) pr.addView(chip)
+        else {
+            val r2 = ui.row()
+            r2.addView(ui.text("Prossimo volantino", 12f, C.MUTED).oneLine(), ui.lp(w = 0, weight = 1f, start = 24))
+            r2.addView(chip)
+            box.addView(r2, ui.lp(top = 6))
+        }
+    }
+    return box
 }
 
 /** The coloured band of the verdict (v3 look). */

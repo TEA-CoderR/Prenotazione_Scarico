@@ -50,6 +50,12 @@ class HistoryTest {
         assertEquals(History.Filter.NOT, History.firstFilter(w))
         assertEquals(listOf("A", "B", "F"), w.page(History.Filter.OK).map { it.name }.sorted())
         assertEquals(Feedbacks.Summary(2, 1, 2, 1), Feedbacks.summary(w.list))
+        // tap a wholesaler: only what was ordered from it (also the substitute it sent)
+        assertEquals(listOf("D", "A"), w.page(History.Filter.ALL, "MELONI").map { it.name })
+        assertEquals(1, w.count(History.Filter.SUB, "MELONI"))
+        assertEquals(0, w.count(History.Filter.NOT, "MELONI"))
+        assertEquals(listOf("B"), w.of("PETRILLO").map { it.name })
+        assertEquals(w.items, w.of(null))
     }
 
     @Test

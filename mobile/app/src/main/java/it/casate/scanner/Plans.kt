@@ -85,6 +85,49 @@ object Volantino {
 
     fun counts(rows: List<Row>): Map<Filter, Int> = Filter.values().associateWith { f -> rows.count { it.filter == f } }
 
+    /** Name of the department as the store reads it: «DEO AMBIENTE E INSETTICIDI» → «Deo ambiente e insetticidi»; "" → «Altro». */
+    fun catLabel(cat: String): String {
+        val t = cat.trim().replace(Regex("\\s+"), " ")
+        if (t.isEmpty()) return OTHER
+        return t.lowercase(java.util.Locale.ITALIAN).replaceFirstChar { it.titlecase(java.util.Locale.ITALIAN) }
+    }
+
+    const val OTHER = "Altro"
+
+    /** Departments of these rows with how many items each, A→Z («Altro» last); empty when none is known. */
+    fun cats(rows: List<Row>): List<Pair<String, Int>> {
+        if (rows.all { it.vol.cat.isBlank() }) return emptyList()
+        return rows.groupingBy { catLabel(it.vol.cat) }.eachCount().entries
+            .sortedWith(compareBy({ it.key == OTHER }, { it.key })).map { it.key to it.value }
+    }
+
+    /** The page split by department, in the order of [cats] (one group with no title when no department is known). */
+    fun groups(page: List<Row>): List<Pair<String?, List<Row>>> {
+        val cs = cats(page)
+        if (cs.isEmpty()) return if (page.isEmpty()) emptyList() else listOf(null to page)
+        val by = page.groupBy { catLabel(it.vol.cat) }
+        return cs.map { (c, _) -> c to by.getValue(c) }
+    }
+
+    /**
+     * The «next VOLANTINO» label of an item card, or null: before it starts «dal 03/12», while it runs «fino 14/12»
+     * (unless the till already has the offer price: then the red OFFERTA says it), nothing once it is over.
+     * Returns (date part, whether it has started).
+     */
+    fun cardTag(v: VolantinoInfo, onOfferNow: Boolean, today: java.time.LocalDate): Pair<String, Boolean>? {
+        val end = daysTo(v.end, today) ?: return null
+        if (end < 0) return null
+        val d = daysTo(v.start, today) ?: return null
+        return when {
+            d > 0 -> "dal ${dm(v.start)}" to false
+            onOfferNow -> null
+            else -> "fino ${dm(v.end)}" to true
+        }
+    }
+
+    /** Only the rows of one department (null = all). */
+    fun inCat(rows: List<Row>, cat: String?): List<Row> = if (cat == null) rows else rows.filter { catLabel(it.vol.cat) == cat }
+
     /** Reason written on the list line: the purchasing program recognises it (no "too many", transit already counted). */
     fun reason(v: VolantinoInfo): String = "VOLANTINO ${dm(v.start)}-${dm(v.end)} · IN ARRIVO DEDOTTO"
 

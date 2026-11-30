@@ -310,6 +310,110 @@ SCREENS["guide_history_weeks"] = (
             ("Sett. 45", "2–8 nov · 39 articoli · ordinato 9/11", "ORDINATO", "#0B6B4B", "#DCF7EC", (35, 0, 1, 3), None)))
 )
 
+# 9 · VOLANTINO by department (chips under the tabs + one titled group each)
+def _vchip(lbl, n, on=False, mk_=None):
+    at = f' data-mk="{mk_}"' if mk_ else ""
+    st = "background:#0B1220;color:#fff;border-color:#0B1220" if on else ""
+    return (f'<div class="chip"{at} style="display:flex;gap:6px;align-items:center;{st}">{lbl}'
+            f'<span class="mono" style="font-size:12px;color:{"#C9D3E8" if on else "#8A93A6"}">{n}</span></div>')
+
+
+def _vsec(lbl, n, mk_=None):
+    at = f' data-mk="{mk_}"' if mk_ else ""
+    return f'<div class="sec"{at} style="padding:14px 16px 6px"><span>{lbl}</span><span>{n}</span></div>'
+
+
+_ADD = lambda n: (f'<div style="text-align:right"><div class="mono bl">+{n} {"collo" if n == 1 else "colli"}</div>'
+                  '<div class="addb" style="margin-top:4px">Aggiungi</div></div>')
+
+SCREENS["guide_volantino_reparti"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">VOLANTINO 03/12 – 20/12</div>'
+    '<div class="s" style="color:#FFC857">239 articoli · 18 giorni · inizia tra 3 gg</div></div></div>'
+    '<div class="seg"><div class="on">Da preparare 41</div><div>Coperti 186</div><div>In lista 12</div></div>'
+    '<div class="chips" style="padding:10px 14px" data-mk="1">' + _vchip("Tutti", 41, True) + _vchip("Bucato", 12)
+    + _vchip("Capelli", 7) + _vchip("Deo ambiente e insetticidi", 5) + '</div>'
+    + _vsec("BUCATO", 12, mk_="2")
+    + ln("DX", "g", "DIXAN LAV. 40 MISURINI", "Offerta € 5,99 · OTT 26: 48 pz venduti", "", _ADD(2))
+    + ln("LE", "g", "LENOR AMMORBIDENTE 52 LAV", "Offerta € 2,99 · OTT 26: 31 pz venduti", "", _ADD(2))
+    + ln("AC", "g", "ACE CANDEGGINA 2 L", "Offerta € 1,29 · OTT 26: 22 pz venduti", "", _ADD(1))
+    + _vsec("CAPELLI", 7)
+    + ln("PA", "g", "PANTENE SHAMPOO RIGENERA 225 ML", "Offerta € 1,99 · SET 26: 26 pz venduti", "", _ADD(1))
+    + ln("SY", "o", "SYOSS SHAMPOO DEEP CARE 440 ML", "Mai in volantino · stima", "or", _ADD(1))
+    + '<div class="foot"><div class="btn" data-mk="3">＋ Aggiungi i 38 consigliati · 92 colli</div></div>'
+)
+
+SCREENS["guide_volantino_reparto"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">VOLANTINO 03/12 – 20/12</div>'
+    '<div class="s" style="color:#FFC857">239 articoli · 18 giorni · inizia tra 3 gg</div></div></div>'
+    '<div class="seg"><div class="on">Da preparare 41</div><div>Coperti 186</div><div>In lista 12</div></div>'
+    '<div class="chips" style="padding:10px 14px">' + _vchip("Tutti", 41) + _vchip("Bucato", 12, True, mk_="1")
+    + _vchip("Capelli", 7) + _vchip("Deo ambiente e insetticidi", 5) + '</div>'
+    + ln("DX", "g", "DIXAN LAV. 40 MISURINI", "Offerta € 5,99 · OTT 26: 48 pz venduti", "", _ADD(2))
+    + ln("LE", "g", "LENOR AMMORBIDENTE 52 LAV", "Offerta € 2,99 · OTT 26: 31 pz venduti", "", _ADD(2))
+    + ln("AC", "g", "ACE CANDEGGINA 2 L", "Offerta € 1,29 · OTT 26: 22 pz venduti", "", _ADD(1))
+    + ln("CO", "g", "COCCOLINO DILUITO 50 LAV", "Offerta € 2,49 · OTT 26: 40 pz venduti", "", _ADD(2))
+    + ln("SM", "g", "SMACCHIATORE ACE OXI 1 L", "Offerta € 2,19 · SET 26: 12 pz venduti", "", _ADD(1))
+    + '<div class="foot"><div class="btn" data-mk="2">＋ Aggiungi i 11 consigliati · 19 colli</div></div>'
+)
+
+# 10 · item card: the offer now (red) and the next VOLANTINO (violet)
+def _price(sale, chips, mk_=None):
+    at = f' data-mk="{mk_}"' if mk_ else ""
+    return (f'<div{at} style="margin:10px 18px 0;background:#fff;border:1px solid #E1E6EF;border-radius:12px;padding:9px 12px">{sale}{chips}</div>')
+
+
+_VCHIP = lambda t, col: (f'<span style="background:{col};color:#fff;font-weight:700;font-size:12px;border-radius:7px;padding:4px 8px;'
+                         f'white-space:nowrap">{t}</span>')
+
+SCREENS["guide_card_volantino"] = (
+    '<div class="nav"><div class="back">‹</div><div class="t" style="font-size:15px">S.FILIPPO <span style="color:#9AA6BF;font-weight:400">· sett. 49</span></div></div>'
+    '<div class="hero" style="background:#0E9F6E"><div style="font-size:26px;font-weight:800;letter-spacing:.02em">ORDINABILE</div>'
+    '<div style="opacity:.9;font-size:13px">In Griglia · 2 grossisti lo hanno</div></div>'
+    '<div style="padding:12px 18px 0;display:flex;gap:12px;align-items:center"><div class="ph g" style="width:56px;height:56px">DX</div>'
+    '<div class="mid"><div style="font-weight:700;font-size:16px">DIXAN LAV. 40 MISURINI</div><div class="sb mono">8000000000000 · 6 pz/collo</div></div></div>'
+    + _price('<div style="display:flex;align-items:center;gap:8px"><span style="color:#5B6478">🏷</span>'
+             '<span style="font-size:12px;color:#5B6478">Prezzo</span><span class="mono" style="white-space:nowrap;font-weight:700;font-size:15px">€ 7,49</span>'
+             '<span class="grow"></span>' + _VCHIP("VOLANTINO € 5,99 · dal 03/12", "#6D28D9") + '</div>', "", mk_="1")
+    + '<div class="sec" style="padding:16px 18px 4px">SE C&#39;È GIÀ UN&#39;OFFERTA</div>'
+    + _price('<div style="display:flex;align-items:center;gap:8px"><span style="color:#5B6478">🏷</span>'
+             '<span style="font-size:12px;color:#5B6478">Prezzo</span><span class="mono" style="white-space:nowrap;font-weight:700;font-size:15px;color:#8A93A6;text-decoration:line-through">€ 3,89</span>'
+             '<span class="grow"></span>' + _VCHIP("OFFERTA € 2,99 · fino 29/11", "#D92D20") + '</div>',
+             '<div style="display:flex;align-items:center;gap:8px;margin-top:6px"><span class="grow" style="white-space:nowrap;font-size:12px;color:#5B6478;padding-left:24px">Prossimo volantino</span>'
+             + _VCHIP("VOLANTINO € 2,49 · dal 03/12", "#6D28D9") + '</div>', mk_="2")
+    + '<div class="sec" style="padding:16px 18px 4px">DURANTE IL VOLANTINO</div>'
+    + _price('<div style="display:flex;align-items:center;gap:8px"><span style="color:#5B6478">🏷</span>'
+             '<span style="font-size:12px;color:#5B6478">Prezzo</span><span class="mono" style="white-space:nowrap;font-weight:700;font-size:15px;color:#8A93A6;text-decoration:line-through">€ 7,49</span>'
+             '<span class="grow"></span>' + _VCHIP("OFFERTA € 5,99 · fino 20/12", "#D92D20") + '</div>', "", mk_="3")
+)
+
+# 11 · past orders: tap a wholesaler
+SCREENS["guide_history_supplier"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">Ordini · Sett. 48</div>'
+    '<div class="s">23–29 nov · ordinato 30/11</div></div></div>'
+    '<div class="card" style="margin:12px 14px 0;border-radius:18px">'
+    '<div class="cap" style="margin:0">11 ARTICOLI CHIESTI</div>' + _hnums(9, 1, 0, 1) + _hbar(9, 1, 0, 1)
+    + '<div style="border-top:1px solid #E9EDF3;margin-top:12px;padding-top:10px">'
+      '<div style="display:flex;align-items:center;gap:6px"><span style="color:#5B6478">🚚</span>'
+      '<span class="grow" style="font-size:11px;letter-spacing:.06em;font-weight:700;color:#5B6478">PER GROSSISTA</span>'
+      '<span style="font-size:12px;font-weight:700;color:#1D4FD8">Mostra tutti</span></div>'
+      '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px" data-mk="1">'
+    + "".join(f'<div style="display:flex;align-items:center;gap:6px;border-radius:999px;height:34px;padding:0 6px 0 12px;font-weight:700;font-size:13px;'
+              f'{"background:#0B1220;color:#fff" if on else "background:#fff;border:1px solid #D5DBE6"}">{nm}'
+              f'<span class="mono" style="font-size:12px;border-radius:999px;padding:2px 7px;min-width:24px;text-align:center;'
+              f'{"background:#fff;color:#0B1220" if on else "background:#F1F4F8;color:#5B6478"}">{n}</span></div>'
+              for nm, n, on in (("MEGA CASH", 5, True), ("MELONI", 3, False), ("F.LLI PETRILLO", 2, False)))
+    + '</div></div></div>'
+    + _hseg(0, (5, 5, 1, 0))
+    + '<div style="margin:14px 14px 0;font-weight:700;font-size:13px" data-mk="2">Ordinati da MEGA CASH · 5 articoli</div>'
+    + '<div style="margin:8px 14px 0;background:#fff;border:1px solid #E1E6EF;border-radius:18px;overflow:hidden">'
+    + _hrow("SV", "g", "SVELTO PIATTI LIMONE 1000 ML", "Ordinato da MEGA CASH · 12 pz", "", "1")
+    + _hrow("NI", "b", "NICKY MAGIA NATALE 4 ROT.", "Al suo posto: NICKY ELITE 6 ROTOLI · da MEGA CASH", "bl", "2")
+    + _hrow("AI", "g", "AIRWICK FRESHMATIC RICARICA 250", "Ordinato da MEGA CASH · 6 pz", "", "1")
+    + _hrow("DX", "g", "DIXAN LAV. 40 MISURINI", "Ordinato da MEGA CASH · 12 pz", "", "2")
+    + '</div>'
+)
+
+
 def render(names=None):
     from playwright.sync_api import sync_playwright
     os.makedirs(OUT, exist_ok=True)

@@ -18,6 +18,22 @@ object Guide {
     data class Release(val id: String, val title: String, val pages: List<Page>)
 
     val RELEASES = listOf(
+        Release("2026-11-30", "Volantino per reparto", listOf(
+            Page("guide_volantino_reparti", "VOLANTINO diviso per reparto", listOf(
+                "Sotto le schede ci sono i reparti (Bucato, Capelli…) con quanti articoli ha ciascuno.",
+                "Con «Tutti» la lista è divisa per reparto, in ordine alfabetico: scorri fino al reparto che ti serve.",
+                "«Aggiungi i consigliati» aggiunge solo quelli che vedi.")),
+            Page("guide_volantino_reparto", "Solo un reparto", listOf(
+                "Tocca un reparto per vedere solo i suoi articoli; toccalo di nuovo (o «Tutti») per vederli tutti.",
+                "Il pulsante in basso aggiunge i consigliati di quel reparto.")),
+            Page("guide_card_volantino", "Il prossimo volantino sulla scheda", listOf(
+                "Se l'articolo è nel prossimo VOLANTINO, accanto al prezzo c'è l'etichetta viola con il prezzo e da quando.",
+                "Se ha già un'offerta adesso, vedi tutte e due: rossa = offerta di adesso, viola = prossimo volantino.",
+                "Quando il volantino è iniziato resta solo l'etichetta rossa OFFERTA.")),
+            Page("guide_history_supplier", "Ordini passati per grossista", listOf(
+                "Nel riepilogo della settimana tocca un grossista: vedi solo gli articoli ordinati da lui.",
+                "Sotto, quanti articoli ha mandato. Tocca di nuovo il grossista (o «Mostra tutti») per tornare a tutti.")),
+        )),
         Release("2026-11-29", "Ordini passati", listOf(
             Page("guide_history_weeks", "Ordini passati", listOf(
                 "Dalla home apri «Ordini passati»: una scheda per settimana. Qui la lista è ancora in mano all'ufficio.",

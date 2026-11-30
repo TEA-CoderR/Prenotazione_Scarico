@@ -66,7 +66,9 @@ data class Arrival(val day: Int, val qty: Double, val transfer: Boolean, val fro
  * (from the past promotions; `basis` 0 = it was in past VOLANTINO, 1 = estimate from the normal sales, 2 = no sales),
  * the last promotion it was in and how many it sold there, and whether the office's checks flagged it.
  */
-data class VolItem(val price: Double?, val expected: Double, val basis: Int, val lastName: String, val lastSold: Int?, val warn: Boolean)
+data class VolItem(val price: Double?, val expected: Double, val basis: Int, val lastName: String, val lastSold: Int?, val warn: Boolean,
+                   /** the shop department (reparto: «BUCATO», «CAPELLI»…), "" = not published / unknown */
+                   val cat: String = "")
 
 /** The VOLANTINO the office published with the catalog (dates yyyy-mm-dd). */
 data class VolantinoInfo(val name: String, val start: String, val end: String, val days: Int, val items: Int)
