@@ -3,6 +3,7 @@ package it.casate.scanner
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import java.time.LocalDate
@@ -232,19 +233,20 @@ private fun MainActivity.historyWeek(w: History.Week): View {
     if (sups.isNotEmpty()) {
         // the wholesalers it comes from: tap one = only what was ordered from it (tap again = all)
         sum.addView(ui.divider(), ui.lp(top = 14, h = ui.dp(1)))
-        val cap = ui.row()
-        cap.addView(ui.icon(Icons.TRUCK, C.MUTED, 16, 1.8f))
-        cap.addView(ui.caption("Per grossista"), ui.lp(w = 0, weight = 1f, start = 6))
-        if (sup != null) cap.addView(ui.tap(ui.text("Mostra tutti", 12f, C.BLUE_INK, ui.bold).apply {
-            setPadding(ui.dp(8), ui.dp(4), ui.dp(2), ui.dp(4)) }, 8) { s.supplier = null; render() })
-        sum.addView(cap, ui.lp(top = 12))
-        val flow = FlowLayout(this, ui.dp(6), ui.dp(6))
-        for ((name, n) in sups) flow.addView(supplierChip(name, n, name == sup) {
+        // one row: truck · «Tutti» · the wholesalers (slides sideways when they do not fit)
+        val line = ui.row()
+        line.addView(ui.icon(Icons.TRUCK, C.MUTED, 18, 1.8f), LinearLayout.LayoutParams(ui.dp(18), ui.dp(18)).apply { marginEnd = ui.dp(8) })
+        line.addView(supplierChip("Tutti", w.items.size, sup == null) { s.supplier = null; render() })
+        for ((name, n) in sups) line.addView(supplierChip(name, n, name == sup) {
             s.supplier = if (name == sup) null else name
             s.filter = History.Filter.ALL
             render()
-        })
-        sum.addView(flow, ui.lp(top = 8))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(6) })
+        sum.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(line)
+        }, ui.lp(top = 12))
     }
     for (d in w.list.feedback?.deliveries.orEmpty())
         sum.addView(ui.text("${d.first} · scarico ${d.second}", 12f, C.MUTED).oneLine(), ui.lp(top = 4))
@@ -335,11 +337,11 @@ private fun MainActivity.historyRow(item: History.Item): View {
 /** A wholesaler in the summary: name + how many items (selected = filled, the list shows only its items). */
 private fun MainActivity.supplierChip(name: String, n: Int, on: Boolean, onClick: () -> Unit): View {
     val r = ui.row()
-    r.minimumHeight = ui.dp(36)
+    r.minimumHeight = ui.dp(32)
     r.background = if (on) ui.bg(C.INK, 999) else ui.bg(C.CARD, 999, C.LINE2)
-    r.setPadding(ui.dp(12), 0, ui.dp(6), 0)
-    r.addView(ui.text(name, 13f, if (on) android.graphics.Color.WHITE else C.INK, ui.bold).oneLine())
-    val k = ui.num("$n", 12f, if (on) C.INK else C.MUTED).apply {
+    r.setPadding(ui.dp(11), 0, ui.dp(5), 0)
+    r.addView(ui.text(name, 12f, if (on) android.graphics.Color.WHITE else C.INK, ui.bold).oneLine())
+    val k = ui.num("$n", 11f, if (on) C.INK else C.MUTED).apply {
         gravity = Gravity.CENTER
         minWidth = ui.dp(24)
         background = ui.bg(if (on) android.graphics.Color.WHITE else 0xFFF1F4F8.toInt(), 999)

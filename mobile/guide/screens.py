@@ -392,17 +392,14 @@ SCREENS["guide_history_supplier"] = (
     '<div class="s">23–29 nov · ordinato 30/11</div></div></div>'
     '<div class="card" style="margin:12px 14px 0;border-radius:18px">'
     '<div class="cap" style="margin:0">11 ARTICOLI CHIESTI</div>' + _hnums(9, 1, 0, 1) + _hbar(9, 1, 0, 1)
-    + '<div style="border-top:1px solid #E9EDF3;margin-top:12px;padding-top:10px">'
-      '<div style="display:flex;align-items:center;gap:6px"><span style="color:#5B6478">🚚</span>'
-      '<span class="grow" style="font-size:11px;letter-spacing:.06em;font-weight:700;color:#5B6478">PER GROSSISTA</span>'
-      '<span style="font-size:12px;font-weight:700;color:#1D4FD8">Mostra tutti</span></div>'
-      '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px" data-mk="1">'
-    + "".join(f'<div style="display:flex;align-items:center;gap:6px;border-radius:999px;height:34px;padding:0 6px 0 12px;font-weight:700;font-size:13px;'
+    + '<div style="border-top:1px solid #E9EDF3;margin-top:12px;padding-top:12px;display:flex;align-items:center;gap:6px;overflow:hidden" data-mk="1">'
+      '<span style="color:#5B6478;flex:none">🚚</span>'
+    + "".join(f'<div style="flex:none;display:flex;align-items:center;gap:5px;border-radius:999px;height:30px;padding:0 5px 0 11px;font-weight:700;font-size:12px;white-space:nowrap;'
               f'{"background:#0B1220;color:#fff" if on else "background:#fff;border:1px solid #D5DBE6"}">{nm}'
-              f'<span class="mono" style="font-size:12px;border-radius:999px;padding:2px 7px;min-width:24px;text-align:center;'
+              f'<span class="mono" style="font-size:11px;border-radius:999px;padding:1px 6px;min-width:22px;text-align:center;'
               f'{"background:#fff;color:#0B1220" if on else "background:#F1F4F8;color:#5B6478"}">{n}</span></div>'
-              for nm, n, on in (("MEGA CASH", 5, True), ("MELONI", 3, False), ("F.LLI PETRILLO", 2, False)))
-    + '</div></div></div>'
+              for nm, n, on in (("Tutti", 11, False), ("MEGA CASH", 5, True), ("MELONI", 3, False), ("F.LLI PETRILLO", 2, False)))
+    + '</div></div>'
     + _hseg(0, (5, 5, 1, 0))
     + '<div style="margin:14px 14px 0;font-weight:700;font-size:13px" data-mk="2">Ordinati da MEGA CASH · 5 articoli</div>'
     + '<div style="margin:8px 14px 0;background:#fff;border:1px solid #E1E6EF;border-radius:18px;overflow:hidden">'
