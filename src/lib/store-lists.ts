@@ -101,6 +101,34 @@ const listView = (s: ListRow, lines: LineRow[]) => ({
 });
 export type ListView = ReturnType<typeof listView>;
 
+/**
+ * What the store's scanners see of a past list. When the order did not come from the scanner list (the store
+ * still sent its old Excel list, feedback.source = "office"), the lines are what the purchasing office really
+ * ordered, not the scans saved on the scanner: those were not used, they must not show as «not ordered».
+ */
+function scannerView(s: ListRow, lines: LineRow[]) {
+  const fb = s.feedback as { source?: string; lines?: Record<string, { name?: string; boxes?: number }> } | null;
+  if (fb?.source !== "office") return listView(s, lines);
+  const at = s.feedbackAt ?? s.updatedAt;
+  const office = Object.entries(fb.lines ?? {})
+    .filter(([, l]) => (l.boxes ?? 0) > 0)
+    .map(([ean, l]) => ({
+      listId: s.id,
+      ean,
+      name: l.name ?? "",
+      boxes: l.boxes ?? 0,
+      kind: "griglia",
+      reason: null,
+      origEan: null,
+      origName: null,
+      updatedBy: "Ufficio acquisti",
+      updatedAt: at,
+    }));
+  return listView(s, office);
+}
+
+const isOffice = (s: ListRow) => (s.feedback as { source?: string } | null)?.source === "office";
+
 async function linesOf(db: Db, ids: number[]) {
   if (!ids.length) return new Map<number, LineRow[]>();
   const rows = await db.select().from(storeListLine).where(inArray(storeListLine.listId, ids)).orderBy(storeListLine.updatedAt);
@@ -139,7 +167,7 @@ export async function currentList(db: Db, entityCode: number | null, now = new D
     .orderBy(desc(storeList.week));
   const lines = await linesOf(db, recent.map((r) => r.id));
   const cur = recent.find((r) => r.week === week);
-  const prev = recent.find((r) => r.week < week && (lines.get(r.id)?.length ?? 0) > 0);
+  const prev = recent.find((r) => r.week < week && (isOffice(r) || (lines.get(r.id)?.length ?? 0) > 0));
   const inList = new Set((cur && lines.get(cur.id)?.map((l) => l.ean)) || []);
   const reminders = new Map<string, { ean: string; name: string; week: string }>();
   for (const r of recent) {
@@ -153,7 +181,7 @@ export async function currentList(db: Db, entityCode: number | null, now = new D
     week,
     deadline: deadline.toISOString(),
     list: cur ? listView(cur, lines.get(cur.id) ?? []) : null,
-    previous: prev ? listView(prev, lines.get(prev.id) ?? []) : null,
+    previous: prev ? scannerView(prev, lines.get(prev.id) ?? []) : null,
     reminders: [...reminders.values()],
     stockReports: await storeReports(db, store, now),
   };
@@ -250,6 +278,8 @@ export const feedbackSchema = z.object({
         pieces: z.number().min(0).max(999999).optional(),
         subEan: z.string().max(20).optional(),
         subName: z.string().max(120).optional(),
+        /** the item's name: only for an order that did not come from the scanner list (source "office") */
+        name: z.string().max(120).optional(),
       }),
     )
     .default({}),
@@ -259,6 +289,11 @@ export const feedbackSchema = z.object({
   orderedAt: z.string().max(40).optional(),
   /** Which comparison of the purchasing program wrote it (a later one may replace it, an older one not). */
   run: z.string().max(40).optional(),
+  /**
+   * list (default): the result of the store's scanner list. office: the store did not use the scanner list (it sent
+   * its old Excel list): lines = what was really ordered, the scanner shows them instead of its saved scans.
+   */
+  source: z.enum(["list", "office"]).optional(),
 });
 
 export async function setFeedback(db: Db, id: number, raw: unknown, now = new Date()) {
@@ -271,6 +306,48 @@ export async function setFeedback(db: Db, id: number, raw: unknown, now = new Da
     .returning();
   if (!s) throw new BookingError("NOT_FOUND", "Unknown list");
   return listView(s, (await linesOf(db, [id])).get(id) ?? []);
+}
+
+/** The week a comparison made at `at` belongs to: the nearest deadline (the one just passed, or the coming one). */
+export function orderWeek(at: Date, rule: DeadlineRule): { week: string; deadline: Date } {
+  const next = nextDeadline(at, rule);
+  const week = addDays(next.week, -7);
+  const deadline = zonedToUtc(week, rule.time, TZ);
+  return at.getTime() - deadline.getTime() <= next.deadline.getTime() - at.getTime() ? { week, deadline } : next;
+}
+
+export const officeSchema = z.object({
+  entityCode: z.number().int().min(1).max(999),
+  /** when the purchasing program compared the wholesalers (decides the week) */
+  at: z.iso.datetime({ offset: true }),
+  feedback: feedbackSchema,
+});
+
+/**
+ * Purchasing program: the order of a store that did not use the scanner list this week, so the store sees on the
+ * scanner («Ordini passati») what was really ordered — to get every store used to ordering with the scanner.
+ * Not written over the result of a scanner list that was used (skipped: "list"), nor over a newer comparison
+ * (skipped: "older").
+ */
+export async function setOfficeFeedback(db: Db, raw: unknown, now = new Date()) {
+  const parsed = officeSchema.safeParse(raw);
+  if (!parsed.success) throw new BookingError("VALIDATION", z.prettifyError(parsed.error));
+  const { entityCode, at, feedback } = parsed.data;
+  const { week, deadline } = orderWeek(new Date(at), await getRule(db));
+  await db.insert(storeList).values({ entityCode, week, deadline, createdAt: now, updatedAt: now }).onConflictDoNothing();
+  const [s] = await db
+    .select()
+    .from(storeList)
+    .where(and(eq(storeList.entityCode, entityCode), eq(storeList.week, week)));
+  const old = s.feedback as { source?: string; run?: string } | null;
+  if (old && old.source !== "office") return { skipped: "list", week, id: s.id };
+  if (old?.run && feedback.run && feedback.run < old.run) return { skipped: "older", week, id: s.id };
+  const fb = { ...feedback, source: "office" as const };
+  await db
+    .update(storeList)
+    .set({ feedback: fb, feedbackAt: now, ...(deadline <= now ? { status: "ordered" } : {}) })
+    .where(eq(storeList.id, s.id));
+  return { skipped: null, week, id: s.id, lines: Object.keys(fb.lines).length };
 }
 
 /**
@@ -289,7 +366,7 @@ export async function storeHistory(db: Db, entityCode: number | null, now = new 
   return {
     week,
     lists: rows
-      .map((r) => listView(r, (lines.get(r.id) ?? []).filter((l) => l.boxes > 0)))
+      .map((r) => scannerView(r, (lines.get(r.id) ?? []).filter((l) => l.boxes > 0)))
       .filter((l) => l.lines.length > 0),
   };
 }
