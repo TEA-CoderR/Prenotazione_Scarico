@@ -5,16 +5,19 @@ import { booking, bookingPolicy, closure, entity, openingHours, site, type Booki
 import { assertCanAccessSite, type SessionUser } from "@/lib/auth/site-access";
 import type { Mailer } from "@/lib/mail/mailer";
 import type { MailKind } from "@/lib/mail/templates";
+import { halfDayOf } from "@/lib/scheduling/availability";
 import { addDays, isoWeekday, localDate, localTime, zonedToUtc } from "@/lib/time";
 import { sendBookingMail } from "./carrier";
 import { BookingError } from "./errors";
-import { transitionBooking } from "./service";
+import { noShowFrom, transitionBooking } from "./service";
 
 export interface StaffBooking {
   id: number;
   code: string;
   status: BookingStatus;
   date: string;
+  /** "am" | "pm" = booked for the whole half day time–endTime; null = older booking at an exact time. */
+  slot: "am" | "pm" | null;
   time: string;
   endTime: string;
   start: string;
@@ -35,7 +38,7 @@ export interface StaffBooking {
   createdAt: string;
   /** Pending for longer than the site's confirmation target (confirm_sla_hours). */
   overdue: boolean;
-  /** Late enough (start + no_show_after_min) that "no-show" is allowed. */
+  /** Late enough that "no-show" is allowed (half day over; older bookings: start + no_show_after_min). */
   noShowAllowed: boolean;
 }
 
@@ -45,6 +48,7 @@ const columns = {
   status: booking.status,
   startAt: booking.startAt,
   endAt: booking.endAt,
+  slot: booking.slot,
   entityCode: entity.code,
   entityName: entity.name,
   carrierName: booking.carrierName,
@@ -82,6 +86,7 @@ function toStaffBooking(r: Row, now: Date): StaffBooking {
     code: r.code,
     status: r.status,
     date: localDate(r.startAt, r.tz),
+    slot: r.slot,
     time: localTime(r.startAt, r.tz),
     endTime: localTime(r.endAt, r.tz),
     start: r.startAt.toISOString(),
@@ -101,7 +106,7 @@ function toStaffBooking(r: Row, now: Date): StaffBooking {
     notes: r.notes,
     createdAt: r.createdAt.toISOString(),
     overdue: r.status === "requested" && now.getTime() - r.createdAt.getTime() > (r.slaHours ?? 4) * 3600_000,
-    noShowAllowed: now.getTime() >= r.startAt.getTime() + (r.noShowAfterMin ?? 30) * 60_000,
+    noShowAllowed: now.getTime() >= noShowFrom(r).getTime(),
   };
 }
 
@@ -113,6 +118,10 @@ export interface DayCount {
   /** Of which still waiting for confirmation. */
   pending: number;
   pallets: number;
+  /** Places used in the morning / afternoon, out of `capacity` each. */
+  am: number;
+  pm: number;
+  capacity: number;
   /** Receiving that day (has opening hours and is not a closure). */
   open: boolean;
 }
@@ -142,7 +151,11 @@ export async function getBoard(
   stripFrom?: string,
 ): Promise<Board> {
   assertCanAccessSite(user, siteId);
-  const [s] = await db.select({ tz: site.timezone }).from(site).where(eq(site.id, siteId));
+  const [s] = await db
+    .select({ tz: site.timezone, capacity: bookingPolicy.slotCapacity })
+    .from(site)
+    .leftJoin(bookingPolicy, eq(bookingPolicy.siteId, site.id))
+    .where(eq(site.id, siteId));
   if (!s) throw new BookingError("FORBIDDEN", "Unknown site");
   const dayStart = zonedToUtc(date, "00:00", s.tz);
   const dayEnd = zonedToUtc(addDays(date, 1), "00:00", s.tz);
@@ -199,13 +212,14 @@ export async function getBoard(
   const closedDates = new Set(closed.map((c) => c.date));
   const days: DayCount[] = Array.from({ length: STRIP_DAYS }, (_, i) => {
     const d = addDays(from, i);
-    return { date: d, bookings: 0, pending: 0, pallets: 0, open: openDays.has(isoWeekday(d)) && !closedDates.has(d) };
+    return { date: d, bookings: 0, pending: 0, pallets: 0, am: 0, pm: 0, capacity: s.capacity ?? 5, open: openDays.has(isoWeekday(d)) && !closedDates.has(d) };
   });
   for (const row of stripRows) {
     const c = days.find((x) => x.date === localDate(row.startAt, s.tz));
     if (!c) continue;
     c.bookings++;
     c.pallets += row.pallets;
+    c[halfDayOf(localTime(row.startAt, s.tz))]++;
     if (row.status === "requested") c.pending++;
   }
 

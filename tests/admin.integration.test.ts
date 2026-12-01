@@ -104,17 +104,20 @@ describe.skipIf(!url)("administration (PostgreSQL)", () => {
       { weekday: 6, opens: "08:00", closes: "12:00" },
     ];
     const res = await updateSite(db, admin, s.id, { ...s, address: "Via Roma 1, Foiano della Chiana", hours, policy: { ...s.policy, maxDaysAhead: 30 } }, NOW);
-    expect(res.outside).toEqual([{ code: b.code, date: "2026-11-10", time: "17:00", carrierName: "Late Co" }]);
+    // Booked for the afternoon 13:00–18:00, which now ends at 16:00.
+    expect(res.outside).toEqual([{ code: b.code, date: "2026-11-10", time: "13:00", carrierName: "Late Co" }]);
 
-    const times = (await getAvailability(db, { entityCode: 1, date: "2026-11-10", vehicleType: "van", pallets: 2, parcels: 0 }, NOW)).slots.map((x) =>
+    const windows = (await getAvailability(db, { entityCode: 1, date: "2026-11-10", vehicleType: "van", pallets: 2, parcels: 0 }, NOW)).slots.map((x) => [
+      x.slot,
       localTime(x.start, TZ),
-    );
-    expect(times[0]).toBe("08:00");
-    expect(times).toContain("11:30");
-    expect(times).not.toContain("12:00");
-    expect(times.at(-1)).toBe("15:30");
+      localTime(x.end, TZ),
+    ]);
+    expect(windows).toEqual([
+      ["am", "08:00", "12:00"],
+      ["pm", "13:00", "16:00"],
+    ]);
     const saturday = await getAvailability(db, { entityCode: 1, date: "2026-11-14", vehicleType: "van", pallets: 2, parcels: 0 }, NOW);
-    expect(saturday.slots).toHaveLength(15); // 08:00–11:30 every 15 min
+    expect(saturday.slots.map((x) => x.slot)).toEqual(["am"]); // open 08:00–12:00 only
     expect((await foianoSettings()).address).toBe("Via Roma 1, Foiano della Chiana");
     expect((await listAudit(db, admin))[0]).toMatchObject({ action: "site.update", userName: "Admin" });
   });
@@ -154,7 +157,7 @@ describe.skipIf(!url)("administration (PostgreSQL)", () => {
       { now: NOW },
     );
     const res = await addClosure(db, manager, { siteId: siteIds.FOIANO, date: "2026-11-12", reason: "Inventario" }, NOW);
-    expect(res.affected).toEqual([{ code: expect.any(String), time: "09:30", carrierName: "Early Co", siteName: "Magazzino Foiano" }]);
+    expect(res.affected).toEqual([{ code: expect.any(String), time: "09:00", carrierName: "Early Co", siteName: "Magazzino Foiano" }]);
     expect((await getAvailability(db, { entityCode: 1, date: "2026-11-12", vehicleType: "van", pallets: 2, parcels: 0 }, NOW)).slots).toEqual([]);
     expect((await getAvailability(db, { entityCode: 2, date: "2026-11-12", vehicleType: "van", pallets: 2, parcels: 0 }, NOW)).slots.length).toBeGreaterThan(0);
 

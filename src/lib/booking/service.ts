@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { and, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
 import {
@@ -18,18 +18,22 @@ import {
 } from "@/db/schema";
 import { noopOrderValidator, type OrderValidator } from "@/lib/orders/validator";
 import {
-  freeSlotsForDock,
+  halfDayOf,
+  halfDayWindows,
   isDateBookable,
   type BookingWindowPolicy,
-  type Interval,
+  type HalfDay,
+  type HalfDayWindow,
   type OpeningRange,
 } from "@/lib/scheduling/availability";
 import { DEFAULT_SLOT_RULES, LoadNotAllowedError, resolveDuration, type SlotRule } from "@/lib/scheduling/duration";
-import { addDays, isoWeekday, localDate, zonedToUtc } from "@/lib/time";
-import { BookingError, PG_EXCLUSION_VIOLATION, PG_UNIQUE_VIOLATION, pgErrorCode } from "./errors";
+import { addDays, isoWeekday, localDate, localTime, zonedToUtc } from "@/lib/time";
+import { BookingError, PG_UNIQUE_VIOLATION, pgErrorCode } from "./errors";
 
-/** Statuses that hold a dock slot. Must match the WHERE clause of booking_no_overlap. */
+/** Statuses of a booking still to be handled (waiting, confirmed, at the dock). */
 export const LIVE_STATUSES: BookingStatus[] = ["requested", "confirmed", "arrived", "unloading"];
+/** Bookings that use up one of the places of a half day: all but declined and cancelled ones (a delivery already unloaded still counts). */
+export const FREED_STATUSES: BookingStatus[] = ["rejected", "cancelled"];
 
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
@@ -50,7 +54,9 @@ export const loadSchema = z.object({
 export const createBookingSchema = loadSchema.extend({
   entityCode: z.number().int().min(0),
   date: ymd,
-  time: hhmm,
+  /** Half day. Older clients send `time` instead: its half day is used. */
+  slot: z.enum(["am", "pm"]).optional(),
+  time: hhmm.optional(),
   carrierName: z.string().trim().min(1).max(120),
   contactEmail: z.string().trim().toLowerCase().pipe(z.email()),
   driverName: optText(120),
@@ -104,6 +110,7 @@ interface SiteContext {
     cancelCutoffHours: number;
     noShowAfterMin: number;
     dailyPalletCap: number | null;
+    slotCapacity: number;
   };
   rules: SlotRule[];
   dockIds: number[];
@@ -155,6 +162,7 @@ export async function loadSiteContext(db: Db, entityCode: number): Promise<SiteC
       cancelCutoffHours: p?.cancelCutoffHours ?? 12,
       noShowAfterMin: p?.noShowAfterMin ?? 30,
       dailyPalletCap: p?.dailyPalletCap ?? null,
+      slotCapacity: p?.slotCapacity ?? 5,
     },
     rules,
     dockIds: docks.map((d) => d.id),
@@ -175,23 +183,24 @@ async function openingFor(db: Db, ctx: SiteContext, date: string): Promise<Openi
   return rows.map((r) => ({ opens: r.opens.slice(0, 5), closes: r.closes.slice(0, 5) }));
 }
 
-async function busyByDock(db: Db, ctx: SiteContext, date: string): Promise<Map<number, Interval[]>> {
+/** Places used per half day of a local date (older exact-time bookings count in the half day they start in). */
+async function takenByHalfDay(db: Db, ctx: SiteContext, date: string): Promise<Record<HalfDay, number>> {
   const dayStart = zonedToUtc(date, "00:00", ctx.tz);
   const dayEnd = zonedToUtc(addDays(date, 1), "00:00", ctx.tz);
   const rows = await db
-    .select({ dockId: booking.dockId, start: booking.startAt, end: booking.endAt })
+    .select({ start: booking.startAt })
     .from(booking)
     .where(
       and(
         eq(booking.siteId, ctx.siteId),
-        inArray(booking.status, LIVE_STATUSES),
+        notInArray(booking.status, FREED_STATUSES),
+        gte(booking.startAt, dayStart),
         lt(booking.startAt, dayEnd),
-        gt(booking.endAt, dayStart),
       ),
     );
-  const map = new Map<number, Interval[]>(ctx.dockIds.map((id) => [id, []]));
-  for (const r of rows) map.get(r.dockId)?.push({ start: r.start, end: r.end });
-  return map;
+  const taken: Record<HalfDay, number> = { am: 0, pm: 0 };
+  for (const r of rows) taken[halfDayOf(localTime(r.start, ctx.tz))]++;
+  return taken;
 }
 
 function durationOrThrow(ctx: SiteContext, load: z.infer<typeof loadSchema>): number {
@@ -203,14 +212,21 @@ function durationOrThrow(ctx: SiteContext, load: z.infer<typeof loadSchema>): nu
   }
 }
 
+export interface HalfDaySlot extends HalfDayWindow {
+  /** Most bookings in this half day. */
+  capacity: number;
+  /** Places still free (0 = full). */
+  free: number;
+}
+
 export interface AvailabilityResult {
   date: string;
   durationMin: number;
-  /** Start times with at least one free dock, in chronological order. */
-  slots: Interval[];
+  /** Morning and afternoon of that day (only the open ones), with the places still free. */
+  slots: HalfDaySlot[];
 }
 
-/** Free slots shown to the carrier for an entity, date and load. */
+/** Half days shown to the carrier (or the purchasing office) for an entity, date and load. */
 export async function getAvailability(
   db: Db,
   params: { entityCode: number; date: string } & z.input<typeof loadSchema>,
@@ -221,21 +237,16 @@ export async function getAvailability(
   const ctx = await loadSiteContext(db, params.entityCode);
   const durationMin = durationOrThrow(ctx, load);
   const dateOk = opts.staff ? staffDateOk(params.date, now, ctx) : isDateBookable(params.date, now, ctx.tz, ctx.policy);
-  if (!dateOk) {
-    return { date: params.date, durationMin, slots: [] };
-  }
+  if (!dateOk) return { date: params.date, durationMin, slots: [] };
   const opening = await openingFor(db, ctx, params.date);
-  if (!opening.length) return { date: params.date, durationMin, slots: [] };
+  if (!opening.length || !ctx.dockIds.length) return { date: params.date, durationMin, slots: [] };
 
-  const busy = await busyByDock(db, ctx, params.date);
-  const byStart = new Map<number, Interval>();
-  for (const dockId of ctx.dockIds) {
-    const free = freeSlotsForDock({ date: params.date, tz: ctx.tz, opening, durationMin, busy: busy.get(dockId) ?? [] });
-    for (const s of free) byStart.set(s.start.getTime(), s);
-  }
-  const slots = [...byStart.values()]
-    .filter((s) => !opts.staff || s.start.getTime() > now.getTime())
-    .sort((a, b) => a.start.getTime() - b.start.getTime());
+  const taken = await takenByHalfDay(db, ctx, params.date);
+  const cap = ctx.policy.slotCapacity;
+  const slots = halfDayWindows(params.date, ctx.tz, opening)
+    // The office may still book a half day that has started, until it ends.
+    .filter((w) => !opts.staff || w.end.getTime() > now.getTime())
+    .map((w) => ({ ...w, capacity: cap, free: Math.max(0, cap - taken[w.slot]) }));
   return { date: params.date, durationMin, slots };
 }
 
@@ -258,15 +269,16 @@ export interface CreatedBooking {
   dockId: number;
   startAt: Date;
   endAt: Date;
+  slot: HalfDay | null;
   status: BookingStatus;
   /** Plain token for the carrier's manage link. Only its hash is stored. */
   manageToken: string;
 }
 
 /**
- * Creates a booking in status "requested" (the warehouse confirms it manually).
- * The slot is held immediately; a concurrent request for the same slot fails with
- * SLOT_UNAVAILABLE thanks to the database exclusion constraint.
+ * Creates a booking for a half day, in status "requested" (the warehouse confirms it manually).
+ * The place is held immediately. Bookings for the same site and day are serialised with an
+ * advisory lock, so a full half day (slot_capacity live bookings) fails with SLOT_UNAVAILABLE.
  */
 export async function createBooking(
   db: Db,
@@ -280,7 +292,7 @@ export async function createBooking(
   const validator = opts.orderValidator ?? noopOrderValidator;
 
   const ctx = await loadSiteContext(db, input.entityCode);
-  const durationMin = durationOrThrow(ctx, input);
+  durationOrThrow(ctx, input); // the load must fit the vehicle
   const dateOk = opts.staff ? staffDateOk(input.date, now, ctx) : isDateBookable(input.date, now, ctx.tz, ctx.policy);
   if (!dateOk) {
     throw new BookingError("DATE_NOT_BOOKABLE", `${input.date} is outside the booking window`);
@@ -288,21 +300,16 @@ export async function createBooking(
   const opening = await openingFor(db, ctx, input.date);
   if (!opening.length) throw new BookingError("SITE_CLOSED", `Site closed on ${input.date}`);
 
-  const startAt = zonedToUtc(input.date, input.time, ctx.tz);
-  const endAt = new Date(startAt.getTime() + durationMin * 60000);
-  if (opts.staff && startAt.getTime() <= now.getTime()) {
-    throw new BookingError("DATE_NOT_BOOKABLE", "This time has already passed");
+  const wanted: HalfDay | null = input.slot ?? (input.time ? halfDayOf(input.time) : null);
+  if (!wanted) throw new BookingError("VALIDATION", "Choose morning or afternoon");
+  const window = halfDayWindows(input.date, ctx.tz, opening).find((w) => w.slot === wanted);
+  if (!window || !ctx.dockIds.length) throw new BookingError("SLOT_UNAVAILABLE", "The site does not receive in this half day");
+  const { start: startAt, end: endAt } = window;
+  if (opts.staff && endAt.getTime() <= now.getTime()) {
+    throw new BookingError("DATE_NOT_BOOKABLE", "This half day has already passed");
   }
   const status: BookingStatus = opts.staff ? "confirmed" : "requested";
-
-  // Docks where this exact start is a valid, currently free slot.
-  const busy = await busyByDock(db, ctx, input.date);
-  const candidateDocks = ctx.dockIds.filter((dockId) =>
-    freeSlotsForDock({ date: input.date, tz: ctx.tz, opening, durationMin, busy: busy.get(dockId) ?? [] }).some(
-      (s) => s.start.getTime() === startAt.getTime(),
-    ),
-  );
-  if (!candidateDocks.length) throw new BookingError("SLOT_UNAVAILABLE", "This time is no longer available");
+  const dockId = ctx.dockIds[0];
 
   const order = await validator.check({ entityCode: input.entityCode, orderNo: input.orderNo, supplier: input.supplier });
   if (!order.ok) throw new BookingError("ORDER_INVALID", order.reason);
@@ -310,9 +317,26 @@ export async function createBooking(
   const manageToken = randomBytes(24).toString("base64url");
 
   return db.transaction(async (tx) => {
+    // One booking at a time per site and day, so the half-day places and the pallet cap cannot be overbooked.
+    const dayNo = Math.round(Date.parse(`${input.date}T00:00:00Z`) / 86_400_000);
+    await tx.execute(sql`select pg_advisory_xact_lock(${ctx.siteId}::int, ${dayNo}::int)`);
+    const dayStart = zonedToUtc(input.date, "00:00", ctx.tz);
+    const dayEnd = zonedToUtc(addDays(input.date, 1), "00:00", ctx.tz);
+    const live = await tx
+      .select({ start: booking.startAt })
+      .from(booking)
+      .where(
+        and(
+          eq(booking.siteId, ctx.siteId),
+          notInArray(booking.status, FREED_STATUSES),
+          gte(booking.startAt, dayStart),
+          lt(booking.startAt, dayEnd),
+        ),
+      );
+    if (live.filter((r) => halfDayOf(localTime(r.start, ctx.tz)) === wanted).length >= ctx.policy.slotCapacity) {
+      throw new BookingError("SLOT_UNAVAILABLE", "This half day is full");
+    }
     if (ctx.policy.dailyPalletCap !== null) {
-      const dayStart = zonedToUtc(input.date, "00:00", ctx.tz);
-      const dayEnd = zonedToUtc(addDays(input.date, 1), "00:00", ctx.tz);
       const [{ total }] = await tx
         .select({ total: sql<number>`coalesce(sum(${booking.pallets}), 0)::int` })
         .from(booking)
@@ -328,65 +352,64 @@ export async function createBooking(
       }
     }
 
-    for (const dockId of candidateDocks) {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-          // Savepoint, so a lost race on one dock does not abort the whole transaction.
-          const created = await tx.transaction(async (sp) => {
-            const [row] = await sp
-              .insert(booking)
-              .values({
-                code: bookingCode(input.date),
-                entityId: ctx.entityId,
-                siteId: ctx.siteId,
-                dockId,
-                startAt,
-                endAt,
-                status,
-                carrierName: input.carrierName,
-                contactEmail: input.contactEmail,
-                driverName: input.driverName,
-                driverPhone: input.driverPhone,
-                plate: input.plate,
-                vehicleType: input.vehicleType,
-                pallets: input.pallets,
-                parcels: input.parcels,
-                supplier: input.supplier,
-                orderNo: input.orderNo,
-                ddtNo: input.ddtNo,
-                notes: input.notes,
-                manageTokenHash: hashToken(manageToken),
-                lang: input.lang,
-                createdAt: now,
-                updatedAt: now,
-              })
-              .returning();
-            await sp.insert(bookingEvent).values({
-              bookingId: row.id,
-              fromStatus: null,
-              toStatus: status,
-              actorType: opts.staff ? "system" : "carrier",
-              note: opts.staff ? `Ufficio acquisti · ${opts.staff.by}`.slice(0, 500) : null,
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        // Savepoint, so a booking-code collision does not abort the whole transaction.
+        const created = await tx.transaction(async (sp) => {
+          const [row] = await sp
+            .insert(booking)
+            .values({
+              code: bookingCode(input.date),
+              entityId: ctx.entityId,
+              siteId: ctx.siteId,
+              dockId,
+              startAt,
+              endAt,
+              slot: wanted,
+              status,
+              carrierName: input.carrierName,
+              contactEmail: input.contactEmail,
+              driverName: input.driverName,
+              driverPhone: input.driverPhone,
+              plate: input.plate,
+              vehicleType: input.vehicleType,
+              pallets: input.pallets,
+              parcels: input.parcels,
+              supplier: input.supplier,
+              orderNo: input.orderNo,
+              ddtNo: input.ddtNo,
+              notes: input.notes,
+              manageTokenHash: hashToken(manageToken),
+              lang: input.lang,
               createdAt: now,
-            });
-            return row;
+              updatedAt: now,
+            })
+            .returning();
+          await sp.insert(bookingEvent).values({
+            bookingId: row.id,
+            fromStatus: null,
+            toStatus: status,
+            actorType: opts.staff ? "system" : "carrier",
+            note: opts.staff ? `Ufficio acquisti · ${opts.staff.by}`.slice(0, 500) : null,
+            createdAt: now,
           });
-          return {
-            id: created.id,
-            code: created.code,
-            siteId: created.siteId,
-            dockId: created.dockId,
-            startAt: created.startAt,
-            endAt: created.endAt,
-            status: created.status,
-            manageToken,
-          };
-        } catch (err) {
-          const code = pgErrorCode(err);
-          if (code === PG_EXCLUSION_VIOLATION) break; // taken meanwhile: try the next dock
-          if (code === PG_UNIQUE_VIOLATION) continue; // booking code collision: retry
-          throw err;
-        }
+          return row;
+        });
+        return {
+          id: created.id,
+          code: created.code,
+          siteId: created.siteId,
+          dockId: created.dockId,
+          startAt: created.startAt,
+          endAt: created.endAt,
+          slot: created.slot,
+          status: created.status,
+          manageToken,
+        };
+      } catch (err) {
+        const code = pgErrorCode(err);
+        if (code === PG_UNIQUE_VIOLATION) continue; // booking code collision: retry
+        throw err;
       }
     }
     throw new BookingError("SLOT_UNAVAILABLE", "This time is no longer available");
@@ -425,6 +448,8 @@ export async function transitionBooking(
         id: booking.id,
         status: booking.status,
         startAt: booking.startAt,
+        endAt: booking.endAt,
+        slot: booking.slot,
         cancelCutoffHours: bookingPolicy.cancelCutoffHours,
         noShowAfterMin: bookingPolicy.noShowAfterMin,
       })
@@ -446,7 +471,7 @@ export async function transitionBooking(
       }
     }
     if (params.to === "no_show") {
-      const earliest = row.startAt.getTime() + (row.noShowAfterMin ?? 30) * 60_000;
+      const earliest = noShowFrom(row).getTime();
       if (now.getTime() < earliest) throw new BookingError("TOO_EARLY", "The driver is not late enough yet");
     }
 
@@ -467,4 +492,23 @@ export async function transitionBooking(
 /** Local date of a booking's start, for display and grouping. */
 export function bookingLocalDate(startAt: Date, tz = "Europe/Rome"): string {
   return localDate(startAt, tz);
+}
+
+/** From when a confirmed booking may be marked «non presentato»: after its half day ends (older exact-time bookings: N minutes late). */
+export function noShowFrom(b: { startAt: Date; endAt: Date; slot: HalfDay | null; noShowAfterMin: number | null }): Date {
+  if (b.slot) return b.endAt;
+  return new Date(b.startAt.getTime() + (b.noShowAfterMin ?? 30) * 60_000);
+}
+
+/** A half day as the APIs return it. `time` = its start, kept for older clients. */
+export function slotJson(s: HalfDaySlot) {
+  return {
+    slot: s.slot,
+    time: s.opens,
+    endTime: s.closes,
+    start: s.start.toISOString(),
+    end: s.end.toISOString(),
+    capacity: s.capacity,
+    free: s.free,
+  };
 }

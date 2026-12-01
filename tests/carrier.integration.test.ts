@@ -56,7 +56,7 @@ describe.skipIf(!url)("carrier functions (PostgreSQL)", () => {
 
   it("returns the booking window with weekends and holidays closed", async () => {
     const days = await getBookableDays(db, 1, NOW);
-    expect(days[0]).toEqual({ date: "2026-11-10", open: true });
+    expect(days[0]).toEqual({ date: "2026-11-10", open: true, full: false });
     expect(days.at(-1)!.date).toBe("2026-11-23");
     expect(days.filter((d) => !d.open).map((d) => d.date)).toEqual([
       "2026-11-14",
@@ -81,8 +81,9 @@ describe.skipIf(!url)("carrier functions (PostgreSQL)", () => {
       lang: "en",
       entityName: "SAN FILIPPO",
       date: "2026-11-11",
-      time: "14:30",
-      endTime: "15:30",
+      slot: "pm",
+      time: "13:00",
+      endTime: "18:00",
       canCancel: true,
     });
     expect(await getBookingByToken(db, "wrong-token", NOW)).toBeNull();

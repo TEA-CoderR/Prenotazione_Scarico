@@ -18,6 +18,8 @@ export interface ErpBooking {
   status: BookingStatus;
   entityCode: number;
   date: string;
+  /** "am" | "pm" = half-day booking (time–endTime is the window); null = older booking at an exact time */
+  slot: "am" | "pm" | null;
   time: string;
   endTime: string;
   carrierName: string;
@@ -58,6 +60,7 @@ export async function listErpBookings(db: Db, raw: z.input<typeof listQuery>): P
       status: booking.status,
       startAt: booking.startAt,
       endAt: booking.endAt,
+      slot: booking.slot,
       tz: site.timezone,
       entityCode: entity.code,
       carrierName: booking.carrierName,

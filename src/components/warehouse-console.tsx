@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { BookingStatus } from "@/db/schema";
 import type { Board, StaffBooking } from "@/lib/booking/staff";
 import { formatDay, messages } from "@/lib/i18n/messages";
+import { halfDayOf } from "@/lib/scheduling/availability";
 import { Button, ErrorNote, inputClass } from "./ui";
 
 const t = messages.it; // staff area is Italian
@@ -51,6 +52,11 @@ function groupByDate(list: StaffBooking[]): [string, StaffBooking[]][] {
 function shiftDay(ymd: string, days: number): string {
   const [y, m, d] = ymd.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+/** Half day of a booking (older exact-time bookings: by their start, like the capacity count). */
+function halfOf(b: StaffBooking): "am" | "pm" {
+  return b.slot ?? halfDayOf(b.time);
 }
 
 function hoursAgo(iso: string): string {
@@ -271,6 +277,7 @@ export function WarehouseConsole() {
                     role="radio"
                     aria-checked={selected}
                     aria-label={`${formatDay(d.date, "it", { weekday: "long", day: "numeric", month: "long" })}: ${d.open ? `${d.bookings} scarichi` : "chiuso"}`}
+                    title={d.open ? `Mattina ${d.am}/${d.capacity} · Pomeriggio ${d.pm}/${d.capacity}` : "Chiuso"}
                     onClick={() => goToDay(d.date)}
                     className={`relative flex flex-col items-center rounded-lg border px-0.5 py-1.5 text-xs transition-colors ${
                       selected
@@ -290,7 +297,9 @@ export function WarehouseConsole() {
                           ? selected ? "text-blue-100" : "text-slate-400"
                           : selected
                             ? "bg-white text-blue-800"
-                            : "bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200"
+                            : d.open && d.am >= d.capacity && d.pm >= d.capacity
+                              ? "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200"
+                              : "bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200"
                       }`}
                     >
                       {d.open || d.bookings ? d.bookings : "–"}
@@ -315,7 +324,7 @@ export function WarehouseConsole() {
             </button>
           </div>
           <p className="text-xs text-slate-500">
-            Il numero indica gli scarichi del giorno; il punto arancione indica richieste ancora da confermare.
+            Il numero indica gli scarichi del giorno (rosso = mattina e pomeriggio al completo); il punto arancione indica richieste ancora da confermare.
           </p>
         </div>
       )}
@@ -326,6 +335,12 @@ export function WarehouseConsole() {
       {tab === "day" && board && !dayLoaded && <p className="text-slate-500">{t.loading}</p>}
       {tab === "day" && board && dayLoaded && board.day.length > 0 && (
         <p className="text-sm text-slate-500">
+          {(() => {
+            const held = board.day.filter((b) => !["rejected", "cancelled"].includes(b.status));
+            const cap = board.days[0]?.capacity ?? 5;
+            const am = held.filter((b) => halfOf(b) === "am").length;
+            return `Mattina ${am}/${cap} · Pomeriggio ${held.length - am}/${cap} · `;
+          })()}
           Scarichi: {board.day.filter((b) => !["rejected", "cancelled"].includes(b.status)).length} · Completati:{" "}
           {board.day.filter((b) => b.status === "completed").length} · Pallet:{" "}
           {board.day.reduce((n, b) => n + (["rejected", "cancelled", "no_show", "refused"].includes(b.status) ? 0 : b.pallets), 0)}
@@ -426,7 +441,8 @@ function BookingCard(props: {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <div className="text-2xl font-semibold tabular-nums">
-            {b.time}
+            {b.slot && <span className="mr-2">{b.slot === "am" ? "Mattina" : "Pomeriggio"}</span>}
+            <span className={b.slot ? "text-base font-normal text-slate-500" : ""}>{b.time}</span>
             <span className="text-base font-normal text-slate-500">–{b.endTime}</span>
             {props.showDate && (
               <span className="ml-2 text-base font-medium text-slate-600 first-letter:uppercase dark:text-slate-300">

@@ -2,8 +2,7 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db/client";
 import { vehicleType } from "@/db/schema";
-import { getAvailability } from "@/lib/booking/service";
-import { localTime } from "@/lib/time";
+import { getAvailability, slotJson } from "@/lib/booking/service";
 import { bookingErrorResponse } from "../../errors";
 import { requireErp } from "../auth";
 
@@ -16,7 +15,7 @@ const query = z.object({
 });
 
 // GET /api/erp/availability?entity=1&date=2026-11-23&vehicle=van&pallets=2
-// Free times for the purchasing office: today is allowed too (only times still ahead).
+// Morning / afternoon with the places still free, for the purchasing office: today is allowed too (half days not over yet).
 export async function GET(request: NextRequest) {
   const denied = await requireErp(request);
   if (denied) return denied;
@@ -33,7 +32,7 @@ export async function GET(request: NextRequest) {
     return Response.json({
       date: r.date,
       durationMin: r.durationMin,
-      slots: r.slots.map((s) => ({ time: localTime(s.start, "Europe/Rome"), start: s.start.toISOString(), end: s.end.toISOString() })),
+      slots: r.slots.map(slotJson),
     });
   } catch (err) {
     return bookingErrorResponse(err);

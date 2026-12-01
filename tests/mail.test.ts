@@ -19,6 +19,14 @@ describe("booking mail", () => {
     expect(renderBookingMail("confirmed", "en", data).subject).toContain("Unloading confirmed");
   });
 
+  it("shows the half day for half-day bookings", () => {
+    const half = { ...data, slot: "pm" as const, time: "13:00", endTime: "18:00" };
+    expect(renderBookingMail("confirmed", "it", half).text).toContain("2026-11-10 pomeriggio 13:00–18:00");
+    expect(renderBookingMail("confirmed", "en", { ...half, slot: "am", time: "09:00", endTime: "13:00" }).text).toContain(
+      "2026-11-10 morning 09:00–13:00",
+    );
+  });
+
   it("escapes HTML", () => {
     const m = renderBookingMail("requested", "it", { ...data, siteName: "<b>x</b>" });
     expect(m.html).toContain("&lt;b&gt;x&lt;/b&gt;");

@@ -1,14 +1,14 @@
 // Carrier-facing reads and actions: entity list, bookable days, manage-by-link, mails.
-import { and, asc, eq, gte, isNull, lte, or } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, lt, lte, notInArray, or } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { booking, bookingPolicy, closure, entity, notificationLog, openingHours, site, slotRule, type BookingStatus } from "@/db/schema";
 import { renderBookingMail, type Lang, type MailKind } from "@/lib/mail/templates";
 import type { Mailer } from "@/lib/mail/mailer";
-import { bookableDateRange } from "@/lib/scheduling/availability";
+import { bookableDateRange, halfDayOf, halfDayWindows } from "@/lib/scheduling/availability";
 import { DEFAULT_SLOT_RULES, type SlotRule } from "@/lib/scheduling/duration";
-import { addDays, isoWeekday, localDate, localTime } from "@/lib/time";
+import { addDays, isoWeekday, localDate, localTime, zonedToUtc } from "@/lib/time";
 import { BookingError } from "./errors";
-import { hashToken, loadSiteContext, transitionBooking } from "./service";
+import { FREED_STATUSES, hashToken, loadSiteContext, transitionBooking } from "./service";
 
 export interface EntityOption {
   code: number;
@@ -38,14 +38,19 @@ export async function listEntities(db: Db): Promise<EntityOption[]> {
 export interface BookableDay {
   date: string;
   open: boolean;
+  /** Open, but morning and afternoon are both fully booked. */
+  full: boolean;
 }
 
-/** Every date in the booking window, marked open/closed (weekend, holiday, no hours). */
+/** Every date in the booking window, marked open/closed (weekend, holiday, no hours) and full. */
 export async function getBookableDays(db: Db, entityCode: number, now: Date = new Date()): Promise<BookableDay[]> {
   const ctx = await loadSiteContext(db, entityCode);
   const { first, last } = bookableDateRange(now, ctx.tz, ctx.policy);
-  const [hours, closed] = await Promise.all([
-    db.select({ weekday: openingHours.weekday }).from(openingHours).where(eq(openingHours.siteId, ctx.siteId)),
+  const [hours, closed, held] = await Promise.all([
+    db
+      .select({ weekday: openingHours.weekday, opens: openingHours.opens, closes: openingHours.closes })
+      .from(openingHours)
+      .where(eq(openingHours.siteId, ctx.siteId)),
     db
       .select({ date: closure.date })
       .from(closure)
@@ -56,12 +61,33 @@ export async function getBookableDays(db: Db, entityCode: number, now: Date = ne
           or(eq(closure.siteId, ctx.siteId), isNull(closure.siteId)),
         ),
       ),
+    db
+      .select({ startAt: booking.startAt })
+      .from(booking)
+      .where(
+        and(
+          eq(booking.siteId, ctx.siteId),
+          notInArray(booking.status, FREED_STATUSES),
+          gte(booking.startAt, zonedToUtc(first, "00:00", ctx.tz)),
+          lt(booking.startAt, zonedToUtc(addDays(last, 1), "00:00", ctx.tz)),
+        ),
+      ),
   ]);
-  const openWeekdays = new Set(hours.map((h) => h.weekday));
   const closedDates = new Set(closed.map((c) => c.date));
+  const taken = new Map<string, number>(); // "YYYY-MM-DD:am" → places used
+  for (const b of held) {
+    const key = `${localDate(b.startAt, ctx.tz)}:${halfDayOf(localTime(b.startAt, ctx.tz))}`;
+    taken.set(key, (taken.get(key) ?? 0) + 1);
+  }
   const days: BookableDay[] = [];
   for (let d = first; d <= last; d = addDays(d, 1)) {
-    days.push({ date: d, open: openWeekdays.has(isoWeekday(d)) && !closedDates.has(d) });
+    const opening = hours
+      .filter((h) => h.weekday === isoWeekday(d))
+      .map((h) => ({ opens: h.opens.slice(0, 5), closes: h.closes.slice(0, 5) }));
+    const open = opening.length > 0 && !closedDates.has(d);
+    const windows = open ? halfDayWindows(d, ctx.tz, opening) : [];
+    const full = windows.length > 0 && windows.every((w) => (taken.get(`${d}:${w.slot}`) ?? 0) >= ctx.policy.slotCapacity);
+    days.push({ date: d, open, full });
   }
   return days;
 }
@@ -74,6 +100,8 @@ export interface ManagedBooking {
   siteName: string;
   siteAddress: string | null;
   date: string;
+  /** Half day booked; null = older booking at an exact time. */
+  slot: "am" | "pm" | null;
   time: string;
   endTime: string;
   vehicleType: string;
@@ -94,6 +122,7 @@ async function findByToken(db: Db, token: string) {
       lang: booking.lang,
       startAt: booking.startAt,
       endAt: booking.endAt,
+      slot: booking.slot,
       vehicleType: booking.vehicleType,
       pallets: booking.pallets,
       parcels: booking.parcels,
@@ -123,6 +152,7 @@ export async function getBookingByToken(db: Db, token: string, now: Date = new D
     siteName: r.siteName,
     siteAddress: r.siteAddress,
     date: localDate(r.startAt, r.tz),
+    slot: r.slot,
     time: localTime(r.startAt, r.tz),
     endTime: localTime(r.endAt, r.tz),
     vehicleType: r.vehicleType,
@@ -161,6 +191,8 @@ export async function sendBookingMail(
       email: booking.contactEmail,
       lang: booking.lang,
       startAt: booking.startAt,
+      endAt: booking.endAt,
+      slot: booking.slot,
       entityName: entity.name,
       siteName: site.name,
       siteAddress: site.address,
@@ -179,6 +211,8 @@ export async function sendBookingMail(
     siteAddress: b.siteAddress,
     date: localDate(b.startAt, b.tz),
     time: localTime(b.startAt, b.tz),
+    endTime: localTime(b.endAt, b.tz),
+    slot: b.slot,
     manageUrl: params.manageUrl,
     note: params.note,
   });

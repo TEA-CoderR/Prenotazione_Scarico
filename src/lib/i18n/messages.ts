@@ -5,7 +5,7 @@ export const LANGS: Lang[] = ["it", "en"];
 
 const it = {
   appTitle: "Prenotazione scarico merci",
-  steps: ["Destinatario", "Carico", "Data e ora", "Dati", "Riepilogo"],
+  steps: ["Destinatario", "Carico", "Data e fascia", "Dati", "Riepilogo"],
   back: "Indietro",
   next: "Avanti",
   loading: "Caricamento…",
@@ -24,7 +24,6 @@ const it = {
     semi: { name: "Bilico" },
   } satisfies Record<VehicleType, { name: string }>,
   upTo: (n: number, unit: string) => `fino a ${n} ${unit}`,
-  minutes: (n: number) => `${n} min`,
   pallets: "Numero di pallet",
   parcels: "Numero di colli",
   tooMany: (max: number, unit: string) => `Massimo ${max} ${unit} per questo mezzo. Scelga un mezzo più grande.`,
@@ -35,11 +34,14 @@ const it = {
   dateTitle: "Quando arriva?",
   dateHint: "Le prenotazioni per domani si chiudono alle 16:00 di oggi.",
   closed: "chiuso",
-  timeTitle: "Orario di arrivo",
-  occupies: (n: number) => `Lo scarico occupa la baia per ${n} minuti.`,
-  noSlots: "Nessun orario libero in questo giorno. Scelga un altro giorno.",
+  dayFull: "completo",
+  timeTitle: "Fascia di arrivo",
+  slotHint: "Può arrivare in qualsiasi momento della fascia scelta.",
+  noSlots: "Il magazzino non riceve in questo giorno. Scelga un altro giorno.",
   morning: "Mattina",
   afternoon: "Pomeriggio",
+  slotFree: (n: number) => (n === 1 ? "Ultimo posto" : `${n} posti liberi`),
+  slotFull: "Completo",
 
   detailsTitle: "I suoi dati",
   carrierName: "Azienda di trasporto",
@@ -60,7 +62,7 @@ const it = {
 
   reviewTitle: "Controlli e invii",
   reviewTo: "Destinatario",
-  reviewWhen: "Data e ora",
+  reviewWhen: "Data e fascia",
   reviewLoad: "Carico",
   reviewCarrier: "Trasportatore",
   submit: "Invia richiesta",
@@ -75,7 +77,7 @@ const it = {
   doneNew: "Nuova prenotazione",
 
   errors: {
-    SLOT_UNAVAILABLE: "Questo orario è appena stato preso. Scelga un altro orario.",
+    SLOT_UNAVAILABLE: "Questa fascia si è appena riempita. Scelga un'altra fascia o un altro giorno.",
     DATE_NOT_BOOKABLE: "Questo giorno non è più prenotabile. Scelga un altro giorno.",
     SITE_CLOSED: "Il magazzino è chiuso in questo giorno.",
     LOAD_NOT_ALLOWED: "Il carico non è compatibile con il mezzo scelto.",
@@ -105,15 +107,15 @@ const it = {
   cancelKeep: "No, mantieni",
   cancelUntil: (when: string) => `Annullabile online fino a ${when}.`,
   cancelClosed: "Non è più possibile annullare online. Per modifiche contatti il magazzino.",
-  cancelled: "Prenotazione annullata. L'orario è di nuovo disponibile.",
-  changeHint: "Per cambiare orario annulli e prenoti di nuovo.",
+  cancelled: "Prenotazione annullata. Il posto è di nuovo disponibile.",
+  changeHint: "Per cambiare giorno o fascia annulli e prenoti di nuovo.",
 };
 
 export type Messages = typeof it;
 
 const en: Messages = {
   appTitle: "Unloading booking",
-  steps: ["Recipient", "Load", "Date & time", "Details", "Review"],
+  steps: ["Recipient", "Load", "Date & window", "Details", "Review"],
   back: "Back",
   next: "Next",
   loading: "Loading…",
@@ -132,7 +134,6 @@ const en: Messages = {
     semi: { name: "Articulated lorry" },
   },
   upTo: (n: number, unit: string) => `up to ${n} ${unit}`,
-  minutes: (n: number) => `${n} min`,
   pallets: "Number of pallets",
   parcels: "Number of parcels",
   tooMany: (max: number, unit: string) => `At most ${max} ${unit} for this vehicle. Choose a larger one.`,
@@ -143,11 +144,14 @@ const en: Messages = {
   dateTitle: "When will you arrive?",
   dateHint: "Bookings for tomorrow close at 16:00 today.",
   closed: "closed",
-  timeTitle: "Arrival time",
-  occupies: (n: number) => `Unloading occupies the bay for ${n} minutes.`,
-  noSlots: "No free times on this day. Please choose another day.",
+  dayFull: "full",
+  timeTitle: "Arrival window",
+  slotHint: "You can arrive at any time within the chosen window.",
+  noSlots: "The warehouse does not receive goods on this day. Please choose another day.",
   morning: "Morning",
   afternoon: "Afternoon",
+  slotFree: (n: number) => (n === 1 ? "Last place" : `${n} places left`),
+  slotFull: "Full",
 
   detailsTitle: "Your details",
   carrierName: "Transport company",
@@ -168,7 +172,7 @@ const en: Messages = {
 
   reviewTitle: "Check and send",
   reviewTo: "Recipient",
-  reviewWhen: "Date and time",
+  reviewWhen: "Date and window",
   reviewLoad: "Load",
   reviewCarrier: "Carrier",
   submit: "Send request",
@@ -183,7 +187,7 @@ const en: Messages = {
   doneNew: "New booking",
 
   errors: {
-    SLOT_UNAVAILABLE: "This time was just taken. Please choose another time.",
+    SLOT_UNAVAILABLE: "This window has just filled up. Please choose another window or day.",
     DATE_NOT_BOOKABLE: "This day can no longer be booked. Please choose another day.",
     SITE_CLOSED: "The warehouse is closed on this day.",
     LOAD_NOT_ALLOWED: "The load does not fit the chosen vehicle.",
@@ -213,8 +217,8 @@ const en: Messages = {
   cancelKeep: "No, keep it",
   cancelUntil: (when: string) => `Can be cancelled online until ${when}.`,
   cancelClosed: "It can no longer be cancelled online. Please contact the warehouse for changes.",
-  cancelled: "Booking cancelled. The time is available again.",
-  changeHint: "To change the time, cancel and book again.",
+  cancelled: "Booking cancelled. The place is available again.",
+  changeHint: "To change the day or window, cancel and book again.",
 };
 
 export const messages: Record<Lang, Messages> = { it, en };

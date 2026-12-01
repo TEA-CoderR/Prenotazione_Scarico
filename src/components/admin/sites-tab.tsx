@@ -17,6 +17,7 @@ interface Policy {
   noShowAfterMin: number;
   confirmSlaHours: number;
   dailyPalletCap: number | null;
+  slotCapacity: number;
 }
 export interface SiteSettings {
   id: number;
@@ -167,6 +168,7 @@ export function SitesTab() {
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-semibold">Regole di prenotazione</h2>
         <div className="grid gap-4 sm:grid-cols-2">
+          <NumberField label="Prenotazioni per mattina / pomeriggio" hint="massimo per ogni fascia" value={form.policy.slotCapacity} min={1} max={50} onChange={(v) => setPolicy("slotCapacity", v ?? 5)} />
           <NumberField label="Prenotabile fino a (giorni in anticipo)" value={form.policy.maxDaysAhead} min={1} max={90} onChange={(v) => setPolicy("maxDaysAhead", v ?? 14)} />
           <Field label="Chiusura prenotazioni per il giorno dopo" hint="ora del giorno prima">
             {(id) => (
@@ -174,7 +176,7 @@ export function SitesTab() {
             )}
           </Field>
           <NumberField label="Annullamento online fino a (ore prima)" value={form.policy.cancelCutoffHours} min={0} max={72} onChange={(v) => setPolicy("cancelCutoffHours", v ?? 12)} />
-          <NumberField label="«Non presentato» dopo (minuti di ritardo)" value={form.policy.noShowAfterMin} min={5} max={240} onChange={(v) => setPolicy("noShowAfterMin", v ?? 30)} />
+          <NumberField label="«Non presentato» dopo (minuti di ritardo)" hint="solo prenotazioni a orario esatto; per mattina / pomeriggio a fine fascia" value={form.policy.noShowAfterMin} min={5} max={240} onChange={(v) => setPolicy("noShowAfterMin", v ?? 30)} />
           <NumberField label="Confermare le richieste entro (ore)" value={form.policy.confirmSlaHours} min={1} max={72} onChange={(v) => setPolicy("confirmSlaHours", v ?? 4)} />
           <NumberField label="Massimo pallet al giorno" hint="vuoto = nessun limite" value={form.policy.dailyPalletCap} min={1} max={2000} onChange={(v) => setPolicy("dailyPalletCap", v)} />
         </div>

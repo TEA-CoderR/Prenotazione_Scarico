@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bookableDateRange, freeSlotsForDock } from "@/lib/scheduling/availability";
+import { bookableDateRange, halfDayOf, halfDayWindows } from "@/lib/scheduling/availability";
 import { DEFAULT_SLOT_RULES, LoadNotAllowedError, resolveDuration } from "@/lib/scheduling/duration";
 import { localTime, zonedToUtc } from "@/lib/time";
 
@@ -21,41 +21,33 @@ describe("resolveDuration", () => {
   });
 });
 
-describe("freeSlotsForDock", () => {
-  it("offers 18 half-hour slots in a 09:00–18:00 day", () => {
-    const slots = freeSlotsForDock({ date: "2026-11-10", tz: TZ, opening: HOURS, durationMin: 30, busy: [], stepMin: 30 });
-    expect(slots).toHaveLength(18);
-    expect(localTime(slots[0].start, TZ)).toBe("09:00");
-    expect(localTime(slots.at(-1)!.start, TZ)).toBe("17:30");
+describe("halfDayWindows", () => {
+  const show = (opening: { opens: string; closes: string }[]) =>
+    halfDayWindows("2026-11-10", TZ, opening).map((w) => [w.slot, localTime(w.start, TZ), localTime(w.end, TZ)]);
+
+  it("splits a 09:00–18:00 day at 13:00", () => {
+    expect(show(HOURS)).toEqual([
+      ["am", "09:00", "13:00"],
+      ["pm", "13:00", "18:00"],
+    ]);
   });
 
-  it("never lets a slot run past closing time", () => {
-    const slots = freeSlotsForDock({ date: "2026-11-10", tz: TZ, opening: HOURS, durationMin: 90, busy: [] });
-    expect(localTime(slots.at(-1)!.start, TZ)).toBe("16:30");
+  it("follows a lunch break expressed as two opening ranges", () => {
+    expect(show([{ opens: "14:00", closes: "18:00" }, { opens: "08:30", closes: "12:30" }])).toEqual([
+      ["am", "08:30", "12:30"],
+      ["pm", "14:00", "18:00"],
+    ]);
   });
 
-  it("removes slots that overlap a busy interval but keeps adjacent ones", () => {
-    const busy = [{ start: zonedToUtc("2026-11-10", "10:00", TZ), end: zonedToUtc("2026-11-10", "11:00", TZ) }];
-    const times = freeSlotsForDock({ date: "2026-11-10", tz: TZ, opening: HOURS, durationMin: 30, busy }).map((s) =>
-      localTime(s.start, TZ),
-    );
-    expect(times).toContain("09:30");
-    expect(times).not.toContain("09:45");
-    expect(times).not.toContain("10:30");
-    expect(times).toContain("11:00");
+  it("leaves out a half day without opening hours", () => {
+    expect(show([{ opens: "08:00", closes: "12:00" }]).map((x) => x[0])).toEqual(["am"]);
+    expect(show([{ opens: "13:30", closes: "17:00" }]).map((x) => x[0])).toEqual(["pm"]);
+    expect(show([])).toEqual([]);
   });
 
-  it("respects a lunch break expressed as two opening ranges", () => {
-    const opening = [
-      { opens: "09:00", closes: "13:00" },
-      { opens: "14:00", closes: "18:00" },
-    ];
-    const times = freeSlotsForDock({ date: "2026-11-10", tz: TZ, opening, durationMin: 60, busy: [] }).map((s) =>
-      localTime(s.start, TZ),
-    );
-    expect(times).toContain("12:00");
-    expect(times).not.toContain("12:15");
-    expect(times).toContain("14:00");
+  it("puts a time in its half day", () => {
+    expect(halfDayOf("12:59")).toBe("am");
+    expect(halfDayOf("13:00")).toBe("pm");
   });
 });
 
