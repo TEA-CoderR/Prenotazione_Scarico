@@ -152,6 +152,39 @@ describe.skipIf(!url)("store lists (PostgreSQL)", () => {
     expect((await storeHistory(db, 1, mon)).lists[0].lines.map((l) => l.ean)).toEqual(["1"]);
   });
 
+  it("past list shows the names on the real order and the items the office added", async () => {
+    await putLines(db, foiano, {
+      lines: [
+        { ean: "1", name: "CHICCO BABY MOMENTS", boxes: 1 },
+        { ean: "2", name: "", boxes: 1 },
+        { ean: "3", name: "VECCHIO", boxes: 1, kind: "sub", origEan: "30", origName: "ORIG" },
+      ],
+    }, SAT);
+    const mon = new Date("2026-11-23T08:00:00Z");
+    const id = (await erpLists(db, null, mon)).lists[0].id;
+    await setFeedback(db, id, {
+      lines: {
+        "1": { boxes: 1, status: "missing", why: "Nessun grossista", name: "CHICCO BABY BAGNO 500", orderEan: "9" },
+        "2": { boxes: 1, status: "ordered", supplier: "MELONI", name: "SUNSILK BALSAMO RICCI" },
+        "3": { boxes: 1, status: "ordered", supplier: "MELONI", name: "SHOULD NOT REPLACE" },
+        "7": { boxes: 1, status: "ordered", supplier: "NEW GRIECO", name: "BAGNO DOVE 750ML", added: true },
+      },
+      orderedAt: "2026-11-23T10:00:00Z",
+    }, mon);
+    const h = await storeHistory(db, 1, mon);
+    expect(Object.fromEntries(h.lists[0].lines.map((l) => [l.ean, l.name]))).toEqual({
+      "1": "CHICCO BABY BAGNO 500",
+      "2": "SUNSILK BALSAMO RICCI",
+      "3": "VECCHIO",
+      "7": "BAGNO DOVE 750ML",
+    });
+    expect(h.lists[0].feedback).toMatchObject({ lines: { "1": { orderEan: "9" }, "7": { added: true } } });
+    // not among last week's items the store can put back in its new list (it did not ask for it)
+    expect((await currentList(db, 1, mon)).previous?.lines.map((l) => l.ean)).not.toContain("7");
+    // the purchasing program still reads the store's own scans
+    expect((await erpLists(db, null, mon)).lists[0].lines.map((l) => l.name).sort()).toEqual(["", "CHICCO BABY MOMENTS", "VECCHIO"]);
+  });
+
   it("the purchasing program reads, marks received, sends back what was ordered; deadline can change", async () => {
     await putLines(db, foiano, { lines: [{ ean: "1", name: "A", boxes: 2 }] }, SAT);
     await submitList(db, foiano, SAT);
