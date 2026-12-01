@@ -101,13 +101,14 @@ internal fun MainActivity.volantinoTab(): View {
         chips.addView(catChip("Tutti", all.size, volCat == null) { volCat = null; render() })
         for ((c, n) in cats) chips.addView(catChip(c, n, c == volCat) { volCat = if (c == volCat) null else c; render() },
             ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
-        root.addView(HorizontalScrollView(this).apply {
+        root.addView(HorizontalScrollView(this).keep("vol:chips:$volFilter").apply {
             isHorizontalScrollBarEnabled = false
             setBackgroundColor(C.CANVAS)
             addView(chips)
         })
     }
     val page = Volantino.inCat(all, volCat)
+    val find = Finder(this, "vol").also { finder = it }
     val body = ui.col()
     if (page.isEmpty()) {
         val (t, h) = when (volFilter) {
@@ -123,15 +124,15 @@ internal fun MainActivity.volantinoTab(): View {
     }
     // all departments: one titled group each (A→Z); one department: its items only
     for ((cat, rs) in if (volCat == null) Volantino.groups(page) else listOf(null to page)) {
-        if (cat != null) body.addView(catHeader(cat, rs.size))
+        if (cat != null) body.addView(find.group(catHeader(cat, rs.size)))
         for (r in rs) {
-            body.addView(volRow(v, r))
-            body.addView(ui.divider(68))
+            body.addView(find.row(volRow(v, r), catalog?.find(r.ean)?.name, r.ean, cat))
+            body.addView(find.sep(ui.divider(68)))
         }
     }
-    body.addView(ui.text("Solo gli articoli che si ordinano nella lista DETERSIVI · stima dai volantini passati", 11f, C.FAINT)
-        .apply { gravity = Gravity.CENTER; setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(16)) })
-    root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
+    body.addView(find.extra(ui.text("Solo gli articoli che si ordinano nella lista DETERSIVI · stima dai volantini passati", 11f, C.FAINT)
+        .apply { gravity = Gravity.CENTER; setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(16)) }))
+    root.addView(find.host(ScrollView(this).keep("vol:$volFilter:${volCat.orEmpty()}").apply { addView(body) }), ui.lp(h = 0, weight = 1f))
 
     val bulk = page.filter { volFilter == Volantino.Filter.TODO && Volantino.bulk(it) && canAdd(it.ean) }
     if (bulk.isNotEmpty()) {
@@ -147,7 +148,7 @@ internal fun MainActivity.volantinoTab(): View {
                 .setPositiveButton("Aggiungi") { _, _ -> for (r in bulk) addVol(v, r, r.boxes ?: 0, quiet = true); toast("In lista: ${bulk.size} articoli"); render() }
                 .setNegativeButton("Annulla", null).show()
         })
-        root.addView(bar)
+        root.addView(find.extra(bar))
     }
     return root
 }

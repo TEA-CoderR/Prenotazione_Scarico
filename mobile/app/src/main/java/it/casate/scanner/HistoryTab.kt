@@ -125,7 +125,7 @@ internal fun MainActivity.historyTab(): View {
     }
     if (weeks != null && s.error != null) body.addView(ui.text("Non aggiornato: ${s.error}", 12f, C.FAINT)
         .apply { gravity = Gravity.CENTER }, ui.lp(top = 12))
-    val sv = ScrollView(this)
+    val sv = ScrollView(this).keep("hist")
     sv.isFillViewport = true
     sv.addView(body)
     root.addView(sv, ui.lp(h = 0, weight = 1f))
@@ -221,6 +221,7 @@ private fun MainActivity.historyWeek(w: History.Week): View {
         else -> w.state.lowercase()
     }).joinToString(" · ")
     root.addView(header("Ordini · " + weekNo(w.list.week), sub, C.ON_NAVY_MUTED) { historyBack() })
+    val find = Finder(this, "hist:" + w.list.week).also { finder = it }
     val body = ui.col()
     body.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(24))
 
@@ -242,7 +243,7 @@ private fun MainActivity.historyWeek(w: History.Week): View {
             s.filter = History.Filter.ALL
             render()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(6) })
-        sum.addView(HorizontalScrollView(this).apply {
+        sum.addView(HorizontalScrollView(this).keep("hist:chips:${w.list.week}").apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(line)
@@ -287,20 +288,20 @@ private fun MainActivity.historyWeek(w: History.Week): View {
             else -> "Nessun articolo"
         }, 14f, C.MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 28))
     } else {
-        val card = ui.card(18)
+        val card = find.group(ui.card(18))
         card.setPadding(ui.dp(12), ui.dp(2), ui.dp(10), ui.dp(2))
         for ((i, item) in rows.withIndex()) {
-            if (i > 0) card.addView(ui.divider(56))
-            card.addView(historyRow(item))
+            if (i > 0) card.addView(find.sep(ui.divider(56)))
+            card.addView(find.row(historyRow(item), item.name, item.ean, item.detail))
         }
         body.addView(card, ui.lp(top = if (sup != null) 8 else 12))
     }
-    body.addView(ui.text("Colli come nella lista del negozio · tocca un grossista per vedere solo i suoi articoli", 12f, C.FAINT)
-        .apply { gravity = Gravity.CENTER }, ui.lp(top = 12))
-    val sv = ScrollView(this)
+    body.addView(find.extra(ui.text("Colli come nella lista del negozio · tocca un grossista per vedere solo i suoi articoli", 12f, C.FAINT)
+        .apply { gravity = Gravity.CENTER }), ui.lp(top = 12))
+    val sv = ScrollView(this).keep("hist:${w.list.week}:$f:${sup.orEmpty()}")
     sv.isFillViewport = true
     sv.addView(body)
-    root.addView(sv, ui.lp(h = 0, weight = 1f))
+    root.addView(find.host(sv), ui.lp(h = 0, weight = 1f))
     return root
 }
 
