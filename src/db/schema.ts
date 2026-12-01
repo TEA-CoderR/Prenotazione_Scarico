@@ -112,6 +112,8 @@ export const bookingPolicy = pgTable("booking_policy", {
   noShowAfterMin: integer("no_show_after_min").notNull().default(30),
   confirmSlaHours: integer("confirm_sla_hours").notNull().default(4),
   dailyPalletCap: integer("daily_pallet_cap"),
+  /** Most bookings per half day (morning / afternoon). */
+  slotCapacity: integer("slot_capacity").notNull().default(5),
 });
 
 export const carrier = pgTable("carrier", {
@@ -139,6 +141,8 @@ export const booking = pgTable("booking", {
     .references(() => dock.id),
   startAt: tstz("start_at").notNull(),
   endAt: tstz("end_at").notNull(),
+  /** Half day booked ('am' / 'pm'; start_at..end_at is then the whole window). NULL = older booking at an exact time. */
+  slot: text("slot", { enum: ["am", "pm"] }),
   status: bookingStatus("status").notNull().default("requested"),
   carrierId: integer("carrier_id").references(() => carrier.id),
   carrierName: text("carrier_name").notNull(),

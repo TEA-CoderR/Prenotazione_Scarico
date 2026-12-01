@@ -120,12 +120,12 @@ describe.skipIf(!url)("staff (PostgreSQL)", () => {
 
   it("puts requests for both BMS and SAN FILIPPO on the shared warehouse board", async () => {
     await book({ entityCode: 0, time: "10:00" });
-    await book({ entityCode: 3, time: "11:00" });
+    await book({ entityCode: 3, time: "14:00" });
     await book({ entityCode: 1, time: "10:00" }); // Foiano: other board
     const board = await getBoard(db, clerkShared, siteIds["BMS-SFILIPPO"], "2026-11-10", NOW);
-    expect(board.pending.map((b) => [b.entityName, b.time])).toEqual([
-      ["BMS", "10:00"],
-      ["SAN FILIPPO", "11:00"],
+    expect(board.pending.map((b) => [b.entityName, b.slot, b.time, b.endTime])).toEqual([
+      ["BMS", "am", "09:00", "13:00"],
+      ["SAN FILIPPO", "pm", "13:00", "18:00"],
     ]);
     expect(board.day).toHaveLength(2);
     expect(board.pending[0]).toMatchObject({ carrierName: "Rossi", overdue: false, noShowAllowed: false });
@@ -172,13 +172,14 @@ describe.skipIf(!url)("staff (PostgreSQL)", () => {
     await staffSetStatus(db, clerkShared, { bookingId: a.id, to: "unloading" }, { now: at("10:00") });
     await staffSetStatus(db, clerkShared, { bookingId: a.id, to: "completed" }, { now: at("10:25") });
 
-    const board = await getBoard(db, clerkShared, siteIds["BMS-SFILIPPO"], "2026-11-10", at("14:20"));
-    expect(board.day.map((b) => [b.time, b.status, b.noShowAllowed])).toEqual([
-      ["10:00", "completed", true],
-      ["14:00", "confirmed", false],
+    // «Non presentato» only once the afternoon (13:00–18:00) is over.
+    const board = await getBoard(db, clerkShared, siteIds["BMS-SFILIPPO"], "2026-11-10", at("17:50"));
+    expect(board.day.map((b) => [b.slot, b.status, b.noShowAllowed])).toEqual([
+      ["am", "completed", true],
+      ["pm", "confirmed", false],
     ]);
-    await expectCode(staffSetStatus(db, clerkShared, { bookingId: c.id, to: "no_show" }, { now: at("14:20") }), "TOO_EARLY");
-    await staffSetStatus(db, clerkShared, { bookingId: c.id, to: "no_show" }, { now: at("14:31") });
+    await expectCode(staffSetStatus(db, clerkShared, { bookingId: c.id, to: "no_show" }, { now: at("17:50") }), "TOO_EARLY");
+    await staffSetStatus(db, clerkShared, { bookingId: c.id, to: "no_show" }, { now: at("18:00") });
   });
   it("lists upcoming bookings and per-day counts for the date strip", async () => {
     const a = await book({ date: "2026-11-10", time: "10:00" });
@@ -189,13 +190,13 @@ describe.skipIf(!url)("staff (PostgreSQL)", () => {
 
     const board = await getBoard(db, clerkShared, siteIds["BMS-SFILIPPO"], "2026-11-09", NOW);
     expect(board.upcoming.map((x) => [x.date, x.time, x.status])).toEqual([
-      ["2026-11-10", "10:00", "requested"],
+      ["2026-11-10", "09:00", "requested"],
       ["2026-11-12", "09:00", "confirmed"],
     ]);
     expect(board.days).toHaveLength(14);
     const day = (d: string) => board.days.find((x) => x.date === d)!;
-    expect(board.days[0]).toEqual({ date: "2026-11-09", bookings: 0, pending: 0, pallets: 0, open: true });
-    expect(day("2026-11-10")).toMatchObject({ bookings: 1, pending: 1, pallets: 3 });
+    expect(board.days[0]).toEqual({ date: "2026-11-09", bookings: 0, pending: 0, pallets: 0, am: 0, pm: 0, capacity: 5, open: true });
+    expect(day("2026-11-10")).toMatchObject({ bookings: 1, pending: 1, pallets: 3, am: 1, pm: 0 });
     expect(day("2026-11-11")).toMatchObject({ bookings: 0 }); // cancelled does not count
     expect(day("2026-11-12")).toMatchObject({ bookings: 1, pending: 0, pallets: 5 });
     expect(day("2026-11-14").open).toBe(false); // Saturday

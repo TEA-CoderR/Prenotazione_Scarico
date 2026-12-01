@@ -11,6 +11,9 @@ export interface BookingMailData {
   siteAddress: string | null;
   date: string; // YYYY-MM-DD, local
   time: string; // HH:MM, local
+  /** Half-day booking: arrive any time between time and endTime. */
+  slot?: "am" | "pm" | null;
+  endTime?: string;
   /** Only known when the plain token is at hand (creation); later mails omit the link. */
   manageUrl?: string;
   /** Message from the warehouse, e.g. the reason for declining. */
@@ -35,21 +38,21 @@ const subjects: Record<Lang, Record<MailKind, string>> = {
 const leads: Record<Lang, Record<MailKind, string>> = {
   it: {
     requested: "Abbiamo ricevuto la sua richiesta. Il magazzino la confermerà a breve; il posto è già riservato.",
-    confirmed: "La sua prenotazione è confermata. Si presenti all'orario indicato.",
+    confirmed: "La sua prenotazione è confermata. Si presenti nella fascia oraria indicata.",
     rejected: "Il magazzino non ha potuto accettare la richiesta. Può prenotare un altro orario.",
     cancelled: "La prenotazione è stata annullata.",
   },
   en: {
     requested: "We received your request. The warehouse will confirm it shortly; the slot is already held for you.",
-    confirmed: "Your booking is confirmed. Please arrive at the time shown.",
+    confirmed: "Your booking is confirmed. Please arrive within the time window shown.",
     rejected: "The warehouse could not accept this request. You can book another time.",
     cancelled: "The booking has been cancelled.",
   },
 };
 
-const labels: Record<Lang, { code: string; when: string; where: string; manage: string; note: string }> = {
-  it: { code: "Codice", when: "Data e ora", where: "Luogo", manage: "Gestisci o annulla la prenotazione", note: "Messaggio del magazzino" },
-  en: { code: "Code", when: "Date and time", where: "Location", manage: "Manage or cancel the booking", note: "Message from the warehouse" },
+const labels: Record<Lang, { code: string; when: string; where: string; manage: string; note: string; am: string; pm: string }> = {
+  it: { code: "Codice", when: "Data e ora", where: "Luogo", manage: "Gestisci o annulla la prenotazione", note: "Messaggio del magazzino", am: "mattina", pm: "pomeriggio" },
+  en: { code: "Code", when: "Date and time", where: "Location", manage: "Manage or cancel the booking", note: "Message from the warehouse", am: "morning", pm: "afternoon" },
 };
 
 function escapeHtml(s: string): string {
@@ -62,7 +65,7 @@ export function renderBookingMail(kind: MailKind, lang: Lang, d: BookingMailData
   const where = [d.entityName, d.siteName, d.siteAddress].filter(Boolean).join(", ");
   const rows: [string, string][] = [
     [l.code, d.code],
-    [l.when, `${d.date} ${d.time}`],
+    [l.when, d.slot && d.endTime ? `${d.date} ${l[d.slot]} ${d.time}–${d.endTime}` : `${d.date} ${d.time}`],
     [l.where, where],
   ];
   if (d.note) rows.push([l.note, d.note]);

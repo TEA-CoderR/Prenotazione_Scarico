@@ -16,9 +16,6 @@ export interface Interval {
   end: Date;
 }
 
-/** Slot starts are aligned to this grid, counted from each opening time. */
-export const SLOT_STEP_MIN = 15;
-
 /** First and last local dates a carrier may book right now. */
 export function bookableDateRange(now: Date, tz: string, policy: BookingWindowPolicy) {
   const today = localDate(now, tz);
@@ -34,35 +31,45 @@ export function isDateBookable(ymd: string, now: Date, tz: string, policy: Booki
   return ymd >= first && ymd <= last;
 }
 
-function overlaps(a: Interval, b: Interval): boolean {
-  return a.start < b.end && b.start < a.end;
+export type HalfDay = "am" | "pm";
+
+/** Morning ends / afternoon starts here (local). A booking's half day is decided by its start time. */
+export const MIDDAY = "13:00";
+
+export interface HalfDayWindow extends Interval {
+  slot: HalfDay;
+  /** "HH:MM" local */
+  opens: string;
+  closes: string;
+}
+
+/** Which half day a local "HH:MM" falls in. */
+export function halfDayOf(hhmm: string): HalfDay {
+  return toMinutes(hhmm) < toMinutes(MIDDAY) ? "am" : "pm";
 }
 
 /**
- * Free start times for ONE dock on ONE local date.
- * `busy` = live bookings on that dock (requested/confirmed/arrived/unloading).
- * Caller is responsible for closures and the bookable-date window.
+ * The bookable half days of one local date: morning = the opening hours before 13:00,
+ * afternoon = the opening hours from 13:00. A lunch break (two opening rows) just shortens them,
+ * e.g. 9:00–12:30 + 14:00–18:00 → mattina 09:00–12:30, pomeriggio 14:00–18:00.
+ * A half day with no opening hours is left out (e.g. a site open only in the morning).
  */
-export function freeSlotsForDock(params: {
-  date: string;
-  tz: string;
-  opening: OpeningRange[];
-  durationMin: number;
-  busy: Interval[];
-  stepMin?: number;
-}): Interval[] {
-  const { date, tz, opening, durationMin, busy } = params;
-  const step = params.stepMin ?? SLOT_STEP_MIN;
-  const slots: Interval[] = [];
-  for (const range of [...opening].sort((a, b) => a.opens.localeCompare(b.opens))) {
-    const open = toMinutes(range.opens);
-    const close = toMinutes(range.closes);
-    for (let m = open; m + durationMin <= close; m += step) {
-      const start = zonedToUtc(date, fromMinutes(m), tz);
-      const end = new Date(start.getTime() + durationMin * 60000);
-      const candidate = { start, end };
-      if (!busy.some((b) => overlaps(candidate, b))) slots.push(candidate);
-    }
+export function halfDayWindows(date: string, tz: string, opening: OpeningRange[]): HalfDayWindow[] {
+  const mid = toMinutes(MIDDAY);
+  const parts: Record<HalfDay, [number, number][]> = { am: [], pm: [] };
+  for (const r of opening) {
+    const open = toMinutes(r.opens);
+    const close = toMinutes(r.closes);
+    if (open < mid) parts.am.push([open, Math.min(close, mid)]);
+    if (close > mid) parts.pm.push([Math.max(open, mid), close]);
   }
-  return slots;
+  const out: HalfDayWindow[] = [];
+  for (const slot of ["am", "pm"] as HalfDay[]) {
+    const ranges = parts[slot].filter(([a, b]) => b > a);
+    if (!ranges.length) continue;
+    const opens = fromMinutes(Math.min(...ranges.map((x) => x[0])));
+    const closes = fromMinutes(Math.max(...ranges.map((x) => x[1])));
+    out.push({ slot, opens, closes, start: zonedToUtc(date, opens, tz), end: zonedToUtc(date, closes, tz) });
+  }
+  return out;
 }

@@ -10,7 +10,7 @@ import { authenticate, createSession, getSessionUser } from "@/lib/auth/session"
 import type { SessionUser } from "@/lib/auth/site-access";
 import { BookingError } from "@/lib/booking/errors";
 import { createBooking, transitionBooking, type CreateBookingInput } from "@/lib/booking/service";
-import { bookingsCsv, getReport, loadReportRows, quantile } from "@/lib/reports/service";
+import { bookingsCsv, computeReport, getReport, loadReportRows, quantile, type ReportRow } from "@/lib/reports/service";
 import { zonedToUtc } from "@/lib/time";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -29,6 +29,29 @@ describe("quantile", () => {
     expect(quantile([10, 20, 30, 40], 0.5)).toBe(25);
     expect(quantile([5], 0.9)).toBe(5);
     expect(quantile([], 0.5)).toBeNull();
+  });
+});
+
+describe("half-day bookings in the report", () => {
+  const row = (over: Partial<ReportRow>): ReportRow => ({
+    id: 1, code: "P1", siteId: 1, siteName: "S", entityCode: 1, entityName: "E", carrierName: "C", contactEmail: "c@x",
+    driverName: null, driverPhone: null, plate: null, vehicleType: "van", pallets: 1, parcels: 0, supplier: null,
+    orderNo: null, ddtNo: null, notes: null, status: "completed",
+    startAt: zonedToUtc(DAY, "09:00", TZ), endAt: zonedToUtc(DAY, "13:00", TZ), slot: "am", plannedMin: 30,
+    createdAt: NOW, confirmedAt: null, arrivedAt: null, unloadingAt: null, completedAt: null,
+    cancelledByCarrier: false, lateToleranceMin: 15, confirmSlaHours: 4,
+    ...over,
+  });
+
+  it("is on time anywhere in the window, compares unloading with the vehicle's duration and maps the real arrival hour", () => {
+    const rows = [
+      row({ arrivedAt: zonedToUtc(DAY, "12:30", TZ), unloadingAt: zonedToUtc(DAY, "12:35", TZ), completedAt: zonedToUtc(DAY, "13:15", TZ) }),
+      row({ id: 2, arrivedAt: zonedToUtc(DAY, "13:20", TZ) }),
+    ];
+    const r = computeReport(rows, DAY, DAY);
+    expect(r.punctuality).toMatchObject({ arrived: 2, onTime: 1, late: 1, avgLateMin: 20 });
+    expect(r.unloading.find((u) => u.vehicleType === "van")).toMatchObject({ measured: 1, plannedMin: 30, avgMin: 40 });
+    expect(r.heatmap.map((h) => h.hour).sort()).toEqual([12, 13]);
   });
 });
 
@@ -55,12 +78,16 @@ describe.skipIf(!url)("reports (PostgreSQL)", () => {
     admin = { id: 1, role: "admin", siteIds: [] };
     foianoManager = { id: 2, role: "warehouse_manager", siteIds: [foiano] };
 
-    const book = (over: Partial<CreateBookingInput>) =>
-      createBooking(
-        db,
-        { entityCode: 1, date: DAY, time: "10:00", vehicleType: "van", pallets: 3, parcels: 0, carrierName: "x", contactEmail: "x@example.com", ...over },
-        { now: NOW },
-      );
+    // These are older bookings at an exact time (before half days, 2026-12-01): moved back to that time after creation.
+    const MIN = { parcel: 15, van: 30, truck: 60, semi: 90 };
+    const book = async (over: Partial<CreateBookingInput>) => {
+      const input = { entityCode: 1, date: DAY, time: "10:00", vehicleType: "van" as const, pallets: 3, parcels: 0, carrierName: "x", contactEmail: "x@example.com", ...over };
+      const created = await createBooking(db, input, { now: NOW });
+      const start = at(input.time!);
+      const end = new Date(start.getTime() + MIN[input.vehicleType] * 60_000);
+      await db.execute(sql`update booking set slot = null, start_at = ${start}, end_at = ${end} where id = ${created.id}`);
+      return created;
+    };
     const go = (id: number, to: Parameters<typeof transitionBooking>[1]["to"], when: Date, type: "user" | "carrier" | "system" = "user") =>
       transitionBooking(db, { bookingId: id, to, actor: { type } }, when);
 

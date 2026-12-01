@@ -80,12 +80,14 @@ describe.skipIf(!url)("purchasing program link (PostgreSQL)", () => {
     const ev = await db.select().from(bookingEvent);
     expect(ev[0]).toMatchObject({ toStatus: "confirmed", actorType: "system", note: "Ufficio acquisti · Marco" });
 
-    // The slot is taken for carriers and office alike.
-    await expectCode(erpCreateBooking(db, { ...phone, orderNo: "FO-2311-0000" }, { now: NOW }), "SLOT_UNAVAILABLE");
-    // Times already past today are not offered.
+    // The places of a half day count for carriers and office alike: 4 more fill the morning.
+    for (let i = 0; i < 4; i++) await erpCreateBooking(db, { ...phone, orderNo: `FO-2311-000${i}` }, { now: NOW });
+    await expectCode(erpCreateBooking(db, { ...phone, orderNo: "FO-2311-0009" }, { now: NOW }), "SLOT_UNAVAILABLE");
+    // Half days already over today are not offered; one still running is.
     const today = await getAvailability(db, { entityCode: 1, date: "2026-11-23", vehicleType: "van", pallets: 2, parcels: 0 }, NOW, { staff: true });
-    expect(today.slots.every((s) => s.start.getTime() > NOW.getTime())).toBe(true);
-    await expectCode(erpCreateBooking(db, { ...phone, date: "2026-11-23", time: "10:00" }, { now: NOW }), "DATE_NOT_BOOKABLE");
+    expect(today.slots.every((s) => s.end.getTime() > NOW.getTime())).toBe(true);
+    const evening = new Date(zonedToUtc("2026-11-23", "18:30", "Europe/Rome"));
+    await expectCode(erpCreateBooking(db, { ...phone, date: "2026-11-23", slot: "pm" }, { now: evening }), "DATE_NOT_BOOKABLE");
   });
 
   it("mails the carrier the confirmation when an e-mail is given", async () => {
@@ -103,7 +105,7 @@ describe.skipIf(!url)("purchasing program link (PostgreSQL)", () => {
     const got = await listErpBookings(db, { orderNos: ["FO-2311-3F9A", "BMS-2311-BB02"] });
     expect(got.map((b) => [b.orderNo, b.status, b.date, b.time, b.entityCode])).toEqual([
       ["FO-2311-3F9A", "confirmed", "2026-11-24", "09:00", 1],
-      ["ordini bms-2311-aa01 e BMS-2311-BB02", "requested", "2026-11-26", "11:00", 0],
+      ["ordini bms-2311-aa01 e BMS-2311-BB02", "requested", "2026-11-26", "09:00", 0],
     ]);
     expect(await listErpBookings(db, { from: "2026-11-25", to: "2026-11-30" })).toHaveLength(1);
     await expectCode(listErpBookings(db, {}), "VALIDATION");

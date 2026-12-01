@@ -15,6 +15,7 @@ interface ManagedBooking {
   siteName: string;
   siteAddress: string | null;
   date: string;
+  slot: "am" | "pm" | null;
   time: string;
   endTime: string;
   vehicleType: "parcel" | "van" | "truck" | "semi";
@@ -91,7 +92,7 @@ export function ManageBooking() {
       <div className="rounded-2xl border border-slate-200 p-5 dark:border-slate-800">
         <div className="font-mono text-2xl font-semibold tracking-wider">{b.code}</div>
         <div className="mt-3 text-lg font-semibold">
-          {formatDay(b.date, lang, { weekday: "long", day: "numeric", month: "long" })}, {b.time}–{b.endTime}
+          {formatDay(b.date, lang, { weekday: "long", day: "numeric", month: "long" })}, {b.slot ? `${b.slot === "am" ? t.morning : t.afternoon} ` : ""}{b.time}–{b.endTime}
         </div>
         <div className="mt-1 text-slate-600 dark:text-slate-300">
           {b.entityName} · {b.siteName}

@@ -18,14 +18,21 @@ interface EntityOption {
 interface Day {
   date: string;
   open: boolean;
+  full?: boolean;
 }
 interface Slot {
+  slot: "am" | "pm";
   time: string;
+  endTime: string;
   start: string;
+  capacity: number;
+  free: number;
 }
 interface Created {
   code: string;
+  slot: "am" | "pm" | null;
   time: string;
+  endTime: string;
   manageUrl: string;
 }
 
@@ -74,8 +81,8 @@ export function BookingWizard() {
   const [days, setDays] = useState<Day[] | null>(null);
   const [date, setDate] = useState<string | null>(null);
   const [slots, setSlots] = useState<Slot[] | null>(null);
-  const [duration, setDuration] = useState<number | null>(null);
-  const [time, setTime] = useState<string | null>(null);
+  /** Chosen half day */
+  const [time, setTime] = useState<"am" | "pm" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const [details, setDetails] = useState<Details>(EMPTY_DETAILS);
@@ -156,11 +163,8 @@ export function BookingWizard() {
         pallets: String(pallets),
         parcels: String(parcels),
       });
-      getJson<{ slots: Slot[]; durationMin: number }>(`/api/availability?${q}`)
-        .then((r) => {
-          setSlots(r.slots);
-          setDuration(r.durationMin);
-        })
+      getJson<{ slots: Slot[] }>(`/api/availability?${q}`)
+        .then((r) => setSlots(r.slots))
         .catch(() => setSlots([]));
     },
     [entity, vehicle, pallets, parcels],
@@ -173,6 +177,9 @@ export function BookingWizard() {
     loadSlots(d);
   };
 
+  const slotLabel = (x: { slot: "am" | "pm" | null; time: string; endTime: string }) =>
+    `${x.slot ? `${x.slot === "am" ? t.morning : t.afternoon} ` : ""}${x.time}–${x.endTime}`;
+  const chosen = slots?.find((s) => s.slot === time) ?? null;
   const trimmed = (k: keyof Details) => details[k].trim();
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed("contactEmail"));
   const detailsValid = !!trimmed("carrierName") && emailOk && consent;
@@ -188,7 +195,7 @@ export function BookingWizard() {
         body: JSON.stringify({
           entityCode: entity.code,
           date,
-          time,
+          slot: time,
           vehicleType: vehicle,
           pallets,
           parcels,
@@ -261,7 +268,7 @@ export function BookingWizard() {
         <Summary
           rows={[
             [t.reviewTo, `${entity!.name} · ${entity!.siteName}`],
-            [t.reviewWhen, `${formatDay(date!, lang, { weekday: "long", day: "numeric", month: "long" })}, ${created.time}`],
+            [t.reviewWhen, `${formatDay(date!, lang, { weekday: "long", day: "numeric", month: "long" })}, ${slotLabel(created)}`],
           ]}
         />
         <div className="flex flex-col gap-3 sm:flex-row">
@@ -356,7 +363,6 @@ export function BookingWizard() {
                   }}
                   title={t.vehicles[v].name}
                   subtitle={v === "parcel" ? t.upTo(r.maxParcels ?? 0, t.unitParcels) : t.upTo(r.maxPallets, t.unitPallets)}
-                  badge={t.minutes(r.durationMin)}
                 />
               );
             })}
@@ -400,25 +406,28 @@ export function BookingWizard() {
           <div className="grid grid-cols-4 gap-2 sm:grid-cols-5" role="radiogroup" aria-label={t.dateTitle}>
             {days?.map((d) => {
               const selected = date === d.date;
+              const free = d.open && !d.full;
               return (
                 <button
                   key={d.date}
                   type="button"
                   role="radio"
                   aria-checked={selected}
-                  disabled={!d.open}
+                  disabled={!free}
                   onClick={() => chooseDate(d.date)}
                   className={`flex flex-col items-center rounded-xl border px-1 py-2 text-sm transition-colors ${
                     selected
                       ? "border-blue-700 bg-blue-700 text-white"
-                      : d.open
+                      : free
                         ? "border-slate-300 hover:border-blue-700 dark:border-slate-700"
-                        : "cursor-not-allowed border-transparent text-slate-400 line-through dark:text-slate-600"
+                        : d.open
+                          ? "cursor-not-allowed border-slate-200 text-slate-400 dark:border-slate-800 dark:text-slate-600"
+                          : "cursor-not-allowed border-transparent text-slate-400 line-through dark:text-slate-600"
                   }`}
                 >
                   <span className="text-xs uppercase">{formatDay(d.date, lang, { weekday: "short" })}</span>
                   <span className="text-lg font-semibold leading-tight">{formatDay(d.date, lang, { day: "numeric" })}</span>
-                  <span className="text-xs">{d.open ? formatDay(d.date, lang, { month: "short" }) : t.closed}</span>
+                  <span className="text-xs">{free ? formatDay(d.date, lang, { month: "short" }) : d.open ? t.dayFull : t.closed}</span>
                 </button>
               );
             })}
@@ -430,43 +439,56 @@ export function BookingWizard() {
                 <h3 className="font-semibold">
                   {t.timeTitle} · {formatDay(date, lang, { weekday: "long", day: "numeric", month: "long" })}
                 </h3>
-                {duration && <p className="text-sm text-slate-500">{t.occupies(duration)}</p>}
+                <p className="text-sm text-slate-500">{t.slotHint}</p>
               </div>
               {!slots && <p className="text-slate-500">{t.loading}</p>}
               {slots && slots.length === 0 && <p className="text-slate-600 dark:text-slate-300">{t.noSlots}</p>}
               {slots && slots.length > 0 && (
-                <div className="flex flex-col gap-3">
-                  {[
-                    [t.morning, slots.filter((s) => s.time < "13:00")],
-                    [t.afternoon, slots.filter((s) => s.time >= "13:00")],
-                  ].map(([label, list]) =>
-                    (list as Slot[]).length ? (
-                      <div key={label as string}>
-                        <div className="mb-1 text-xs font-medium uppercase tracking-wide text-slate-500">{label as string}</div>
-                        <div className="grid grid-cols-4 gap-2 sm:grid-cols-6" role="radiogroup" aria-label={label as string}>
-                          {(list as Slot[]).map((s) => (
-                            <button
-                              key={s.start}
-                              type="button"
-                              role="radio"
-                              aria-checked={time === s.time}
-                              onClick={() => {
-                                setTime(s.time);
-                                setNotice(null);
-                              }}
-                              className={`rounded-lg border py-2 font-medium tabular-nums transition-colors ${
-                                time === s.time
-                                  ? "border-blue-700 bg-blue-700 text-white"
-                                  : "border-slate-300 hover:border-blue-700 dark:border-slate-700"
-                              }`}
-                            >
-                              {s.time}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null,
-                  )}
+                <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label={t.timeTitle}>
+                  {slots.map((s) => {
+                    const selected = time === s.slot;
+                    const full = s.free <= 0;
+                    return (
+                      <button
+                        key={s.slot}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        disabled={full}
+                        onClick={() => {
+                          setTime(s.slot);
+                          setNotice(null);
+                        }}
+                        className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-colors ${
+                          selected
+                            ? "border-blue-700 bg-blue-700 text-white"
+                            : full
+                              ? "cursor-not-allowed border-slate-200 text-slate-400 dark:border-slate-800 dark:text-slate-600"
+                              : "border-slate-300 hover:border-blue-700 dark:border-slate-700"
+                        }`}
+                      >
+                        <span className="flex flex-col">
+                          <span className="font-semibold">{s.slot === "am" ? t.morning : t.afternoon}</span>
+                          <span className="text-lg tabular-nums">
+                            {s.time}–{s.endTime}
+                          </span>
+                        </span>
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${
+                            selected
+                              ? "bg-white/20 text-white"
+                              : full
+                                ? "bg-slate-100 dark:bg-slate-800"
+                                : s.free === 1
+                                  ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                                  : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                          }`}
+                        >
+                          {full ? t.slotFull : t.slotFree(s.free)}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -536,7 +558,7 @@ export function BookingWizard() {
           <Summary
             rows={[
               [t.reviewTo, `${entity.name} · ${entity.siteName}`],
-              [t.reviewWhen, `${formatDay(date, lang, { weekday: "long", day: "numeric", month: "long" })}, ${time}`],
+              [t.reviewWhen, `${formatDay(date, lang, { weekday: "long", day: "numeric", month: "long" })}, ${chosen ? slotLabel(chosen) : ""}`],
               [t.reviewLoad, `${t.vehicles[vehicle].name} · ${amount} ${isParcel ? t.unitParcels : t.unitPallets}`],
               [t.reviewCarrier, [trimmed("carrierName"), trimmed("contactEmail")].join(" · ")],
               ...(["driverName", "plate", "orderNo", "ddtNo"] as const)

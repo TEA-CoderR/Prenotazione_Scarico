@@ -64,6 +64,7 @@ export const siteSettingsSchema = z
       noShowAfterMin: z.number().int().min(5).max(240),
       confirmSlaHours: z.number().int().min(1).max(72),
       dailyPalletCap: z.number().int().min(1).max(2000).nullable(),
+      slotCapacity: z.number().int().min(1).max(50).default(5),
     }),
   })
   .superRefine((v, ctx) => {
@@ -105,6 +106,7 @@ export async function getSettings(db: Db, user: SessionUser) {
           noShowAfterMin: p?.noShowAfterMin ?? 30,
           confirmSlaHours: p?.confirmSlaHours ?? 4,
           dailyPalletCap: p?.dailyPalletCap ?? null,
+          slotCapacity: p?.slotCapacity ?? 5,
         },
       };
     }),

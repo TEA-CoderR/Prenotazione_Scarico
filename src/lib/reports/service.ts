@@ -7,6 +7,7 @@ import type { Db } from "@/db/client";
 import type { BookingStatus, VehicleType } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/site-access";
 import { BookingError } from "@/lib/booking/errors";
+import { DEFAULT_SLOT_RULES } from "@/lib/scheduling/duration";
 import { addDays, isoWeekday, localDate, localTime, zonedToUtc } from "@/lib/time";
 
 const TZ = "Europe/Rome";
@@ -45,6 +46,10 @@ export interface ReportRow {
   status: BookingStatus;
   startAt: Date;
   endAt: Date;
+  /** Half-day booking (arrive any time in startAt..endAt); null/absent = older booking at an exact time. */
+  slot?: "am" | "pm" | null;
+  /** Expected unloading minutes for this vehicle (the «Durate» rule); absent = endAt − startAt. */
+  plannedMin?: number | null;
   createdAt: Date;
   confirmedAt: Date | null;
   arrivedAt: Date | null;
@@ -79,7 +84,11 @@ export async function loadReportRows(db: Db, user: SessionUser, raw: z.input<typ
     select b.id, b.code, b.site_id, s.name as site_name, e.code as entity_code, e.name as entity_name,
            b.carrier_name, b.contact_email, b.driver_name, b.driver_phone, b.plate, b.vehicle_type,
            b.pallets, b.parcels, b.supplier, b.order_no, b.ddt_no, b.notes, b.status,
-           b.start_at, b.end_at, b.created_at,
+           b.start_at, b.end_at, b.slot, b.created_at,
+           coalesce(
+             (select duration_min from slot_rule r where r.site_id = b.site_id and r.vehicle_type = b.vehicle_type),
+             (select duration_min from slot_rule r where r.site_id is null and r.vehicle_type = b.vehicle_type)
+           ) as rule_min,
            ev.confirmed_at, ev.arrived_at, ev.unloading_at, ev.completed_at,
            coalesce(ev.cancelled_by_carrier, false) as cancelled_by_carrier,
            coalesce(p.late_tolerance_min, 15) as late_tolerance_min,
@@ -122,6 +131,13 @@ export async function loadReportRows(db: Db, user: SessionUser, raw: z.input<typ
     status: r.status as BookingStatus,
     startAt: d(r.start_at)!,
     endAt: d(r.end_at)!,
+    slot: (r.slot as "am" | "pm" | null) ?? null,
+    plannedMin:
+      r.slot == null
+        ? null
+        : r.rule_min != null
+          ? Number(r.rule_min)
+          : (DEFAULT_SLOT_RULES.find((x) => x.vehicleType === r.vehicle_type)?.durationMin ?? null),
     createdAt: d(r.created_at)!,
     confirmedAt: d(r.confirmed_at),
     arrivedAt: d(r.arrived_at),
@@ -150,6 +166,14 @@ export function quantile(xs: number[], q: number): number | null {
 }
 
 /** Bookings that took a slot (not declined, not cancelled). */
+/** Minutes late: half-day bookings after the window's end, older bookings after their start time (negative = early). */
+function lateMin(r: ReportRow): number {
+  return minutes(r.slot ? r.endAt : r.startAt, r.arrivedAt!);
+}
+function isLate(r: ReportRow): boolean {
+  return lateMin(r) > (r.slot ? 0 : r.lateToleranceMin);
+}
+
 const tookSlot = (r: ReportRow) => r.status !== "rejected" && r.status !== "cancelled";
 
 export interface Report {
@@ -205,9 +229,10 @@ export function computeReport(rows: ReportRow[], from: string, to: string): Repo
   for (const r of rows) byStatus[r.status]++;
   const slotRows = rows.filter(tookSlot);
 
-  // Punctuality: arrival time vs slot start; early counts as on time.
-  const arrivals = rows.filter((r) => r.arrivedAt).map((r) => ({ r, delay: minutes(r.startAt, r.arrivedAt!) }));
-  const late = arrivals.filter((a) => a.delay > a.r.lateToleranceMin);
+  // Punctuality: half-day bookings are on time when they arrive before the window ends;
+  // older exact-time bookings when they arrive within the tolerance after their start. Early counts as on time.
+  const arrivals = rows.filter((r) => r.arrivedAt).map((r) => ({ r, delay: lateMin(r) }));
+  const late = arrivals.filter((a) => isLate(a.r));
   const noShows = byStatus.no_show;
 
   const decided = rows.filter((r) => r.confirmedAt);
@@ -223,7 +248,7 @@ export function computeReport(rows: ReportRow[], from: string, to: string): Repo
   const unloading = vehicleTypes.map((v) => {
     const done = rows.filter((r) => r.vehicleType === v && r.unloadingAt && r.completedAt);
     const actual = done.map((r) => minutes(r.unloadingAt!, r.completedAt!));
-    const planned = done.map((r) => minutes(r.startAt, r.endAt));
+    const planned = done.map((r) => r.plannedMin ?? minutes(r.startAt, r.endAt));
     return {
       vehicleType: v,
       measured: done.length,
@@ -253,7 +278,7 @@ export function computeReport(rows: ReportRow[], from: string, to: string): Repo
         completed: list.filter((r) => r.status === "completed").length,
         noShows: noShowL,
         noShowRate: rate(noShowL, arrivedL.length + noShowL),
-        onTimeRate: rate(arrivedL.filter((r) => minutes(r.startAt, r.arrivedAt!) <= r.lateToleranceMin).length, arrivedL.length),
+        onTimeRate: rate(arrivedL.filter((r) => !isLate(r)).length, arrivedL.length),
         cancelledByCarrier: list.filter((r) => r.cancelledByCarrier).length,
       };
     })
@@ -278,7 +303,9 @@ export function computeReport(rows: ReportRow[], from: string, to: string): Repo
       daily[i].bookings++;
       daily[i].pallets += r.pallets;
     }
-    const key = `${isoWeekday(date)}:${Number(localTime(r.startAt, TZ).slice(0, 2))}`;
+    // Half-day bookings: the hour the truck actually came (the start is just the window's).
+    const at = r.slot ? (r.arrivedAt ?? r.startAt) : r.startAt;
+    const key = `${isoWeekday(date)}:${Number(localTime(at, TZ).slice(0, 2))}`;
     heat.set(key, (heat.get(key) ?? 0) + 1);
   }
 
@@ -382,7 +409,7 @@ export function bookingsCsv(rows: ReportRow[]): string {
       when(r.arrivedAt),
       when(r.unloadingAt),
       when(r.completedAt),
-      r.arrivedAt ? Math.round(minutes(r.startAt, r.arrivedAt)) : null,
+      r.arrivedAt ? Math.round(r.slot ? Math.max(0, lateMin(r)) : lateMin(r)) : null,
       r.unloadingAt && r.completedAt ? Math.round(minutes(r.unloadingAt, r.completedAt)) : null,
     ]
       .map(csvCell)

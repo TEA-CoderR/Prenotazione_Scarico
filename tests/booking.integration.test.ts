@@ -1,10 +1,11 @@
-// Runs against a real PostgreSQL (the overlap guarantee lives in the database).
+// Runs against a real PostgreSQL (the half-day places are guarded with a database lock).
 // Set TEST_DATABASE_URL to a throwaway database; the test wipes it.
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createDb, type Db } from "@/db/client";
 import { runMigrations } from "@/db/migrate";
 import { seed } from "@/db/seed";
+import { getBookableDays } from "@/lib/booking/carrier";
 import { BookingError } from "@/lib/booking/errors";
 import { createBooking, getAvailability, transitionBooking, type CreateBookingInput } from "@/lib/booking/service";
 import { localTime, zonedToUtc } from "@/lib/time";
@@ -79,43 +80,91 @@ describe.skipIf(!url)("booking service (PostgreSQL)", () => {
     expect(ev.rows).toEqual([{ to_status: "requested" }]);
   });
 
-  it("holds the slot while waiting for confirmation", async () => {
-    await createBooking(db, base(), { now: NOW });
-    const avail = await getAvailability(db, { entityCode: 1, date: DAY, vehicleType: "van", pallets: 4, parcels: 0 }, NOW);
-    const times = avail.slots.map((s) => localTime(s.start, TZ));
-    expect(times).not.toContain("10:00");
-    expect(times).not.toContain("09:45");
-    expect(times).toContain("10:30");
+  const avail = (entityCode = 1, now = NOW) =>
+    getAvailability(db, { entityCode, date: DAY, vehicleType: "van", pallets: 4, parcels: 0 }, now);
+
+  it("offers morning and afternoon with the places left, and books the whole half day", async () => {
+    const before = await avail();
+    expect(before.slots.map((s) => [s.slot, s.opens, s.closes, s.capacity, s.free])).toEqual([
+      ["am", "09:00", "13:00", 5, 5],
+      ["pm", "13:00", "18:00", 5, 5],
+    ]);
+    const b = await createBooking(db, base({ time: undefined, slot: "pm" }), { now: NOW });
+    expect(b.slot).toBe("pm");
+    expect(localTime(b.startAt, TZ)).toBe("13:00");
+    expect(localTime(b.endAt, TZ)).toBe("18:00");
+    // Older clients still send a time: it picks the half day it falls in.
+    const c = await createBooking(db, base({ time: "10:45" }), { now: NOW });
+    expect([c.slot, localTime(c.startAt, TZ)]).toEqual(["am", "09:00"]);
+    const after = await avail();
+    expect(after.slots.map((s) => s.free)).toEqual([4, 4]);
+    await expectCode(createBooking(db, base({ time: undefined, slot: undefined }), { now: NOW }), "VALIDATION");
   });
 
-  it("makes BMS (0) and SAN FILIPPO (3) share the same dock", async () => {
-    await createBooking(db, base({ entityCode: 0 }), { now: NOW });
-    await expectCode(createBooking(db, base({ entityCode: 3, time: "10:15" }), { now: NOW }), "SLOT_UNAVAILABLE");
+  it("takes at most 5 bookings per half day; a declined or cancelled one frees its place", async () => {
+    const made = [];
+    for (let i = 0; i < 5; i++) made.push(await createBooking(db, base({ carrierName: `C${i}` }), { now: NOW }));
+    await expectCode(createBooking(db, base({ carrierName: "sixth" }), { now: NOW }), "SLOT_UNAVAILABLE");
+    expect((await avail()).slots.map((s) => s.free)).toEqual([0, 5]);
+    await createBooking(db, base({ carrierName: "afternoon", slot: "pm" }), { now: NOW });
+    await transitionBooking(db, { bookingId: made[0].id, to: "rejected", actor: { type: "user" } }, NOW);
+    await createBooking(db, base({ carrierName: "sixth" }), { now: NOW });
+    // The site's own setting wins over the default 5.
+    await db.execute(sql`insert into booking_policy (site_id, slot_capacity) select site_id, 7 from entity where code = 1
+                         on conflict (site_id) do update set slot_capacity = 7`);
+    expect((await avail()).slots.map((s) => [s.capacity, s.free])).toEqual([[7, 2], [7, 6]]);
+    await db.execute(sql`update booking_policy set slot_capacity = 5`);
+  });
+
+  it("marks a day full for carriers once morning and afternoon are both full", async () => {
+    for (const slot of ["am", "pm"] as const)
+      for (let i = 0; i < 5; i++) await createBooking(db, base({ carrierName: `${slot}${i}`, slot }), { now: NOW });
+    const days = await getBookableDays(db, 1, NOW);
+    expect(days.find((d) => d.date === DAY)).toEqual({ date: DAY, open: true, full: true });
+    expect(days.find((d) => d.date === "2026-11-11")).toEqual({ date: "2026-11-11", open: true, full: false });
+  });
+
+  it("counts older exact-time bookings in the half day they start in", async () => {
+    const b = await createBooking(db, base(), { now: NOW });
+    await db.execute(sql`update booking set slot = null, start_at = ${zonedToUtc(DAY, "12:45", TZ)}, end_at = ${zonedToUtc(DAY, "13:15", TZ)} where id = ${b.id}`);
+    expect((await avail()).slots.map((s) => s.free)).toEqual([4, 5]);
+  });
+
+  it("makes BMS (0) and SAN FILIPPO (3) share the same warehouse places", async () => {
+    for (let i = 0; i < 5; i++) await createBooking(db, base({ entityCode: i % 2 === 0 ? 0 : 3, carrierName: `C${i}` }), { now: NOW });
+    await expectCode(createBooking(db, base({ entityCode: 3 }), { now: NOW }), "SLOT_UNAVAILABLE");
+    expect((await avail(0)).slots[0].free).toBe(0);
     // A different warehouse is unaffected.
     await createBooking(db, base({ entityCode: 2 }), { now: NOW });
   });
 
-  it("lets exactly one of many concurrent requests win the same slot", async () => {
+  it("lets exactly 5 of many concurrent requests win the same half day", async () => {
     const attempts = await Promise.allSettled(
-      Array.from({ length: 8 }, (_, i) =>
+      Array.from({ length: 12 }, (_, i) =>
         createBooking(db, base({ entityCode: i % 2 === 0 ? 0 : 3, carrierName: `Carrier ${i}` }), { now: NOW }),
       ),
     );
-    expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(1);
+    expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(5);
     for (const a of attempts.filter((x) => x.status === "rejected")) {
       expect((a as PromiseRejectedResult).reason).toBeInstanceOf(BookingError);
+      expect(((a as PromiseRejectedResult).reason as BookingError).code).toBe("SLOT_UNAVAILABLE");
     }
   });
 
-  it("also blocks overlaps written directly to the database", async () => {
-    const b = await createBooking(db, base(), { now: NOW });
-    await expect(
-      db.execute(sql`
-        insert into booking (code, entity_id, site_id, dock_id, start_at, end_at, carrier_name, contact_email,
-                             vehicle_type, pallets, manage_token_hash)
-        select 'X1', entity_id, site_id, dock_id, start_at + interval '15 minutes', end_at, 'x', 'x@x', 'van', 1, 'h'
-        from booking where id = ${b.id}`),
-    ).rejects.toSatisfy((e: unknown) => JSON.stringify(e).includes("23P01") || String(e).includes("booking_no_overlap"));
+  it("lunch breaks shorten the half days; a site open only in the morning has no afternoon", async () => {
+    const siteOf = sql`(select site_id from entity where code = 2)`;
+    await db.execute(sql`delete from opening_hours where site_id = ${siteOf} and weekday = 2`);
+    await db.execute(sql`insert into opening_hours (site_id, weekday, opens, closes)
+                         values (${siteOf}, 2, '08:30', '12:30'), (${siteOf}, 2, '14:00', '17:00')`);
+    expect((await avail(2)).slots.map((s) => [s.slot, s.opens, s.closes])).toEqual([
+      ["am", "08:30", "12:30"],
+      ["pm", "14:00", "17:00"],
+    ]);
+    await db.execute(sql`delete from opening_hours where site_id = ${siteOf} and weekday = 2 and opens = '14:00'`);
+    expect((await avail(2)).slots.map((s) => s.slot)).toEqual(["am"]);
+    await expectCode(createBooking(db, base({ entityCode: 2, slot: "pm" }), { now: NOW }), "SLOT_UNAVAILABLE");
+    await db.execute(sql`delete from opening_hours where site_id = ${siteOf} and weekday = 2`);
+    await db.execute(sql`insert into opening_hours (site_id, weekday, opens, closes) values (${siteOf}, 2, '09:00', '18:00')`);
   });
 
   it("frees the slot after a rejection", async () => {
@@ -129,8 +178,6 @@ describe.skipIf(!url)("booking service (PostgreSQL)", () => {
     await expectCode(createBooking(db, base(), { now: after16 }), "DATE_NOT_BOOKABLE");
     await expectCode(createBooking(db, base({ date: "2026-11-30" }), { now: NOW }), "DATE_NOT_BOOKABLE");
     await expectCode(createBooking(db, base({ date: "2026-11-14" }), { now: NOW }), "SITE_CLOSED"); // Saturday
-    await expectCode(createBooking(db, base({ time: "17:45" }), { now: NOW }), "SLOT_UNAVAILABLE"); // runs past 18:00
-    await expectCode(createBooking(db, base({ time: "10:10" }), { now: NOW }), "SLOT_UNAVAILABLE"); // off grid
     await expectCode(createBooking(db, base({ pallets: 9 }), { now: NOW }), "LOAD_NOT_ALLOWED");
     await expectCode(createBooking(db, base({ entityCode: 9 }), { now: NOW }), "ENTITY_NOT_FOUND");
     await expectCode(createBooking(db, base({ contactEmail: "not-an-email" }), { now: NOW }), "VALIDATION");
@@ -148,16 +195,16 @@ describe.skipIf(!url)("booking service (PostgreSQL)", () => {
     );
     await transitionBooking(db, { bookingId: b.id, to: "confirmed", actor: { type: "user" } }, NOW);
 
-    // Slot at 10:00 on the 10th; cancelling online closes 12 h before.
-    const tooLate = zonedToUtc("2026-11-09", "23:00", TZ);
+    // Morning of the 10th (from 09:00); cancelling online closes 12 h before.
+    const tooLate = zonedToUtc("2026-11-09", "21:30", TZ);
     await expectCode(
       transitionBooking(db, { bookingId: b.id, to: "cancelled", actor: { type: "carrier" } }, tooLate),
       "TOO_LATE",
     );
     await expectCode(
-      transitionBooking(db, { bookingId: b.id, to: "no_show", actor: { type: "system" } }, zonedToUtc(DAY, "10:20", TZ)),
+      transitionBooking(db, { bookingId: b.id, to: "no_show", actor: { type: "system" } }, zonedToUtc(DAY, "12:50", TZ)),
       "TOO_EARLY",
-    );
+    ); // «non presentato» only once the morning is over
 
     const arrival = zonedToUtc(DAY, "10:05", TZ);
     await transitionBooking(db, { bookingId: b.id, to: "arrived", actor: { type: "user" } }, arrival);

@@ -3,8 +3,7 @@ import { z } from "zod";
 import { getDb } from "@/db/client";
 import { vehicleType } from "@/db/schema";
 import { BookingError } from "@/lib/booking/errors";
-import { getAvailability } from "@/lib/booking/service";
-import { localTime } from "@/lib/time";
+import { getAvailability, slotJson } from "@/lib/booking/service";
 
 const query = z.object({
   entity: z.coerce.number().int().min(0),
@@ -30,11 +29,7 @@ export async function GET(request: NextRequest) {
     return Response.json({
       date: result.date,
       durationMin: result.durationMin,
-      slots: result.slots.map((s) => ({
-        time: localTime(s.start, "Europe/Rome"),
-        start: s.start.toISOString(),
-        end: s.end.toISOString(),
-      })),
+      slots: result.slots.map(slotJson),
     });
   } catch (err) {
     if (err instanceof BookingError) return Response.json({ error: err.code, message: err.message }, { status: 422 });

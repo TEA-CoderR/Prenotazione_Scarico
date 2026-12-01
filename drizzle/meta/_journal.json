@@ -71,6 +71,13 @@
       "when": 1795680000000,
       "tag": "0009_request_messages",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795766400000,
+      "tag": "0010_half_day_slots",
+      "breakpoints": true
     }
   ]
 }

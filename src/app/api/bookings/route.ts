@@ -37,7 +37,9 @@ export async function POST(request: Request) {
       {
         code: created.code,
         status: created.status,
+        slot: created.slot,
         time: localTime(created.startAt, "Europe/Rome"),
+        endTime: localTime(created.endAt, "Europe/Rome"),
         start: created.startAt.toISOString(),
         end: created.endAt.toISOString(),
         manageUrl,

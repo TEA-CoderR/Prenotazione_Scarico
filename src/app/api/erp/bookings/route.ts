@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
   try {
     const b = await erpCreateBooking(getDb(), body, { mailer: getMailer() });
     return Response.json(
-      { id: b.id, code: b.code, status: b.status, time: localTime(b.startAt, "Europe/Rome"), start: b.startAt.toISOString(), end: b.endAt.toISOString() },
+      { id: b.id, code: b.code, status: b.status, slot: b.slot, time: localTime(b.startAt, "Europe/Rome"), endTime: localTime(b.endAt, "Europe/Rome"), start: b.startAt.toISOString(), end: b.endAt.toISOString() },
       { status: 201 },
     );
   } catch (err) {
