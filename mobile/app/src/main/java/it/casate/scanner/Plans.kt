@@ -178,3 +178,23 @@ object InStore {
         return m.sum() / m.size
     }
 }
+
+/** The search of a list page (Volantino, Lista, Ordini passati, Richieste): what a line is found by. */
+object ListSearch {
+    private val MARKS = Regex("\\p{M}+")
+
+    /** Upper case without accents, spaces squeezed: «Più  spazio» → «PIU SPAZIO». */
+    fun norm(s: String): String =
+        java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(MARKS, "").uppercase(java.util.Locale.ITALIAN)
+            .replace(Regex("\\s+"), " ").trim()
+
+    /** The text a line is searched in (name, barcode, reason…), already normalised. */
+    fun hay(vararg parts: String?): String = norm(parts.filterNotNull().filter { it.isNotBlank() }.joinToString(" · "))
+
+    /** All the words of the search are in the line (any order, a piece of a word is enough); digits also find the barcode. */
+    fun matches(hay: String, q: String): Boolean {
+        val words = norm(q).split(' ').filter { it.isNotEmpty() }
+        if (words.isEmpty()) return true
+        return words.all { w -> hay.contains(w) || (w.all { it.isDigit() } && hay.contains(w.trimStart('0').ifEmpty { w })) }
+    }
+}

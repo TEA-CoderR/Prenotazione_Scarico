@@ -318,6 +318,7 @@ class MainActivity : Activity() {
             sheet.isOpen -> sheet.back()
             countBack != null -> { val b = countBack!!; countBack = null; b() }
             !api.paired -> super.onBackPressed()
+            finder?.back() == true -> {}
             tab == Tab.SCAN && searchExit != null -> searchExit!!()
             tab == Tab.HISTORY -> historyBack()
             tab != Tab.SCAN -> { reqFilter = null; go(Tab.SCAN) }
@@ -327,6 +328,7 @@ class MainActivity : Activity() {
 
     // ================================================================== frame: tabs + bottom navigation
     internal fun go(t: Tab) {
+        if (t != tab) Lists.forget()        // another page: its lists start at the top, no search left on
         tab = t
         render()
     }
@@ -337,6 +339,7 @@ class MainActivity : Activity() {
         fullScreen = false
         Guide.open = false
         countBack = null
+        finder = null
         val col = ui.col()
         col.setBackgroundColor(C.CANVAS)
         val content = when (tab) {
@@ -349,8 +352,10 @@ class MainActivity : Activity() {
         }
         col.addView(content, ui.lp(h = 0, weight = 1f))
         statusBar(dark = true)
+        saveScrolls(page)
         page.removeAllViews()
         page.addView(col)
+        restoreScrolls(col)
         afterRender?.invoke()
         afterRender = null
         main.post { focusSink() }
@@ -358,12 +363,18 @@ class MainActivity : Activity() {
     }
 
     internal var afterRender: (() -> Unit)? = null
+    /** The search of the list on screen (ListFind.kt), null on pages without one. */
+    internal var finder: Finder? = null
+    /** Not now: the store is typing in a search field (a redraw would close the keyboard). */
+    internal val typing get() = finder?.typing == true || search.isNotEmpty()
 
     /** Full-screen page without tabs (pairing, counting). */
     internal fun showFull(v: View, dark: Boolean) {
         fullScreen = true
         Guide.open = false
         statusBar(dark)
+        saveScrolls(page)
+        finder = null
         page.removeAllViews()
         page.addView(v)
     }
@@ -572,7 +583,7 @@ class MainActivity : Activity() {
                     }
                 }
                 // never redraw under the user's thumb (open card, count, typing)
-                if (!fullScreen && !sheet.isOpen && search.isEmpty() && (e == null || was != offline)) render()
+                if (!fullScreen && !sheet.isOpen && !typing && (e == null || was != offline)) render()
             }
         }
     }
@@ -595,7 +606,7 @@ class MainActivity : Activity() {
                 val changed = loaded !== catalog
                 catalog = loaded
                 useImageUrl()
-                if (changed && !fullScreen && !sheet.isOpen) render()
+                if (changed && !fullScreen && !sheet.isOpen && !typing) render()
                 if (manual) toast(when {
                     e == null && loaded != null -> "Catalogo aggiornato · ${loaded.size} articoli"
                     e is ApiError && e.status == 404 -> "Catalogo non ancora pubblicato"

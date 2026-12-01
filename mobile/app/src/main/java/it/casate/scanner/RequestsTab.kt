@@ -49,6 +49,7 @@ internal fun MainActivity.requestsTab(): View {
     segBox.addView(seg)
     root.addView(segBox)
 
+    val find = Finder(this, "req").also { finder = it }
     val body = ui.col()
     body.setPadding(ui.dp(18), ui.dp(10), ui.dp(18), ui.dp(20))
     val rows = Requests.page(all, f)
@@ -67,20 +68,20 @@ internal fun MainActivity.requestsTab(): View {
         e.addView(ui.text(hint, 13f, C.MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 4))
         body.addView(e, ui.lp(top = 30))
     } else {
-        val card = ui.card(20)
+        val card = find.group(ui.card(20))
         card.setPadding(ui.dp(12), ui.dp(2), ui.dp(10), ui.dp(2))
         for ((i, r) in rows.withIndex()) {
-            if (i > 0) card.addView(ui.divider(56))
-            card.addView(requestRow(r))
+            if (i > 0) card.addView(find.sep(ui.divider(56)))
+            card.addView(find.row(requestRow(r), r.name, r.ean, Requests.title(r), r.answer))
         }
         body.addView(card)
-        body.addView(ui.text("Ultimi 90 giorni · richieste di tutti gli scanner del negozio", 12f, C.FAINT)
-            .apply { gravity = Gravity.CENTER }, ui.lp(top = 12))
+        body.addView(find.extra(ui.text("Ultimi 90 giorni · richieste di tutti gli scanner del negozio", 12f, C.FAINT)
+            .apply { gravity = Gravity.CENTER }), ui.lp(top = 12))
     }
-    val sv = ScrollView(this)
+    val sv = ScrollView(this).keep("req:$f")
     sv.isFillViewport = true
     sv.addView(body)
-    root.addView(sv, ui.lp(h = 0, weight = 1f))
+    root.addView(find.host(sv), ui.lp(h = 0, weight = 1f))
     return root
 }
 

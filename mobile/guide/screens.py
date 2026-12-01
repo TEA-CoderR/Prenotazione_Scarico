@@ -411,6 +411,43 @@ SCREENS["guide_history_supplier"] = (
 )
 
 
+# 11 · search in the lists: the round button floating on the list, stretched into a field
+_FAB = ('<div data-mk="{mk}" style="position:absolute;right:16px;bottom:{b}px;height:48px;width:{w};border-radius:999px;'
+        'background:#fff;border:1px solid #D5DBE6;box-shadow:0 6px 16px rgba(11,18,32,.18);display:flex;align-items:center;'
+        'padding:0 6px 0 14px;gap:10px;z-index:5">'
+        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0B1220" stroke-width="2.2" stroke-linecap="round">'
+        '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>{inner}</div>')
+
+SCREENS["guide_list_search"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">VOLANTINO 03/12 – 20/12</div>'
+    '<div class="s" style="color:#FFC857">146 articoli · 18 giorni · inizia tra 2 gg</div></div></div>'
+    '<div class="seg"><div>Da preparare 3</div><div class="on">Coperti 143</div><div>In lista 0</div></div>'
+    '<div class="chips" style="padding:10px 14px">' + _vchip("Tutti", 143, True) + _vchip("Bucato", 31)
+    + _vchip("Capelli", 18) + _vchip("Carta", 12) + '</div>'
+    + _vsec("BUCATO", 31)
+    + ln("DA", "g", "DASH LIQ.23 LAV x3 PZ CLASSICO", "Offerta € 11,99 · Servono ~20 · hai 32", "", '<div class="gr">Basta così</div>')
+    + ln("LE", "g", "LENOR AMMORBIDENTE 52 LAV", "Offerta € 2,99 · Servono ~18 · hai 40", "", '<div class="gr">Basta così</div>')
+    + _vsec("CARTA", 12)
+    + ln("RE", "g", "REGINA TOV.CINQUESTELLE 38x38 2 VL 43 PZ", "Offerta € 1,09 · Servono ~50 · hai 87", "", '<div class="gr">Basta così</div>')
+    + ln("VI", "g", "VIT BOBINA MISTER 500 STRAPPI", "Offerta € 2,09 · Servono ~44 · hai 188", "", '<div class="gr">Basta così</div>')
+    + ln("VI", "o", "VIT C.IG. 10 ROT. PETALOSA 2V.", "Mai in volantino · stima", "or", '<div class="gr">Basta così</div>')
+    + _FAB.format(mk="1", b=24, w="48px", inner="")
+)
+
+SCREENS["guide_list_search_open"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">VOLANTINO 03/12 – 20/12</div>'
+    '<div class="s" style="color:#FFC857">146 articoli · 18 giorni · inizia tra 2 gg</div></div></div>'
+    '<div class="seg"><div>Da preparare 3</div><div class="on">Coperti 143</div><div>In lista 0</div></div>'
+    '<div class="chips" style="padding:10px 14px">' + _vchip("Tutti", 143, True) + _vchip("Bucato", 31)
+    + _vchip("Capelli", 18) + _vchip("Carta", 12) + '</div>'
+    + _vsec("CURA PERSONE", 22, mk_="2")
+    + ln("CH", "g", "CHILLY INTIMO 200 ML.CON ANTIBATTER.pH5", "Offerta € 2,49 · Servono ~24 · hai 19", "", '<div class="gr">Basta così</div>')
+    + ln("CH", "g", "CHILLY INTIMO 200 ML.GELpH5 FRESCH.NATUR", "Offerta € 2,49 · Servono ~23 · hai 38", "", '<div class="gr">Basta così</div>')
+    + '<div class="kbd" style="height:200px">tastiera</div>'
+    + _FAB.format(mk="1", b=216, w="calc(100% - 32px)", inner='<div style="flex:1;font-size:15px">CHILLY</div>'
+                  '<div style="width:36px;height:36px;display:grid;place-items:center;color:#5B6478;font-size:18px">✕</div>')
+)
+
 def render(names=None):
     from playwright.sync_api import sync_playwright
     os.makedirs(OUT, exist_ok=True)

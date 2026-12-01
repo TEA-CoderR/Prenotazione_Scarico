@@ -149,6 +149,6 @@ internal fun MainActivity.tasksTab(): View {
         e.addView(ui.text("Qui compare quello che serve contare o controllare", 13f, C.MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 4))
         body.addView(e, ui.lp(top = 40))
     }
-    root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
+    root.addView(PullFrame(this, ScrollView(this).keep("tasks").apply { addView(body) }) { pullRefresh() }, ui.lp(h = 0, weight = 1f))
     return root
 }

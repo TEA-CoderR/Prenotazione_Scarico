@@ -52,6 +52,7 @@ internal fun MainActivity.listTab(): View {
     }
     root.addView(head)
 
+    val find = Finder(this, "list").also { finder = it }
     val body = ui.col()
     val chk = checks()
     val warn = chk.associateBy { it.line.ean }
@@ -82,11 +83,11 @@ internal fun MainActivity.listTab(): View {
             api.listFolded = folded.joinToString(",") { it.name }.ifEmpty { "-" }
             render()
         }
-        body.addView(h)
-        if (closed) continue
+        body.addView(find.group(h))
+        // a closed section is still searched: its lines show up only while searching
         for (l in lines) {
-            body.addView(lineRow(l, warn[l.ean]))
-            body.addView(ui.divider(68))
+            body.addView(find.row(lineRow(l, warn[l.ean]), l.name, l.ean, l.origName, l.origEan, l.reason, k.title, folded = closed))
+            body.addView(find.sep(ui.divider(68)))
         }
     }
     val last = list.fromLastWeek()
@@ -104,9 +105,9 @@ internal fun MainActivity.listTab(): View {
                     api.savePending(list); sync(quiet = true); render()
                 }.setNegativeButton("Annulla", null).show()
         }
-        body.addView(r)
+        body.addView(find.extra(r))
     }
-    root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
+    root.addView(find.host(ScrollView(this).keep("list").apply { addView(body) }), ui.lp(h = 0, weight = 1f))
 
     // one button: its text says the state of the list
     val bar = ui.col()

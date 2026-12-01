@@ -106,4 +106,15 @@ class StoreToolsTest {
         val m = r.copy(messages = listOf(RequestMessage(true, "Ciao", 1, null, false, "")))
         assertEquals(1, m.thread().size)
     }
+
+    @Test
+    fun listSearchFindsWordsInAnyOrderAndBarcodes() {
+        val hay = ListSearch.hay("CHILLY INTIMO 200 ML.GELpH5 FRESCH.NATUR", "8002410034659", "Cura persone", null)
+        assertTrue(ListSearch.matches(hay, "chilly gel"))
+        assertTrue(ListSearch.matches(hay, "  gel   chilly "))
+        assertTrue(ListSearch.matches(hay, "034659"))
+        assertTrue(ListSearch.matches(hay, ""))
+        assertFalse(ListSearch.matches(hay, "chilly dash"))
+        assertTrue(ListSearch.matches(ListSearch.hay("Più spazio a scaffale"), "piu spaz"))
+    }
 }

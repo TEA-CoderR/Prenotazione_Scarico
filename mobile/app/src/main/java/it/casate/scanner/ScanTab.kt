@@ -336,7 +336,7 @@ internal fun MainActivity.scanTab(): View {
         override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
     })
     if (search.isNotEmpty()) searchNow(search)
-    root.addView(ScrollView(this).apply { isFillViewport = true; addView(body) }, ui.lp(h = 0, weight = 1f))
+    root.addView(ScrollView(this).keep("scan").apply { isFillViewport = true; addView(body) }, ui.lp(h = 0, weight = 1f))
 
     bar.setBackgroundColor(C.CARD)
     bar.setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(16))

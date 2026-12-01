@@ -46,6 +46,7 @@ class SheetHost(private val a: MainActivity) {
         if (actions != null) { foot.addView(actions); foot.visibility = View.VISIBLE } else foot.visibility = View.GONE
         a.statusBar(dark = true)
         if (!isOpen) {
+            a.currentFocus?.let { a.hideKeyboard(it) }      // opened from a list search: the card gets the whole screen
             isOpen = true
             layer.visibility = View.VISIBLE
             layer.alpha = 0f
