@@ -86,6 +86,10 @@ internal class Finder(private val a: MainActivity, private val key: String) {
     private val ui get() = a.ui
 
     val query get() = Lists.query[key].orEmpty()
+    /** Called after the lines shown change (the search typed). */
+    var onFilter: (() -> Unit)? = null
+    /** This line is on screen now (found by the search, or no search). */
+    fun shown(v: View): Boolean = v.visibility == View.VISIBLE
     /** The field has the focus (keyboard up): the page is not redrawn from the background meanwhile. */
     val typing get() = open && ::field.isInitialized && field.hasFocus()
 
@@ -102,8 +106,7 @@ internal class Finder(private val a: MainActivity, private val key: String) {
     /** The list (its body is the ScrollView's child) with the floating search button over it. */
     fun host(sv: ScrollView): View {
         scroll = sv
-        val frame = FrameLayout(a)
-        frame.addView(sv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        val frame = PullFrame(a, sv) { a.pullRefresh() }
         (sv.getChildAt(0) as? ViewGroup)?.let { body ->
             // «nothing found» on top of the list; room at the bottom so the button never covers the last line
             empty = ui.text("", 14f, C.MUTED).apply {
@@ -292,6 +295,7 @@ internal class Finder(private val a: MainActivity, private val key: String) {
             e.visibility = if (on && found == 0 && rows.isNotEmpty()) View.VISIBLE else View.GONE
             e.text = "Nessun articolo con «${q.trim()}»"
         }
+        onFilter?.invoke()
     }
 
     companion object {
@@ -301,4 +305,101 @@ internal class Finder(private val a: MainActivity, private val key: String) {
         /** Material «emphasized» curve: fast start, long soft landing. */
         private val EASE = PathInterpolator(0.2f, 0f, 0f, 1f)
     }
+}
+
+/**
+ * Pull down from the top of a list = update (2026-12-01): the catalog, the list and the office's answers, like
+ * «Aggiorna catalogo e lista» in the menu. A round arrow follows the finger and turns; let go past the line = it spins
+ * while updating (the page is redrawn when new data arrives).
+ */
+internal class PullFrame(private val a: MainActivity, private val sv: ScrollView, private val onRefresh: () -> Unit) : FrameLayout(a) {
+    private val ui get() = a.ui
+    private val slop = android.view.ViewConfiguration.get(a).scaledTouchSlop
+    private val max = ui.dpf(110f)
+    private val line = ui.dpf(70f)
+    private var y0 = 0f
+    private var x0 = 0f
+    private var pulling = false
+    private var dist = 0f
+    private val ball: FrameLayout = FrameLayout(a).apply {
+        background = ui.circle(C.CARD)
+        elevation = ui.dpf(4f)
+        alpha = 0f
+        visibility = View.INVISIBLE
+    }
+    private val arrow = ui.icon(Icons.REFRESH, C.BLUE, 20, 2.4f)
+
+    init {
+        addView(sv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        ball.addView(arrow, LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER))
+        addView(ball, LayoutParams(ui.dp(40), ui.dp(40), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = -ui.dp(44) })
+    }
+
+    override fun onInterceptTouchEvent(e: android.view.MotionEvent): Boolean {
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { y0 = e.y; x0 = e.x; pulling = false }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                val dy = e.y - y0
+                if (!pulling && dy > slop && dy > Math.abs(e.x - x0) && !sv.canScrollVertically(-1) && !spinning) {
+                    pulling = true
+                    y0 = e.y
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+            }
+        }
+        return pulling
+    }
+
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (!pulling) return super.onTouchEvent(e)
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_MOVE -> {
+                // the further the finger goes, the slower the arrow follows (feels elastic)
+                val raw = (e.y - y0).coerceAtLeast(0f)
+                dist = max * (1f - Math.exp((-raw / max).toDouble()).toFloat())
+                follow(dist)
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                pulling = false
+                if (dist >= line * 0.85f && e.actionMasked == android.view.MotionEvent.ACTION_UP) spin() else back()
+            }
+        }
+        return true
+    }
+
+    private var spinning = false
+
+    private fun follow(d: Float) {
+        ball.visibility = View.VISIBLE
+        ball.animate().cancel()
+        ball.translationY = d
+        ball.alpha = (d / line).coerceIn(0f, 1f)
+        val s = 0.6f + 0.4f * (d / line).coerceIn(0f, 1f)
+        ball.scaleX = s; ball.scaleY = s
+        arrow.rotation = d / line * 270f
+        if (d >= line * 0.85f && !armed) { armed = true; ball.haptic() } else if (d < line * 0.85f) armed = false
+    }
+    private var armed = false
+
+    private fun back() {
+        armed = false
+        ball.animate().translationY(0f).alpha(0f).scaleX(0.6f).scaleY(0.6f).setDuration(200)
+            .withEndAction { if (!pulling && !spinning) ball.visibility = View.INVISIBLE }.start()
+    }
+
+    private fun spin() {
+        spinning = true
+        ball.animate().translationY(line * 0.85f).setDuration(150).start()
+        arrow.animate().rotationBy(360f * 3).setDuration(1500).setInterpolator(android.view.animation.LinearInterpolator()).start()
+        onRefresh()
+        // the page is usually redrawn before (new data); otherwise the arrow goes away by itself
+        a.main.postDelayed({ spinning = false; if (isAttachedToWindow) back() }, 1500)
+    }
+}
+
+/** Pull down = «Aggiorna catalogo e lista» (and, on «Ordini passati», the orders again). */
+internal fun MainActivity.pullRefresh() {
+    refreshCatalog(true)
+    sync(quiet = false)
+    if (tab == MainActivity.Tab.HISTORY) loadHistory(true)
 }

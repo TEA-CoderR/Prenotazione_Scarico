@@ -109,6 +109,7 @@ internal fun MainActivity.volantinoTab(): View {
     }
     val page = Volantino.inCat(all, volCat)
     val find = Finder(this, "vol").also { finder = it }
+    val views = HashMap<Volantino.Row, View>()
     val body = ui.col()
     if (page.isEmpty()) {
         val (t, h) = when (volFilter) {
@@ -126,7 +127,7 @@ internal fun MainActivity.volantinoTab(): View {
     for ((cat, rs) in if (volCat == null) Volantino.groups(page) else listOf(null to page)) {
         if (cat != null) body.addView(find.group(catHeader(cat, rs.size)))
         for (r in rs) {
-            body.addView(find.row(volRow(v, r), catalog?.find(r.ean)?.name, r.ean, cat))
+            body.addView(find.row(volRow(v, r), catalog?.find(r.ean)?.name, r.ean, cat).also { views[r] = it })
             body.addView(find.sep(ui.divider(68)))
         }
     }
@@ -139,16 +140,27 @@ internal fun MainActivity.volantinoTab(): View {
         val bar = ui.col()
         bar.setBackgroundColor(C.CARD)
         bar.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(12))
-        val boxes = bulk.sumOf { it.boxes ?: 0 }
-        bar.addView(ui.primary("Aggiungi i ${bulk.size} consigliati · $boxes colli", C.BLUE, true, Icons.PLUS) {
-            val left = page.size - bulk.size
-            AlertDialog.Builder(this).setTitle("Aggiungere ${bulk.size} articoli alla lista?")
-                .setMessage("$boxes colli in tutto, con il motivo «VOLANTINO»." +
-                    (if (left > 0) "\n$left articoli da guardare uno per uno (quantità grandi o da controllare) restano qui." else ""))
-                .setPositiveButton("Aggiungi") { _, _ -> for (r in bulk) addVol(v, r, r.boxes ?: 0, quiet = true); toast("In lista: ${bulk.size} articoli"); render() }
-                .setNegativeButton("Annulla", null).show()
-        })
-        root.addView(find.extra(bar))
+        // while searching the button adds only the suggested items found (the ones on screen)
+        fun fill() {
+            val shown = page.filter { views[it]?.let(find::shown) ?: true }
+            val add = bulk.filter { views[it]?.let(find::shown) ?: true }
+            bar.removeAllViews()
+            bar.visibility = if (add.isEmpty()) View.GONE else View.VISIBLE
+            if (add.isEmpty()) return
+            val boxes = add.sumOf { it.boxes ?: 0 }
+            bar.addView(ui.primary("Aggiungi i ${add.size} consigliati · $boxes colli", C.BLUE, true, Icons.PLUS) {
+                val left = shown.size - add.size
+                AlertDialog.Builder(this).setTitle("Aggiungere ${add.size} articoli alla lista?")
+                    .setMessage("$boxes colli in tutto, con il motivo «VOLANTINO»." +
+                        (if (find.query.isNotBlank()) "\nSolo quelli trovati con «${find.query.trim()}»." else "") +
+                        (if (left > 0) "\n$left articoli da guardare uno per uno (quantità grandi o da controllare) restano qui." else ""))
+                    .setPositiveButton("Aggiungi") { _, _ -> for (r in add) addVol(v, r, r.boxes ?: 0, quiet = true); toast("In lista: ${add.size} articoli"); render() }
+                    .setNegativeButton("Annulla", null).show()
+            })
+        }
+        fill()
+        find.onFilter = { fill() }
+        root.addView(bar)
     }
     return root
 }

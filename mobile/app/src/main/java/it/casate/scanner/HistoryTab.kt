@@ -128,7 +128,7 @@ internal fun MainActivity.historyTab(): View {
     val sv = ScrollView(this).keep("hist")
     sv.isFillViewport = true
     sv.addView(body)
-    root.addView(sv, ui.lp(h = 0, weight = 1f))
+    root.addView(PullFrame(this, sv) { pullRefresh() }, ui.lp(h = 0, weight = 1f))
     return root
 }
 

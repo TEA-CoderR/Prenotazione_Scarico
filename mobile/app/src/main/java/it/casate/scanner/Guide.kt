@@ -22,10 +22,12 @@ object Guide {
             Page("guide_list_search", "Cerca nella lista", listOf(
                 "In basso a destra c'è la lente: toccala per cercare nella lista (Volantino, Lista, Ordini passati, Richieste). " +
                     "Sparisce dopo 2 secondi e torna appena scorri.",
-                "Quando apri un articolo e torni indietro, la lista resta dove eri; non torna più in cima da sola.")),
+                "Quando apri un articolo e torni indietro, la lista resta dove eri; non torna più in cima da sola.",
+                "Per aggiornare, tira giù la lista dall'alto: la freccia gira e arrivano catalogo, lista e risposte dell'ufficio.")),
             Page("guide_list_search_open", "Scrivi il nome o il codice", listOf(
                 "La lente si allarga: scrivi una parte del nome o del codice a barre. La ✕ cancella; con la lista vuota chiude la ricerca.",
-                "Restano solo gli articoli trovati, ancora divisi per reparto.")),
+                "Restano solo gli articoli trovati, ancora divisi per reparto.",
+                "Nel VOLANTINO «Aggiungi i consigliati» aggiunge solo gli articoli trovati.")),
         )),
         Release("2026-11-30", "Volantino per reparto", listOf(
             Page("guide_volantino_reparti", "VOLANTINO diviso per reparto", listOf(
