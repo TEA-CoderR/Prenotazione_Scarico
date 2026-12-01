@@ -108,7 +108,7 @@ type FeedbackLine = { name?: string; boxes?: number; added?: boolean };
  * still sent its old Excel list, feedback.source = "office"), the lines are what the purchasing office really
  * ordered, not the scans saved on the scanner: those were not used, they must not show as «not ordered».
  * From the scanner list: each item shows the name on the real order (the scan may have no name, or be another
- * barcode of the same item), and the items the office added to the order (e.g. to reach a wholesaler's minimum)
+ * barcode of the same item), and the items the office added to the store's order
  * are shown too, so the page matches the order the office sees (2026-12-01 S.MARCO: 144 on the scanner, 147 in
  * the office, two names that did not match, one bare barcode). The added items only on the «Ordini passati» page
  * (withAdded), not in «last week's items» the store can put back in its new list: the store did not ask for them.
@@ -302,7 +302,7 @@ export const feedbackSchema = z.object({
         name: z.string().max(120).optional(),
         /** the barcode on the order when the store scanned another barcode of the same item */
         orderEan: z.string().max(20).optional(),
-        /** not in the store's list: the office added it to the order (e.g. to reach a wholesaler's minimum) */
+        /** not in the store's list: the office added it to the store's order */
         added: z.boolean().optional(),
       }),
     )
