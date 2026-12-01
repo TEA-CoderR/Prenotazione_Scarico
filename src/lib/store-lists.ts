@@ -101,29 +101,49 @@ const listView = (s: ListRow, lines: LineRow[]) => ({
 });
 export type ListView = ReturnType<typeof listView>;
 
+type FeedbackLine = { name?: string; boxes?: number; added?: boolean };
+
 /**
  * What the store's scanners see of a past list. When the order did not come from the scanner list (the store
  * still sent its old Excel list, feedback.source = "office"), the lines are what the purchasing office really
  * ordered, not the scans saved on the scanner: those were not used, they must not show as «not ordered».
+ * From the scanner list: each item shows the name on the real order (the scan may have no name, or be another
+ * barcode of the same item), and the items the office added to the store's order
+ * are shown too, so the page matches the order the office sees (2026-12-01 S.MARCO: 144 on the scanner, 147 in
+ * the office, two names that did not match, one bare barcode). The added items only on the «Ordini passati» page
+ * (withAdded), not in «last week's items» the store can put back in its new list: the store did not ask for them.
  */
-function scannerView(s: ListRow, lines: LineRow[]) {
-  const fb = s.feedback as { source?: string; lines?: Record<string, { name?: string; boxes?: number }> } | null;
-  if (fb?.source !== "office") return listView(s, lines);
+function scannerView(s: ListRow, lines: LineRow[], withAdded = false) {
+  const fb = s.feedback as { source?: string; lines?: Record<string, FeedbackLine> } | null;
   const at = s.feedbackAt ?? s.updatedAt;
+  const officeLine = (ean: string, l: FeedbackLine, kind: string): LineRow => ({
+    listId: s.id,
+    ean,
+    name: l.name ?? "",
+    boxes: l.boxes ?? 0,
+    kind,
+    reason: null,
+    origEan: null,
+    origName: null,
+    updatedBy: "Ufficio acquisti",
+    updatedAt: at,
+  });
+  if (fb?.source !== "office") {
+    const fl = fb?.lines ?? {};
+    const byKey = new Map(Object.entries(fl).map(([e, l]) => [normEan(e), l]));
+    const named = lines.map((l) => {
+      const n = byKey.get(normEan(l.ean))?.name;
+      return n && l.kind !== "sub" ? { ...l, name: n } : l;
+    });
+    const have = new Set(lines.map((l) => normEan(l.ean)));
+    const added = Object.entries(fl)
+      .filter(([e, l]) => withAdded && l.added && (l.boxes ?? 0) > 0 && !have.has(normEan(e)))
+      .map(([e, l]) => officeLine(e, l, "other"));
+    return listView(s, [...named, ...added]);
+  }
   const office = Object.entries(fb.lines ?? {})
     .filter(([, l]) => (l.boxes ?? 0) > 0)
-    .map(([ean, l]) => ({
-      listId: s.id,
-      ean,
-      name: l.name ?? "",
-      boxes: l.boxes ?? 0,
-      kind: "griglia",
-      reason: null,
-      origEan: null,
-      origName: null,
-      updatedBy: "Ufficio acquisti",
-      updatedAt: at,
-    }));
+    .map(([ean, l]) => officeLine(ean, l, "griglia"));
   return listView(s, office);
 }
 
@@ -278,8 +298,12 @@ export const feedbackSchema = z.object({
         pieces: z.number().min(0).max(999999).optional(),
         subEan: z.string().max(20).optional(),
         subName: z.string().max(120).optional(),
-        /** the item's name: only for an order that did not come from the scanner list (source "office") */
+        /** the item's name on the real order (the scanner shows it instead of the scanned one) */
         name: z.string().max(120).optional(),
+        /** the barcode on the order when the store scanned another barcode of the same item */
+        orderEan: z.string().max(20).optional(),
+        /** not in the store's list: the office added it to the store's order */
+        added: z.boolean().optional(),
       }),
     )
     .default({}),
@@ -366,7 +390,7 @@ export async function storeHistory(db: Db, entityCode: number | null, now = new 
   return {
     week,
     lists: rows
-      .map((r) => scannerView(r, (lines.get(r.id) ?? []).filter((l) => l.boxes > 0)))
+      .map((r) => scannerView(r, (lines.get(r.id) ?? []).filter((l) => l.boxes > 0), true))
       .filter((l) => l.lines.length > 0),
   };
 }
