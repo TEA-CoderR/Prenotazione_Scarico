@@ -64,14 +64,22 @@ export function TodayView() {
         <Stat
           label="Risposte dall'ufficio"
           value={toRead}
-          hint={requests.officeAsks ? `${requests.officeAsks} chiedono più informazioni` : `${requests.waiting} richieste in attesa`}
+          hint={
+            requests.officeAsks
+              ? requests.officeAsks === 1
+                ? "1 chiede più informazioni"
+                : `${requests.officeAsks} chiedono più informazioni`
+              : requests.waiting === 1
+                ? "1 richiesta in attesa"
+                : `${requests.waiting} richieste in attesa`
+          }
           tone={toRead ? "warn" : "plain"}
           href="/negozio/richieste"
         />
         <Stat
           label="Ultimo ordine"
-          value={lastOrder ? (lastOrder.ordered ?? "—") : "—"}
-          hint={lastOrder ? `${weekText(lastOrder.week)} · ${lastOrder.items} articoli in lista` : "Nessun ordine recente"}
+          value={lastOrder ? (lastOrder.ordered === null ? "In attesa" : `${lastOrder.ordered} / ${lastOrder.items}`) : "—"}
+          hint={lastOrder ? `${weekText(lastOrder.week)} · articoli ordinati / chiesti` : "Nessun ordine recente"}
           href="/negozio/storico"
         />
       </div>
