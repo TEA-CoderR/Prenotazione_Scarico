@@ -1,0 +1,145 @@
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createDb, type Db } from "@/db/client";
+import { runMigrations } from "@/db/migrate";
+import { appUser, auditLog, userStore } from "@/db/schema";
+import { seed } from "@/db/seed";
+import type { SessionUser } from "@/lib/auth/site-access";
+import { BookingError } from "@/lib/booking/errors";
+import { addReceipt, arrivalsCount, publishOrders, receiptsAfter, storeArrivals } from "@/lib/store/arrivals";
+import { storeOverview } from "@/lib/store/overview";
+import { zonedToUtc } from "@/lib/time";
+
+const url = process.env.TEST_DATABASE_URL;
+const NOW = zonedToUtc("2026-12-02", "10:00", "Europe/Rome");
+
+async function expectCode(p: Promise<unknown>, code: string) {
+  await expect(p).rejects.toSatisfy((e: unknown) => e instanceof BookingError && e.code === code);
+}
+
+const order = (extId: string, entityCode: number, extra: Record<string, unknown> = {}) => ({
+  extId,
+  entityCode,
+  supplier: "MEGA CASH",
+  orderedOn: "2026-11-25",
+  expected: "2026-12-01",
+  status: "confirmed",
+  amount: 812.4,
+  lines: [
+    { ean: "8001090213465", code: "A1", name: "DASH 30 MIS", boxes: 4, pack: 3 },
+    { ean: "8001480000017", code: "A2", name: "SVELTO LIMONE", boxes: 2, pack: 12 },
+  ],
+  ...extra,
+});
+
+describe.skipIf(!url)("store arrivals (PostgreSQL)", () => {
+  let db: Db;
+  let close: () => Promise<void>;
+  let staff: SessionUser;
+  let buyer: SessionUser;
+  const otherStore: SessionUser = { id: 0, role: "store_staff", siteIds: [], storeCodes: [2] };
+
+  beforeAll(async () => {
+    const c = createDb(url!);
+    db = c.db;
+    close = () => c.pool.end();
+    await db.execute(sql`drop schema if exists public cascade`);
+    await db.execute(sql`drop schema if exists drizzle cascade`);
+    await db.execute(sql`create schema public`);
+    await runMigrations(db);
+    await seed(db, { holidayYears: [2026] });
+    const [s] = await db.insert(appUser).values({ email: "marco@casa-te.com", name: "Marco", role: "store_staff" }).returning();
+    await db.insert(userStore).values({ userId: s.id, entityCode: 3 });
+    staff = { id: s.id, role: "store_staff", siteIds: [], storeCodes: [3] };
+    const [b] = await db.insert(appUser).values({ email: "acquisti@casa-te.com", name: "Ufficio", role: "buyer" }).returning();
+    buyer = { id: b.id, role: "buyer", siteIds: [] };
+  });
+  afterAll(async () => {
+    await close?.();
+  });
+
+  it("the program publishes the open orders; each store sees only its own", async () => {
+    const r = await publishOrders(db, { seen: 0, orders: [order("O-1", 3), order("O-2", 3, { expected: "2026-12-10", supplier: "SOGEGROSS" }), order("O-3", 2)] }, NOW);
+    expect(r).toEqual({ written: 3, closed: 0 });
+    const a = await storeArrivals(db, staff, 3, NOW);
+    expect(a.open.map((o) => o.supplier)).toEqual(["MEGA CASH", "SOGEGROSS"]);
+    expect(a.open[0]).toMatchObject({ boxes: 6, amount: 812.4, late: true });
+    expect(a.open[1].late).toBe(false);
+    await expectCode(storeArrivals(db, otherStore, 3, NOW), "FORBIDDEN");
+    expect(await arrivalsCount(db, 3, NOW)).toEqual({ open: 2, late: 1, refused: 0 });
+    expect((await storeOverview(db, 3, NOW)).arrivals).toMatchObject({ open: 2, late: 1 });
+  });
+
+  it("stops wrong quantities and duplicate orders in the snapshot", async () => {
+    const huge = order("O-9", 3, { lines: [{ ean: "1", code: "", name: "X", boxes: 50_000, pack: null }] });
+    await expectCode(publishOrders(db, { seen: 0, orders: [huge] }, NOW), "VALIDATION");
+    await expectCode(publishOrders(db, { seen: 0, orders: [order("O-1", 3), order("O-1", 3)] }, NOW), "VALIDATION");
+    // An empty snapshot would close everything: only on purpose.
+    await expectCode(publishOrders(db, { seen: 0, orders: [] }, NOW), "VALIDATION");
+  });
+
+  it("the store registers a delivery once, even if the phone sends it twice", async () => {
+    const { open } = await storeArrivals(db, staff, 3, NOW);
+    const o1 = open.find((o) => o.supplier === "MEGA CASH")!;
+    // The office reads, the store registers.
+    await expectCode(addReceipt(db, buyer, 3, o1.id, { key: "k-buyer-0001", result: "full" }, NOW), "FORBIDDEN");
+    await expectCode(addReceipt(db, otherStore, 3, o1.id, { key: "k-other-0001", result: "full" }, NOW), "FORBIDDEN");
+    // 40 boxes counted on a line of 4: a typo, stopped.
+    await expectCode(addReceipt(db, staff, 3, o1.id, { key: "k-typo-00001", result: "partial", lines: [{ i: 0, got: 40 }] }, NOW), "VALIDATION");
+    // Partial without saying what is missing.
+    await expectCode(addReceipt(db, staff, 3, o1.id, { key: "k-empty-0001", result: "partial" }, NOW), "VALIDATION");
+
+    const body = { key: "k-partial-001", result: "partial", ddt: "DDT 1234", lines: [{ i: 1, got: 1 }] };
+    const first = await addReceipt(db, staff, 3, o1.id, body, NOW);
+    const again = await addReceipt(db, staff, 3, o1.id, body, NOW);
+    expect(first).toMatchObject({ result: "partial", repeated: false });
+    expect(again).toEqual({ ...first, repeated: true });
+
+    const a = await storeArrivals(db, staff, 3, NOW);
+    const after = a.open.find((o) => o.id === o1.id)!;
+    expect(after.status).toBe("partial");
+    expect(after.receipts).toHaveLength(1);
+    expect(after.receipts[0].lines.map((l) => [l.ordered, l.got])).toEqual([
+      [4, 4],
+      [2, 1],
+    ]);
+    expect(a.recent.map((o) => o.id)).toEqual([o1.id]);
+    const audits = await db.select().from(auditLog);
+    expect(audits.filter((x) => x.action === "store.receipt")).toHaveLength(1);
+  });
+
+  it("«full» with a short line is partial; a refusal needs a reason", async () => {
+    const { open } = await storeArrivals(db, staff, 3, NOW);
+    const o2 = open.find((o) => o.supplier === "SOGEGROSS")!;
+    await expectCode(addReceipt(db, staff, 3, o2.id, { key: "k-ref-000001", result: "refused" }, NOW), "VALIDATION");
+    await expectCode(addReceipt(db, staff, 3, o2.id, { key: "k-ref-000002", result: "refused", reason: "other" }, NOW), "VALIDATION");
+    const r = await addReceipt(db, staff, 3, o2.id, { key: "k-ref-000003", result: "refused", reason: "damaged", note: "Cartoni bagnati" }, NOW);
+    expect(r.result).toBe("refused");
+    expect(await arrivalsCount(db, 3, NOW)).toEqual({ open: 2, late: 1, refused: 1 });
+  });
+
+  it("the program reads receipts by cursor; its next snapshot does not undo what it has not read yet", async () => {
+    const page = await receiptsAfter(db, 0);
+    expect(page.receipts.map((r) => [r.extId, r.result, r.byName])).toEqual([
+      ["O-1", "partial", "Marco"],
+      ["O-2", "refused", "Marco"],
+    ]);
+    expect(page.receipts[1]).toMatchObject({ reason: "damaged", note: "Cartoni bagnati" });
+    expect((await receiptsAfter(db, page.next)).receipts).toEqual([]);
+
+    // Snapshot built before the program read receipt 2: O-2 keeps «refused» (stuck).
+    const first = page.receipts[0].id;
+    await publishOrders(db, { seen: first, orders: [order("O-1", 3, { status: "partial" }), order("O-2", 3, { supplier: "SOGEGROSS" }), order("O-3", 2)] }, NOW);
+    let a = await storeArrivals(db, staff, 3, NOW);
+    expect(a.open.find((o) => o.supplier === "SOGEGROSS")?.status).toBe("stuck");
+
+    // Next round, after reading everything: O-1 arrived for the program (no longer in the snapshot) → closed.
+    const r = await publishOrders(db, { seen: page.next, orders: [order("O-2", 3, { status: "stuck", supplier: "SOGEGROSS" }), order("O-3", 2)] }, NOW);
+    expect(r.closed).toBe(1);
+    a = await storeArrivals(db, staff, 3, NOW);
+    expect(a.open.map((o) => o.supplier)).toEqual(["SOGEGROSS"]);
+    // A closed order cannot get a receipt.
+    const closed = a.recent.find((o) => !o.isOpen)!;
+    await expectCode(addReceipt(db, staff, 3, closed.id, { key: "k-late-00001", result: "full" }, NOW), "CONFLICT");
+  });
+});

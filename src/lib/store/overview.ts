@@ -1,13 +1,19 @@
 import type { Db } from "@/db/client";
 import { storeRequests } from "@/lib/product-requests";
 import { currentList, storeHistory } from "@/lib/store-lists";
+import { arrivalsCount } from "./arrivals";
 
 /**
  * «Oggi» of the store web app: what the store has to look at today, in one call.
- * Only reads what the platform already has (lists, requests, past orders); arrivals come in phase 1.
+ * Only reads what the platform already has: lists, requests, past orders and deliveries on the way.
  */
 export async function storeOverview(db: Db, code: number, now = new Date()) {
-  const [cur, requests, history] = await Promise.all([currentList(db, code, now), storeRequests(db, code, now), storeHistory(db, code, now, 4)]);
+  const [cur, requests, history, arrivals] = await Promise.all([
+    currentList(db, code, now),
+    storeRequests(db, code, now),
+    storeHistory(db, code, now, 4),
+    arrivalsCount(db, code, now),
+  ]);
   const list = cur.list;
   const answersToRead = requests.filter((r) => r.status === "answered" && !r.seenAt);
   const officeAsks = requests.filter((r) => r.status === "info");
@@ -15,6 +21,7 @@ export async function storeOverview(db: Db, code: number, now = new Date()) {
   const last = history.lists[0] ?? null;
   return {
     now: now.toISOString(),
+    arrivals,
     list: {
       week: cur.week,
       deadline: cur.deadline,
