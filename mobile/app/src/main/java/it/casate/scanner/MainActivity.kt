@@ -553,6 +553,7 @@ class MainActivity : Activity() {
 
     private fun useImageUrl() {
         catalog?.imageUrl?.takeIf { it.contains("{ean}") }?.let { ui.images?.template = it }
+        catalog?.imageBackupUrl?.let { ui.images?.backup = it }       // "" = the office switched backup photos off
     }
 
     internal fun catalogDate(): String = runCatching { dayTime(Instant.parse(catalog!!.publishedAt).toEpochMilli()).substring(0, 5) }.getOrDefault("")

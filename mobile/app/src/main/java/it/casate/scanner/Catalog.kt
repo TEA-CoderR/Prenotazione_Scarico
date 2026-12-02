@@ -100,6 +100,8 @@ class Catalog(
     private val items: Map<String, Item>,
     private val store: Map<String, StoreInfo> = emptyMap(),
     val imageUrl: String = "",
+    /** Backup photo address when the main one is missing; null = not sent (older program: default), "" = off. */
+    val imageBackupUrl: String? = null,
     /** Days the advice covers (data day → next delivery after the deadline), from the purchasing program. */
     val horizon: Int = 14,
     /** Day the store numbers are from (yyyy-mm-dd), "" = unknown. */
