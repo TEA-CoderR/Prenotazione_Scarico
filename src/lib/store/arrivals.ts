@@ -65,7 +65,7 @@ const orderSchema = z
     note: z.string().trim().max(500).nullable().default(null),
     lines: z.array(orderLineSchema).max(MAX_ORDER_LINES),
   })
-  .refine((o) => o.lines.some((l) => l.ean || l.code), { message: "every line needs an EAN or a code" });
+  .refine((o) => o.lines.every((l) => l.ean || l.code), { message: "every line needs an EAN or a code" });
 const snapshotSchema = z.object({
   /** The last store_receipt.id the program has already written into its order tracking. */
   seen: z.number().int().min(0),
