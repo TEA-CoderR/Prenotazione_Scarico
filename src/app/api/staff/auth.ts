@@ -4,6 +4,9 @@ import { env } from "@/env";
 import type { UserRole } from "@/db/schema";
 import { getSessionUser, SESSION_COOKIE, type StaffUser } from "@/lib/auth/session";
 
+/** The dock / warehouse console (/magazzino): store accounts and the purchasing office work in /negozio. */
+export const WAREHOUSE_ROLES: UserRole[] = ["warehouse_clerk", "warehouse_manager", "admin"];
+
 export function sessionCookieOptions(expires: Date) {
   return {
     httpOnly: true,

@@ -14,19 +14,24 @@ interface User {
   isActive: boolean;
   hasTotp: boolean;
   siteIds: number[];
+  storeCodes: number[];
 }
 interface Draft {
   email: string;
   name: string;
   role: Role;
   siteIds: number[];
+  storeCodes: number[];
   isActive: boolean;
 }
-const EMPTY: Draft = { email: "", name: "", role: "warehouse_clerk", siteIds: [], isActive: true };
+const EMPTY: Draft = { email: "", name: "", role: "warehouse_clerk", siteIds: [], storeCodes: [], isActive: true };
+const isWarehouseRole = (r: Role) => r === "warehouse_clerk" || r === "warehouse_manager";
+const isStoreRole = (r: Role) => r === "store_staff" || r === "store_manager";
 
 export function UsersTab() {
   const [users, setUsers] = useState<User[] | null>(null);
   const [sites, setSites] = useState<{ id: number; name: string }[]>([]);
+  const [stores, setStores] = useState<{ code: number; name: string }[]>([]);
   const [editing, setEditing] = useState<number | "new" | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [msg, setMsg] = useState<{ kind: "ok" | "warn" | "error"; text: React.ReactNode } | null>(null);
@@ -34,16 +39,25 @@ export function UsersTab() {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    const [u, s] = await Promise.all([api<{ users: User[] }>("GET", "/api/admin/users"), api<{ sites: { id: number; name: string }[] }>("GET", "/api/admin/settings")]);
+    const [u, s] = await Promise.all([
+      api<{ users: User[] }>("GET", "/api/admin/users"),
+      api<{ sites: { id: number; name: string }[]; entities: { code: number; name: string; isActive: boolean }[] }>("GET", "/api/admin/settings"),
+    ]);
     if (!u.ok) return setMsg({ kind: "error", text: errorText(u) });
     setUsers(u.data.users);
-    if (s.ok) setSites(s.data.sites);
+    if (s.ok) {
+      setSites(s.data.sites);
+      setStores(s.data.entities.filter((e) => e.isActive));
+    }
   }, []);
   useEffect(() => {
     load(); // eslint-disable-line react-hooks/set-state-in-effect -- initial fetch
   }, [load]);
 
   const siteName = (id: number) => sites.find((s) => s.id === id)?.name ?? `#${id}`;
+  const storeName = (code: number) => stores.find((s) => s.code === code)?.name ?? `#${code}`;
+  const scopeText = (u: User) =>
+    isWarehouseRole(u.role) ? u.siteIds.map(siteName).join(", ") : isStoreRole(u.role) ? u.storeCodes.map(storeName).join(", ") : u.role === "buyer" ? "tutti i negozi" : "tutto";
 
   function passwordNotice(name: string, password: string) {
     return {
@@ -65,7 +79,13 @@ export function UsersTab() {
   async function save() {
     setBusy(true);
     setMsg(null);
-    const body = { name: draft.name, role: draft.role, siteIds: draft.role === "admin" ? [] : draft.siteIds, isActive: draft.isActive };
+    const body = {
+      name: draft.name,
+      role: draft.role,
+      siteIds: isWarehouseRole(draft.role) ? draft.siteIds : [],
+      storeCodes: isStoreRole(draft.role) ? draft.storeCodes : [],
+      isActive: draft.isActive,
+    };
     const r =
       editing === "new"
         ? await api<{ password: string }>("POST", "/api/admin/users", { ...body, email: draft.email })
@@ -118,9 +138,28 @@ export function UsersTab() {
         </Field>
       </div>
       <p className="-mt-2 text-sm text-slate-500">
-        Magazziniere: conferma e gestisce gli scarichi. Capo magazzino: inoltre annulla prenotazioni e gestisce le chiusure. Amministratore: tutto, su tutti i magazzini.
+        Magazziniere: conferma e gestisce gli scarichi. Capo magazzino: inoltre annulla prenotazioni e gestisce le chiusure. Addetto / Responsabile negozio:
+        app del negozio (il responsabile gestisce anche il personale). Ufficio acquisti: app del negozio per tutti i negozi. Amministratore: tutto.
       </p>
-      {draft.role !== "admin" && (
+      {isStoreRole(draft.role) && (
+        <fieldset className="flex flex-col gap-1">
+          <legend className="mb-1 text-sm font-medium">Negozi</legend>
+          {stores.map((s) => (
+            <label key={s.code} className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                className="h-5 w-5 accent-blue-700"
+                checked={draft.storeCodes.includes(s.code)}
+                onChange={(e) =>
+                  setDraft({ ...draft, storeCodes: e.target.checked ? [...draft.storeCodes, s.code] : draft.storeCodes.filter((x) => x !== s.code) })
+                }
+              />
+              {s.name}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {isWarehouseRole(draft.role) && (
         <fieldset className="flex flex-col gap-1">
           <legend className="mb-1 text-sm font-medium">Magazzini</legend>
           {sites.map((s) => (
@@ -182,7 +221,7 @@ export function UsersTab() {
                   </div>
                   <div className="text-sm text-slate-500">{u.email}</div>
                   <div className="mt-1 text-sm">
-                    {ROLE_LABEL[u.role]} · {u.role === "admin" ? "tutti i magazzini" : u.siteIds.map(siteName).join(", ")}
+                    {ROLE_LABEL[u.role]} · {scopeText(u)}
                   </div>
                 </div>
                 <span className={`rounded-full px-3 py-1 text-xs font-semibold ${u.hasTotp ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200"}`}>
@@ -206,7 +245,7 @@ export function UsersTab() {
                   <button
                     className="text-blue-700 underline dark:text-blue-400"
                     onClick={() => {
-                      setDraft({ email: u.email, name: u.name, role: u.role, siteIds: u.siteIds, isActive: u.isActive });
+                      setDraft({ email: u.email, name: u.name, role: u.role, siteIds: u.siteIds, storeCodes: u.storeCodes, isActive: u.isActive });
                       setEditing(u.id);
                       setMsg(null);
                     }}

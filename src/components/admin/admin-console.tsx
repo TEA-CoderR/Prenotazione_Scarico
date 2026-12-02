@@ -18,7 +18,7 @@ export interface MeSite {
   name: string;
 }
 interface Me {
-  user: { name: string; role: "warehouse_clerk" | "warehouse_manager" | "admin" };
+  user: { name: string; role: keyof typeof ROLE_LABEL };
   sites: MeSite[];
 }
 
@@ -43,7 +43,7 @@ export function AdminConsole() {
       if (!r.ok && r.status === 401) return router.replace("/magazzino/login");
       if (!r.ok && r.status === 403) return router.replace("/magazzino/2fa");
       if (!r.ok) return;
-      if (r.data.user.role === "warehouse_clerk") return router.replace("/magazzino");
+      if (r.data.user.role !== "admin" && r.data.user.role !== "warehouse_manager") return router.replace("/magazzino");
       setMe(r.data);
     });
   }, [router]);
@@ -101,4 +101,11 @@ export function Notice({ kind, children }: { kind: "ok" | "warn" | "error"; chil
 }
 
 export const WEEKDAYS = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"];
-export const ROLE_LABEL = { warehouse_clerk: "Magazziniere", warehouse_manager: "Capo magazzino", admin: "Amministratore" } as const;
+export const ROLE_LABEL = {
+  warehouse_clerk: "Magazziniere",
+  warehouse_manager: "Capo magazzino",
+  store_staff: "Addetto negozio",
+  store_manager: "Responsabile negozio",
+  buyer: "Ufficio acquisti",
+  admin: "Amministratore",
+} as const;

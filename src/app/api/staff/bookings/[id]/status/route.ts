@@ -5,7 +5,7 @@ import { bookingStatus } from "@/db/schema";
 import { staffSetStatus } from "@/lib/booking/staff";
 import { getMailer } from "@/lib/mail/mailer";
 import { bookingErrorResponse } from "../../../../errors";
-import { rejectCrossSite, requireStaff } from "../../../auth";
+import { rejectCrossSite, requireStaff, WAREHOUSE_ROLES } from "../../../auth";
 
 const body = z.object({ to: z.enum(bookingStatus.enumValues), note: z.string().max(500).optional() });
 
@@ -13,7 +13,7 @@ const body = z.object({ to: z.enum(bookingStatus.enumValues), note: z.string().m
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const blocked = rejectCrossSite(request);
   if (blocked) return blocked;
-  const user = await requireStaff(request);
+  const user = await requireStaff(request, { roles: WAREHOUSE_ROLES });
   if (user instanceof Response) return user;
 
   const id = Number((await params).id);

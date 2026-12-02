@@ -78,6 +78,13 @@
       "when": 1795766400000,
       "tag": "0010_half_day_slots",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795852800000,
+      "tag": "0011_store_users",
+      "breakpoints": true
     }
   ]
 }

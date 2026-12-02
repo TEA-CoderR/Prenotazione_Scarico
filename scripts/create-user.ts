@@ -4,14 +4,16 @@
 //       --role warehouse_manager --sites FOIANO
 //   (in Docker: docker compose exec app node dist-scripts/create-user.js ...)
 //
-// Roles: warehouse_clerk | warehouse_manager | admin. --sites takes site codes
-// (BMS-SFILIPPO, FOIANO, MARLIA, SANMARCO, SANCONCORDIO); admins see all sites.
+// Roles: warehouse_clerk | warehouse_manager | admin | store_staff | store_manager | buyer.
+// --sites takes site codes (BMS-SFILIPPO, FOIANO, MARLIA, SANMARCO, SANCONCORDIO) for warehouse roles;
+// --stores takes store numbers (0 BMS, 1 FOIANO, 2 MARLIA, 3 SAN FILIPPO, 4 SAN MARCO, 5 SAN CONCORDIO)
+// for store roles, e.g. --role store_manager --stores 3. Admins and buyers see everything.
 // The password comes from NEW_USER_PASSWORD, or a random one is generated and printed once.
 import { randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
 import { eq, inArray } from "drizzle-orm";
 import { createDb } from "../src/db/client";
-import { appUser, site, staffSession, userRole, userSite, type UserRole } from "../src/db/schema";
+import { appUser, site, staffSession, userRole, userSite, userStore, type UserRole } from "../src/db/schema";
 import { hashPassword, passwordProblem } from "../src/lib/auth/password";
 
 async function main() {
@@ -21,15 +23,20 @@ async function main() {
       name: { type: "string" },
       role: { type: "string" },
       sites: { type: "string", default: "" },
+      stores: { type: "string", default: "" },
     },
   });
   const email = values.email?.trim().toLowerCase();
   const role = values.role as UserRole;
   if (!email || !values.name || !userRole.enumValues.includes(role)) {
-    throw new Error("Usage: --email <e-mail> --name <name> --role <warehouse_clerk|warehouse_manager|admin> [--sites CODE,CODE]");
+    throw new Error(`Usage: --email <e-mail> --name <name> --role <${userRole.enumValues.join("|")}> [--sites CODE,CODE] [--stores N,N]`);
   }
-  const siteCodes = values.sites.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
-  if (role !== "admin" && !siteCodes.length) throw new Error("Warehouse users need --sites");
+  const warehouse = role === "warehouse_clerk" || role === "warehouse_manager";
+  const store = role === "store_staff" || role === "store_manager";
+  const siteCodes = warehouse ? values.sites.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean) : [];
+  const storeCodes = store ? values.stores.split(",").map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n >= 0) : [];
+  if (warehouse && !siteCodes.length) throw new Error("Warehouse users need --sites");
+  if (store && !storeCodes.length) throw new Error("Store users need --stores");
 
   const generated = !process.env.NEW_USER_PASSWORD;
   const password = process.env.NEW_USER_PASSWORD ?? randomBytes(12).toString("base64url");
@@ -57,9 +64,12 @@ async function main() {
         .returning({ id: appUser.id });
       await tx.delete(userSite).where(eq(userSite.userId, u.id));
       if (sites.length) await tx.insert(userSite).values(sites.map((s) => ({ userId: u.id, siteId: s.id })));
+      await tx.delete(userStore).where(eq(userStore.userId, u.id));
+      if (storeCodes.length) await tx.insert(userStore).values([...new Set(storeCodes)].map((entityCode) => ({ userId: u.id, entityCode })));
       await tx.delete(staffSession).where(eq(staffSession.userId, u.id)); // sign out everywhere
     });
-    console.info(`User ${email} (${role}) ready${sites.length ? ` for ${siteCodes.join(", ")}` : ""}.`);
+    const scope = sites.length ? ` for ${siteCodes.join(", ")}` : storeCodes.length ? ` for stores ${storeCodes.join(", ")}` : "";
+    console.info(`User ${email} (${role}) ready${scope}.`);
     if (generated) console.info(`Temporary password: ${password}`);
   } finally {
     await pool.end();

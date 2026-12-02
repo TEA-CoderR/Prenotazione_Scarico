@@ -1,6 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
+import { appUser } from "@/db/schema";
+import { homeFor } from "@/lib/store/access";
 import { authenticate, createSession, SESSION_COOKIE } from "@/lib/auth/session";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { tooManyRequests } from "../../errors";
@@ -19,7 +22,7 @@ const ERRORS = {
 } as const;
 
 // POST /api/auth/login {email, password, code?}
-// → 200 {mfaSetupRequired}; 401 BAD_CREDENTIALS | TOTP_REQUIRED (ask for the code) | BAD_TOTP
+// → 200 {mfaSetupRequired, home} (home = /negozio for store accounts, else /magazzino); 401 BAD_CREDENTIALS | TOTP_REQUIRED (ask for the code) | BAD_TOTP
 export async function POST(request: NextRequest) {
   const blocked = rejectCrossSite(request);
   if (blocked) return blocked;
@@ -40,7 +43,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error }, { status });
   }
   const { token, expiresAt } = await createSession(db, result.userId, new Date(), result.mfaVerified);
-  const res = NextResponse.json({ ok: true, mfaSetupRequired: !result.mfaVerified });
+  const [u] = await db.select({ role: appUser.role }).from(appUser).where(eq(appUser.id, result.userId));
+  const res = NextResponse.json({ ok: true, mfaSetupRequired: !result.mfaVerified, home: homeFor(u.role) });
   res.cookies.set(SESSION_COOKIE, token, sessionCookieOptions(expiresAt));
   return res;
 }

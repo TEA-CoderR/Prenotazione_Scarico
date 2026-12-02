@@ -32,7 +32,14 @@ export const bookingStatus = pgEnum("booking_status", [
   "refused",
 ]);
 export const vehicleType = pgEnum("vehicle_type", ["parcel", "van", "truck", "semi"]);
-export const userRole = pgEnum("user_role", ["warehouse_clerk", "warehouse_manager", "admin"]);
+export const userRole = pgEnum("user_role", [
+  "warehouse_clerk",
+  "warehouse_manager",
+  "admin",
+  "store_staff",
+  "store_manager",
+  "buyer",
+]);
 export const carrierStatus = pgEnum("carrier_status", ["active", "whitelisted", "blocked"]);
 export const actorType = pgEnum("actor_type", ["carrier", "user", "system"]);
 
@@ -188,6 +195,20 @@ export const userSite = pgTable(
       .references(() => site.id),
   },
   (t) => [primaryKey({ columns: [t.userId, t.siteId] })],
+);
+
+/** Stores (entity codes) a store_staff / store_manager account works for (migration 0011). */
+export const userStore = pgTable(
+  "user_store",
+  {
+    userId: integer("user_id")
+      .notNull()
+      .references(() => appUser.id),
+    entityCode: smallint("entity_code")
+      .notNull()
+      .references(() => entity.code),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.entityCode] })],
 );
 
 export const bookingEvent = pgTable("booking_event", {
