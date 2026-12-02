@@ -9,6 +9,7 @@ import { Card, dateTime, Loading, PageTitle, ROLE_TEXT, useLoad, useStore, weekT
 
 interface Overview {
   now: string;
+  arrivals: { open: number; late: number; refused: number };
   list: { week: string; deadline: string; status: string; items: number; boxes: number; submittedAt: string | null; submittedBy: string | null };
   requests: { answersToRead: number; officeAsks: number; waiting: number; latest: { id: number; name: string; status: string; answer: string | null }[] };
   lastOrder: { week: string; items: number; ordered: number | null } | null;
@@ -46,7 +47,7 @@ export function TodayView() {
   const { store, get } = useStore();
   const { data, error } = useLoad<Overview>(useCallback(() => get<Overview>("overview"), [get]));
   if (!data) return <Loading error={error} />;
-  const { list, requests, lastOrder } = data;
+  const { list, requests, lastOrder, arrivals } = data;
   const until = untilText(list.deadline, data.now);
   const sent = list.status !== "draft";
   const toRead = requests.answersToRead + requests.officeAsks;
@@ -54,7 +55,18 @@ export function TodayView() {
   return (
     <>
       <PageTitle title="Oggi" sub={`${store.name} · ${dateTime(data.now)}`} />
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat
+          label="Arrivi"
+          value={arrivals.open}
+          hint={
+            arrivals.open === 0
+              ? "Nessun ordine in arrivo"
+              : [arrivals.late ? `${arrivals.late} in ritardo` : null, arrivals.refused ? `${arrivals.refused} respinti` : null].filter(Boolean).join(" · ") || "Ordini in arrivo"
+          }
+          tone={arrivals.late || arrivals.refused ? "warn" : "plain"}
+          href="/negozio/arrivi"
+        />
         <Stat
           label="Lista DETERSIVO"
           value={sent ? "Inviata" : `${list.items} articoli`}

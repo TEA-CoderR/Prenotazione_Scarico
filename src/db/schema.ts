@@ -391,3 +391,51 @@ export const productRequest = pgTable("product_request", {
   createdAt: tstz("created_at").notNull().defaultNow(),
   updatedAt: tstz("updated_at").notNull().defaultNow(),
 });
+
+// ------------------------------------------------------------------ deliveries to the stores (drizzle/0012_store_arrivals.sql)
+
+/** One line of an order to a store, as the purchasing program wrote it in the order file. */
+export type StoreOrderLine = { ean: string; code: string; name: string; boxes: number; pack: number | null };
+/** One line of a store receipt: what the order said and what the store counted. */
+export type StoreReceiptLine = { ean: string; code: string; name: string; ordered: number; got: number };
+export type StoreOrderStatus = "ordered" | "confirmed" | "shipped" | "partial" | "stuck" | "arrived" | "closed";
+export type ReceiptResult = "full" | "partial" | "refused";
+
+export const storeOrder = pgTable("store_order", {
+  id: serial("id").primaryKey(),
+  extId: text("ext_id").notNull().unique(),
+  entityCode: smallint("entity_code")
+    .notNull()
+    .references(() => entity.code),
+  supplier: text("supplier").notNull(),
+  orderedOn: date("ordered_on", { mode: "string" }).notNull(),
+  expected: date("expected", { mode: "string" }),
+  status: text("status").$type<StoreOrderStatus>().notNull().default("ordered"),
+  isOpen: boolean("is_open").notNull().default(true),
+  amount: numeric("amount", { precision: 12, scale: 2, mode: "number" }),
+  boxes: numeric("boxes", { precision: 10, scale: 2, mode: "number" }).notNull().default(0),
+  lines: jsonb("lines").$type<StoreOrderLine[]>().notNull().default([]),
+  note: text("note"),
+  publishedAt: tstz("published_at").notNull().defaultNow(),
+  createdAt: tstz("created_at").notNull().defaultNow(),
+  updatedAt: tstz("updated_at").notNull().defaultNow(),
+});
+
+export const storeReceipt = pgTable("store_receipt", {
+  id: serial("id").primaryKey(),
+  orderId: integer("order_id")
+    .notNull()
+    .references(() => storeOrder.id),
+  entityCode: smallint("entity_code")
+    .notNull()
+    .references(() => entity.code),
+  result: text("result").$type<ReceiptResult>().notNull(),
+  ddt: text("ddt"),
+  reason: text("reason"),
+  note: text("note"),
+  lines: jsonb("lines").$type<StoreReceiptLine[]>().notNull().default([]),
+  byUserId: integer("by_user_id").references(() => appUser.id),
+  byName: text("by_name").notNull(),
+  idemKey: text("idem_key").notNull().unique(),
+  createdAt: tstz("created_at").notNull().defaultNow(),
+});
