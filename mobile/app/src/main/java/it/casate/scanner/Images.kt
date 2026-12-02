@@ -17,9 +17,13 @@ import java.util.concurrent.Executors
  * https://img.casaete.top/prodotti/<ean>/01.webp, template sent with the catalog). Downloaded in the
  * background, kept on the device (so they show offline afterwards), decoded at the size shown.
  * A photo the server does not have is not asked again for a day.
+ * When the main photo is missing (404) the backup photo is used (https://img.casaete.top/scheda/<ean>/01.webp,
+ * may be blurry; template sent with the catalog, "" = off). While a backup photo is shown the main address is
+ * asked again once a day, so the main photo replaces it as soon as it is uploaded.
  */
 class Images(ctx: Context) {
     var template = DEFAULT
+    var backup: String = DEFAULT_BACKUP
     private val dir = File(ctx.cacheDir, "img").apply { mkdirs() }
     private val mem = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
@@ -38,6 +42,67 @@ class Images(ctx: Context) {
 
     private fun file(e: String) = File(dir, "$e.img")
     private fun miss(e: String) = File(dir, "$e.none")
+    private fun backupFile(e: String) = File(dir, "$e.b.img")
+    /** When the main address was last asked for a product showing its backup photo. */
+    private fun checked(e: String) = File(dir, "$e.bchk")
+    private fun fresh(f: File) = f.exists() && System.currentTimeMillis() - f.lastModified() < DAY
+
+    /** Downloads the first candidate found into `dst`: "ok", "missing" (all 404) or "error". */
+    private fun download(tmpl: String, e: String, dst: File): String {
+        var notFound = true
+        for (c in candidates(e)) {
+            val conn = (URL(tmpl.replace("{ean}", c)).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 15000
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) CasaTeScanner")
+                setRequestProperty("Accept", "image/webp,image/*")
+            }
+            try {
+                val code = conn.responseCode
+                if (code == 200) {
+                    val tmp = File(dir, "$e.tmp")
+                    conn.inputStream.use { inp -> tmp.outputStream().use { inp.copyTo(it) } }
+                    dst.delete()
+                    tmp.renameTo(dst)
+                    return "ok"
+                }
+                if (code != 404) notFound = false
+            } finally {
+                conn.disconnect()
+            }
+        }
+        return if (notFound) "missing" else "error"
+    }
+
+    /** The photo file to show (main first, else backup), downloading it if needed; null = none. */
+    private fun fetch(e: String): File? {
+        val f = file(e)
+        if (f.exists()) return f
+        val useBackup = backup.contains("{ean}")
+        val b = backupFile(e)
+        if (useBackup && b.exists() && fresh(checked(e))) return b
+        val m = miss(e)
+        if (fresh(m)) return null
+        val res = runCatching { download(template, e, f) }.getOrDefault("error")
+        if (res == "ok") {
+            b.delete(); checked(e).delete(); m.delete()
+            return f
+        }
+        if (!useBackup) {
+            if (res == "missing") runCatching { m.writeText("") }
+            return null
+        }
+        if (b.exists()) {
+            if (res == "missing") runCatching { checked(e).writeText("") }   // main still missing: ask again tomorrow
+            return b
+        }
+        if (res != "missing") return null                                     // server refused / offline: try again later
+        return when (runCatching { download(backup, e, b) }.getOrDefault("error")) {
+            "ok" -> { runCatching { checked(e).writeText("") }; b }
+            "missing" -> { runCatching { m.writeText("") }; null }
+            else -> null
+        }
+    }
 
     /** Shows the photo in `view` (sized `px` pixels); `done(true)` when there is one. */
     fun into(view: ImageView, ean: String, px: Int, done: (Boolean) -> Unit) {
@@ -66,39 +131,7 @@ class Images(ctx: Context) {
     }
 
     private fun load(e: String, px: Int): Bitmap? {
-        val f = file(e)
-        if (!f.exists()) {
-            val m = miss(e)
-            if (m.exists() && System.currentTimeMillis() - m.lastModified() < 24 * 3600_000L) return null
-            var found = false
-            var notFound = true
-            for (c in candidates(e)) {
-                val url = template.replace("{ean}", c)
-                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 8000
-                    readTimeout = 15000
-                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) CasaTeScanner")
-                    setRequestProperty("Accept", "image/webp,image/*")
-                }
-                try {
-                    val code = conn.responseCode
-                    if (code == 200) {
-                        val tmp = File(dir, "$e.tmp")
-                        conn.inputStream.use { inp -> tmp.outputStream().use { inp.copyTo(it) } }
-                        tmp.renameTo(f)
-                        found = true
-                        break
-                    }
-                    if (code != 404) notFound = false
-                } finally {
-                    conn.disconnect()
-                }
-            }
-            if (!found) {
-                if (notFound) runCatching { m.writeText("") }
-                return null
-            }
-        }
+        val f = fetch(e) ?: return null
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(f.path, o)
         var s = 1
@@ -108,5 +141,7 @@ class Images(ctx: Context) {
 
     companion object {
         const val DEFAULT = "https://img.casaete.top/prodotti/{ean}/01.webp"
+        const val DEFAULT_BACKUP = "https://img.casaete.top/scheda/{ean}/01.webp"
+        private const val DAY = 24 * 3600_000L
     }
 }

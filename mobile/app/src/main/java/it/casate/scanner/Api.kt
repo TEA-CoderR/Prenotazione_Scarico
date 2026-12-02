@@ -369,6 +369,7 @@ class Api(private val ctx: Context) {
                 VolantinoInfo(it.optString("name"), it.optString("start"), it.optString("end"), it.optInt("days"), it.optInt("items"))
             }
             return Catalog(o.optInt("id"), o.optString("week"), o.optString("publishedAt"), map, info, o.optString("imageUrl"),
+                imageBackupUrl = if (o.has("imageBackupUrl")) o.optString("imageBackupUrl") else null,
                 horizon = adv?.optInt("horizon", 14) ?: 14, dataDate = adv?.optString("dataDate", "") ?: "", volantino = vol,
                 phrases = o.optJSONArray("phrases")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty())
         }
