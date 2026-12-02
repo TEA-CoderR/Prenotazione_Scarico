@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, gt, lt } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { appUser, site, staffSession, userSite } from "@/db/schema";
+import { appUser, site, staffSession, userSite, userStore } from "@/db/schema";
 import { hashToken } from "@/lib/booking/service";
 import QRCode from "qrcode";
 import { hashPassword, verifyPassword } from "./password";
@@ -14,6 +14,7 @@ export const SESSION_DAYS = 14;
 const DAY = 86_400_000;
 
 export interface StaffUser extends SessionUser {
+  storeCodes: number[];
   email: string;
   name: string;
   /** False until the second factor was given (or set up for the first time) on this session. */
@@ -96,13 +97,17 @@ export async function getSessionUser(db: Db, token: string | undefined, now = ne
       .set({ expiresAt: new Date(now.getTime() + SESSION_DAYS * DAY) })
       .where(eq(staffSession.tokenHash, tokenHash));
   }
-  const sites = await db.select({ siteId: userSite.siteId }).from(userSite).where(eq(userSite.userId, row.id));
+  const [sites, stores] = await Promise.all([
+    db.select({ siteId: userSite.siteId }).from(userSite).where(eq(userSite.userId, row.id)),
+    db.select({ code: userStore.entityCode }).from(userStore).where(eq(userStore.userId, row.id)),
+  ]);
   return {
     id: row.id,
     email: row.email,
     name: row.name,
     role: row.role,
     siteIds: sites.map((s) => s.siteId),
+    storeCodes: stores.map((s) => s.code),
     mfaVerified: row.mfaVerified,
     hasTotp: !!row.totpSecret,
   };

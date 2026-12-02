@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Button, ErrorNote, Field, inputClass } from "./ui";
 
-export function StaffLogin() {
+export function StaffLogin({ title = "Accesso magazzino" }: { title?: string }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -25,7 +25,7 @@ export function StaffLogin() {
       });
       const body = await res.json().catch(() => ({}));
       if (res.ok) {
-        router.replace(body.mfaSetupRequired ? "/magazzino/2fa" : "/magazzino");
+        router.replace(body.mfaSetupRequired ? "/magazzino/2fa" : (body.home ?? "/magazzino"));
         return;
       }
       if (body.error === "TOTP_REQUIRED") {
@@ -51,7 +51,7 @@ export function StaffLogin() {
 
   return (
     <form onSubmit={submit} className="mx-auto flex w-full max-w-sm flex-col gap-4">
-      <h1 className="text-2xl font-semibold">Accesso magazzino</h1>
+      <h1 className="text-2xl font-semibold">{title}</h1>
       <Field label="E-mail">
         {(id) => (
           <input id={id} type="email" autoComplete="username" required readOnly={needCode} value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} />

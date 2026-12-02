@@ -17,13 +17,16 @@ import {
   slotRule,
   staffSession,
   userRole,
+  type UserRole,
   userSite,
+  userStore,
   vehicleType,
 } from "@/db/schema";
 import { hashPassword } from "@/lib/auth/password";
 import type { SessionUser } from "@/lib/auth/site-access";
 import { BookingError, PG_UNIQUE_VIOLATION, pgErrorCode } from "@/lib/booking/errors";
 import { LIVE_STATUSES } from "@/lib/booking/service";
+import { isStoreRole } from "@/lib/store/access";
 import { DEFAULT_SLOT_RULES } from "@/lib/scheduling/duration";
 import { addDays, isoWeekday, localDate, localTime, toMinutes, zonedToUtc } from "@/lib/time";
 
@@ -282,8 +285,18 @@ const userSchema = z.object({
   name: z.string().trim().min(1).max(120),
   role: z.enum(userRole.enumValues),
   siteIds: z.array(z.number().int()).max(50),
+  /** Stores (entity codes) of a store_staff / store_manager account. */
+  storeCodes: z.array(z.number().int().min(0).max(32767)).max(50).default([]),
   isActive: z.boolean().default(true),
 });
+
+/** Warehouse roles need a warehouse, store roles a store; buyers and admins see everything. */
+function checkScope(v: { role: UserRole; siteIds: number[]; storeCodes: number[] }) {
+  if ((v.role === "warehouse_clerk" || v.role === "warehouse_manager") && !v.siteIds.length) {
+    throw new BookingError("VALIDATION", "Choose at least one warehouse");
+  }
+  if (isStoreRole(v.role) && !v.storeCodes.length) throw new BookingError("VALIDATION", "Choose at least one store");
+}
 
 export async function listUsers(db: Db, user: SessionUser) {
   requireAdmin(user);
@@ -302,21 +315,35 @@ export async function listUsers(db: Db, user: SessionUser) {
       .orderBy(desc(appUser.isActive), asc(appUser.name)),
     db.select().from(userSite),
   ]);
+  const stores = await db.select().from(userStore);
   return users.map(({ totpSecret, ...u }) => ({
     ...u,
     hasTotp: !!totpSecret,
     siteIds: links.filter((l) => l.userId === u.id).map((l) => l.siteId),
+    storeCodes: stores.filter((l) => l.userId === u.id).map((l) => l.entityCode),
   }));
 }
 
-function tempPassword(): string {
+export function tempPassword(): string {
   return randomBytes(12).toString("base64url"); // 16 characters
 }
 
 async function setSites(tx: Tx, userId: number, role: string, siteIds: number[]) {
   await tx.delete(userSite).where(eq(userSite.userId, userId));
-  if (role !== "admin" && siteIds.length) {
+  if ((role === "warehouse_clerk" || role === "warehouse_manager") && siteIds.length) {
     await tx.insert(userSite).values([...new Set(siteIds)].map((siteId) => ({ userId, siteId })));
+  }
+}
+
+async function setStores(tx: Tx, userId: number, role: UserRole, storeCodes: number[]) {
+  await tx.delete(userStore).where(eq(userStore.userId, userId));
+  if (isStoreRole(role) && storeCodes.length) {
+    try {
+      await tx.insert(userStore).values([...new Set(storeCodes)].map((entityCode) => ({ userId, entityCode })));
+    } catch (e) {
+      if (pgErrorCode(e) === "23503") throw new BookingError("VALIDATION", "Unknown store");
+      throw e;
+    }
   }
 }
 
@@ -326,7 +353,7 @@ export async function createUser(db: Db, admin: SessionUser, raw: z.input<typeof
   const parsed = userSchema.extend({ email: z.string().trim().toLowerCase().pipe(z.email()) }).safeParse(raw);
   if (!parsed.success) invalid(parsed.error);
   const v = parsed.data;
-  if (v.role !== "admin" && !v.siteIds.length) throw new BookingError("VALIDATION", "Choose at least one warehouse");
+  checkScope(v);
   const password = tempPassword();
   const passwordHash = await hashPassword(password);
   try {
@@ -336,7 +363,8 @@ export async function createUser(db: Db, admin: SessionUser, raw: z.input<typeof
         .values({ email: v.email, name: v.name, role: v.role, isActive: v.isActive, passwordHash })
         .returning({ id: appUser.id });
       await setSites(tx, u.id, v.role, v.siteIds);
-      await audit(tx, admin, "user.create", `user:${u.id}`, { email: v.email, role: v.role, siteIds: v.siteIds });
+      await setStores(tx, u.id, v.role, v.storeCodes);
+      await audit(tx, admin, "user.create", `user:${u.id}`, { email: v.email, role: v.role, siteIds: v.siteIds, storeCodes: v.storeCodes });
       return u.id;
     });
     return { id, password };
@@ -359,7 +387,7 @@ export async function updateUser(db: Db, admin: SessionUser, userId: number, raw
   const parsed = userSchema.safeParse(raw);
   if (!parsed.success) invalid(parsed.error);
   const v = parsed.data;
-  if (v.role !== "admin" && !v.siteIds.length) throw new BookingError("VALIDATION", "Choose at least one warehouse");
+  checkScope(v);
   const [current] = await db.select({ role: appUser.role, isActive: appUser.isActive }).from(appUser).where(eq(appUser.id, userId));
   if (!current) throw new BookingError("NOT_FOUND", "Unknown user");
   if (userId === admin.id && (!v.isActive || v.role !== "admin")) {
@@ -370,6 +398,7 @@ export async function updateUser(db: Db, admin: SessionUser, userId: number, raw
     if (current.role === "admin" && current.isActive && (v.role !== "admin" || !v.isActive)) await assertOtherActiveAdmin(tx, userId);
     await tx.update(appUser).set({ name: v.name, role: v.role, isActive: v.isActive }).where(eq(appUser.id, userId));
     await setSites(tx, userId, v.role, v.siteIds);
+    await setStores(tx, userId, v.role, v.storeCodes);
     // Less access, or disabled: sign out everywhere.
     if (!v.isActive || v.role !== current.role) await tx.delete(staffSession).where(eq(staffSession.userId, userId));
     await audit(tx, admin, "user.update", `user:${userId}`, v);

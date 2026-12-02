@@ -14,7 +14,7 @@ const REFRESH_MS = 30_000;
 const SITE_KEY = "staffSite";
 
 interface Me {
-  user: { name: string; email: string; role: "warehouse_clerk" | "warehouse_manager" | "admin" };
+  user: { name: string; email: string; role: "warehouse_clerk" | "warehouse_manager" | "admin" | "store_staff" | "store_manager" | "buyer" };
   sites: { id: number; code: string; name: string }[];
 }
 
@@ -86,6 +86,8 @@ export function WarehouseConsole() {
         if (res.status === 401) return router.replace("/magazzino/login");
         if (res.status === 403) return router.replace("/magazzino/2fa");
         const data = (await res.json()) as Me;
+        // Store accounts (and the purchasing office) work in the store app, not at the dock.
+        if (["store_staff", "store_manager", "buyer"].includes(data.user.role)) return router.replace("/negozio");
         const now = romeToday();
         setToday(now);
         setDate(now);
