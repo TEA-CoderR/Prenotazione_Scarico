@@ -339,6 +339,7 @@ class MainActivity : Activity() {
         fullScreen = false
         Guide.open = false
         countBack = null
+        scanHook = null
         finder = null
         val col = ui.col()
         col.setBackgroundColor(C.CANVAS)
@@ -371,6 +372,7 @@ class MainActivity : Activity() {
     /** Full-screen page without tabs (pairing, counting). */
     internal fun showFull(v: View, dark: Boolean) {
         fullScreen = true
+        scanHook = null
         Guide.open = false
         statusBar(dark)
         saveScrolls(page)
@@ -435,6 +437,8 @@ class MainActivity : Activity() {
 
     // ================================================================== scanning
     internal fun onScan(raw: String) {
+        // a page that reads the scans itself (picking / receiving a transfer)
+        scanHook?.let { if (it(raw)) return }
         if (fullScreen && Guide.open) { api.guideSeen = Guide.latest.id; render() }
         if (fullScreen) return
         val cat = catalog
@@ -737,4 +741,6 @@ class MainActivity : Activity() {
     // ================================================================== count screen state
     /** Where Back goes from the count screen. */
     internal var countBack: (() -> Unit)? = null
+    /** Set by a full-screen page that handles scans itself; true = the scan was taken. */
+    internal var scanHook: ((String) -> Boolean)? = null
 }

@@ -180,6 +180,14 @@ class Api(private val ctx: Context) {
         return parseReport(JSONObject(request("POST", "/api/scanner/stock-report", body).second))
     }
 
+    // ---- transfers between stores (Transfers.kt / TransfersScreen.kt)
+    fun fetchTransfers(): TransferView = Transfers.parseView(JSONObject(request("GET", "/api/scanner/transfers").second))
+    fun pickTransfer(id: Int, body: JSONObject) { request("POST", "/api/scanner/transfers/$id/pick", body) }
+    fun receiveTransfer(id: Int, body: JSONObject) { request("POST", "/api/scanner/transfers/$id/receive", body) }
+    /** A pick in progress (PickDraft.save), kept until it is sent. */
+    fun pickDraft(id: Int): String? = prefs.getString("pick_$id", null)
+    fun savePickDraft(id: Int, s: String?) { prefs.edit().apply { if (s == null) remove("pick_$id") else putString("pick_$id", s) }.apply() }
+
     /** Asks the purchasing office about an item (replaces the store's open request of the same item). */
     fun askOffice(ean: String, name: String, kind: String, reason: String, boxes: Int?, note: String, photo: ByteArray?): ProductRequest {
         val body = JSONObject().put("ean", ean).put("name", name.take(120)).put("kind", kind).put("reason", reason)
@@ -282,6 +290,8 @@ class Api(private val ctx: Context) {
                 week = o.optString("week"), deadline = time(o.optString("deadline")),
                 list = parseList(o.optJSONObject("list")), previous = parseList(o.optJSONObject("previous")),
                 reminders = rem, fetchedAt = System.currentTimeMillis(), stockReports = reps, requests = reqs,
+                toPick = o.optJSONObject("transfers")?.optInt("toPick") ?: 0,
+                toReceive = o.optJSONObject("transfers")?.optInt("toReceive") ?: 0,
             )
         }
 
