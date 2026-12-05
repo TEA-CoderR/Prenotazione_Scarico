@@ -448,6 +448,54 @@ SCREENS["guide_list_search_open"] = (
                   '<div style="width:36px;height:36px;display:grid;place-items:center;color:#5B6478;font-size:18px">✕</div>')
 )
 
+# transfers between stores (2026-12-05)
+def _tcap(lbl, n="", color="#5B6478"):
+    return f'<div class="sec" style="color:{color}"><span>{lbl}</span><span class="mono">{n}</span></div>'
+
+
+def _tbtn(lbl, color):
+    return (f'<div style="border:1px solid #D5DBE6;border-radius:12px;padding:8px 12px;font-weight:700;font-size:13px;'
+            f'color:{color};flex:none">{lbl}</div>')
+
+
+_TBOX = '<div style="margin:0 14px;border:1px solid #E1E6EF;border-radius:16px;overflow:hidden">'
+
+SCREENS["guide_transfers"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">Trasferimenti</div>'
+    '<div class="s">Tra negozi · S.FILIPPO</div></div></div>'
+    + _tcap("DA PREPARARE", "1", "#1D4FD8")
+    + _TBOX + ln("▣", "b", "Per S.CONCORDIO", "24 articoli · 310 pz · entro gio 10/12", "", _tbtn("Prepara", "#1D4FD8"), mk_="1") + '</div>'
+    + _tcap("PRONTI · FAI IL DDT", "1", "#7A5300")
+    + _TBOX + ln("≡", "o", "Per S.MARCO", "8 articoli · 2 colli · DDT non ancora visto dall'ufficio", "am", '<div style="color:#8A93A6">›</div>', mk_="2") + '</div>'
+    + _tcap("IN ARRIVO", "1", "#0B6B4B")
+    + _TBOX + ln("⛟", "g", "Da MARLIA", "6 articoli · 1 collo · DDT 2602/325", "", _tbtn("Ricevi", "#0B6B4B"), mk_="3") + '</div>'
+)
+
+SCREENS["guide_transfer_pick"] = (
+    '<div class="nav" style="flex-direction:column;align-items:stretch"><div style="display:flex;gap:10px;align-items:center">'
+    '<div class="back">‹</div><div class="grow"><div class="t">Per S.CONCORDIO</div>'
+    '<div class="s">2 / 4 articoli · 30 / 46 pz</div></div></div>'
+    '<div style="height:6px;border-radius:3px;background:#16213A;margin-top:10px"><div style="width:50%;height:6px;border-radius:3px;background:#0E9F6E"></div></div></div>'
+    '<div style="padding:8px 14px;color:#5B6478;font-size:13px">Premi il tasto giallo su ogni articolo: ogni lettura è un pezzo nel collo</div>'
+    + _tcap("CARTA")
+    + _TBOX + ln("VI", "g", "✓ VIT BOBINA DOPPIA CASA LAVORO", "Completo", "gr", '<div class="mono gr">24 / 24</div>')
+    + ln("VI", "b", "VIT VERA SOFT 12ROT.", "343059 · 8001090213465", "", '<div class="mono bl">6 / 12</div>', mk_="1") + '</div>'
+    + _tcap("CASA")
+    + _TBOX + ln("DO", "o", "DOTS C/6 BICCH.ACQUA 25 CL", "Non c'è sullo scaffale · trovati 2", "am", '<div class="mono am">2 / 6</div>', mk_="2")
+    + ln("ST", "", "STENDINO JOLLY SILVER MT.18", "192671", "", '<div class="mono" style="color:#5B6478">0 / 4</div>') + '</div>'
+    + '<div class="foot" data-mk="3"><div class="btn" style="background:#E4E8EF;color:#8A93A6">Ancora 2 articoli</div></div>'
+)
+
+SCREENS["guide_transfer_receive"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">Da S.FILIPPO</div>'
+    '<div class="s">3 articoli · 2 colli · DDT 2603/548</div></div></div>'
+    '<div style="padding:8px 14px;color:#5B6478;font-size:13px">Se è tutto a posto basta un tocco. Se qualcosa manca o è rotto, tocca (o leggi) quell\'articolo.</div>'
+    + _TBOX + ln("VI", "", "VIT BOBINA DOPPIA CASA LAVORO", "198486 · 8001090213465", "", '<div class="mono">24</div>')
+    + ln("DO", "o", "DOTS C/6 BICCH.ACQUA 25 CL", "Arrivati 2 su 2 · 1 rotti", "am", '<div class="mono am">2</div>', mk_="1")
+    + ln("VI", "", "VIT VERA SOFT 12ROT.", "343059", "", '<div class="mono">6</div>') + '</div>'
+    + '<div class="foot" data-mk="2"><div class="btn" style="background:#7A5300">✓ Conferma · 1 differenze</div></div>'
+)
+
 def render(names=None):
     from playwright.sync_api import sync_playwright
     os.makedirs(OUT, exist_ok=True)

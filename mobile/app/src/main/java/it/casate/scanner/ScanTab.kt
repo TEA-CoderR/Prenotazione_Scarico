@@ -167,6 +167,7 @@ internal fun MainActivity.scanTab(): View {
         ui.tap(r, 16) { reqFilter = null; go(MainActivity.Tab.REQUESTS) }
         rest.addView(r, ui.lp(bottom = 12))
     }
+    transfersCard()?.let { rest.addView(it, ui.lp(bottom = 12)) }
     if (catalog != null) rest.addView(volantinoCard(), ui.lp(bottom = 12))
     if (list.server?.previous != null) rest.addView(historyCard(), ui.lp(bottom = 12))
 

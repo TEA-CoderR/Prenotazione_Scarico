@@ -117,6 +117,9 @@ data class ServerView(
     val fetchedAt: Long,
     val stockReports: List<StockReport> = emptyList(),
     val requests: List<ProductRequest> = emptyList(),
+    /** Transfers between stores: to pick here, to receive here. */
+    val toPick: Int = 0,
+    val toReceive: Int = 0,
 )
 
 class StoreList(var server: ServerView? = null, val pending: LinkedHashMap<String, Line> = LinkedHashMap()) {
