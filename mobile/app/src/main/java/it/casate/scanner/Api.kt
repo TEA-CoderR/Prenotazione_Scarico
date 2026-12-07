@@ -375,6 +375,7 @@ class Api(private val ctx: Context) {
                             num(x, 4)?.toInt(), x.optInt(5) == 1, if (x.length() > 6 && !x.isNull(6)) x.optString(6).trim() else "")
                     },
                     sold60 = r.optJSONArray(16)?.let { num(it, 0) }, sold90 = r.optJSONArray(16)?.let { num(it, 1) },
+                    prev = r.optJSONArray(17)?.let { a -> (0 until a.length()).map { k -> a.optDouble(k, 0.0) } }?.takeIf { it.size == 12 },
                 )
             }
             val adv = o.optJSONObject("advice")

@@ -50,6 +50,8 @@ data class StoreInfo(
     /** Pieces sold in the last 60 / 90 days (null = not published yet: estimated from [months]). */
     val sold60: Double? = null,
     val sold90: Double? = null,
+    /** The same 12 months one year earlier (pairs with [months]; null = nothing sold then / not published). */
+    val prev: List<Double>? = null,
 ) {
     /**
      * Pieces sold in the last [days] (30, 60 or 90) and whether it is only an estimate («circa»): before the office

@@ -123,7 +123,7 @@ internal fun MainActivity.showInStore(ean: String, name: String, info: StoreInfo
         if (months != null && months.size == 12) {
             val avg = InStore.monthAvg(months)
             val mc = card("VENDUTI AL MESE", avg?.let { "media ${n(Math.round(it).toDouble())} pz" })
-            mc.addView(monthBars(months), ui.lp(top = 4))
+            mc.addView(monthBars(months, if (info.prev != null) 110 else 96, info.prev), ui.lp(top = 4))
             body.addView(mc, ui.lp(top = 10))
         }
 
@@ -145,8 +145,10 @@ private fun MainActivity.card(title: String, right: String?): LinearLayout {
 }
 
 /** 12 columns, the height = pieces sold; the number on top; this month in blue (not finished). */
-internal fun MainActivity.monthBars(months: List<Double>, height: Int = 96): View {
-    val max = months.maxOrNull()?.takeIf { it > 0 } ?: 1.0
+internal fun MainActivity.monthBars(months: List<Double>, height: Int = 96, prev: List<Double>? = null): View {
+    val pv = prev?.takeIf { it.size == months.size }
+    val max = (months + pv.orEmpty()).maxOrNull()?.takeIf { it > 0 } ?: 1.0
+    val top = if (pv != null) 50 else 36
     val letters = "GFMAMGLASOND"
     val now = java.time.LocalDate.now().monthValue
     val r = ui.row(Gravity.BOTTOM)
@@ -155,9 +157,18 @@ internal fun MainActivity.monthBars(months: List<Double>, height: Int = 96): Vie
         col.gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
         col.addView(ui.text(if (v > 0) n(Math.round(v).toDouble()) else "0", 11f, if (i == months.size - 1) C.BLUE else if (v > 0) C.INK else C.FAINT, ui.bold)
             .apply { gravity = Gravity.CENTER; maxLines = 1 })
-        val h = (v / max * (height - 36)).toInt().coerceAtLeast(if (v > 0) 3 else 1)
+        // the same month one year earlier: grey number under it, grey bar on the right
+        if (pv != null) col.addView(ui.text(n(Math.round(pv[i]).toDouble()), 9f, C.MUTED, ui.medium).apply { gravity = Gravity.CENTER; maxLines = 1 })
+        val h = (v / max * (height - top)).toInt().coerceAtLeast(if (v > 0) 3 else 1)
         val bar = View(this).apply { background = ui.bg(if (i == months.size - 1) C.BLUE else 0xFFC9D7FF.toInt(), 3) }
-        col.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(h)).apply { topMargin = ui.dp(2) })
+        if (pv == null) col.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(h)).apply { topMargin = ui.dp(2) })
+        else {
+            val pair = ui.row(Gravity.BOTTOM)
+            pair.addView(bar, LinearLayout.LayoutParams(0, ui.dp(h), 1f))
+            val ph = (pv[i] / max * (height - top)).toInt().coerceAtLeast(if (pv[i] > 0) 3 else 1)
+            pair.addView(View(this).apply { background = ui.bg(0xFFD5DAE3.toInt(), 3) }, LinearLayout.LayoutParams(0, ui.dp(ph), 1f).apply { marginStart = ui.dp(1) })
+            col.addView(pair, ui.lp(top = 2))
+        }
         val m = ((now - 1 - (months.size - 1 - i)) % 12 + 12) % 12
         col.addView(ui.text(letters[m].toString(), 10f, C.FAINT).apply { gravity = Gravity.CENTER }, ui.lp(top = 3))
         r.addView(col, LinearLayout.LayoutParams(0, ui.dp(height), 1f).apply { marginStart = ui.dp(if (i == 0) 0 else 3) })

@@ -214,7 +214,21 @@ internal fun MainActivity.showItem() {
         h.addView(ui.caption("Vendite al mese"), ui.lp(w = 0, weight = 1f))
         InStore.monthAvg(months)?.let { h.addView(ui.text("media ${n(Math.round(it).toDouble())} pz", 12f, C.MUTED)) }
         sc.addView(h)
-        sc.addView(monthBars(months, 84), ui.lp(top = 6))
+        val pv = info.prev
+        if (pv != null) {
+            // legend: blue = the last 12 months, grey = the same months one year earlier
+            val lg = ui.row()
+            fun key(color: Int, label: String) {
+                lg.addView(View(this).apply { background = ui.bg(color, 2) }, LinearLayout.LayoutParams(ui.dp(10), ui.dp(10)).apply { marginEnd = ui.dp(5) })
+                lg.addView(ui.text(label, 11f, C.MUTED), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
+            key(0xFF8FA8F0.toInt(), "Ultimi 12 mesi")
+            lg.addView(View(this), ui.fixed(14, 1))
+            key(0xFFD5DAE3.toInt(), "Un anno prima")
+            InStore.monthAvg(pv)?.let { lg.addView(ui.text(" · media ${n(Math.round(it).toDouble())} pz", 11f, C.MUTED), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT)) }
+            sc.addView(lg, ui.lp(top = 4))
+        }
+        sc.addView(monthBars(months, if (pv != null) 100 else 84, pv), ui.lp(top = 6))
         val a = info.arrivals.firstOrNull()
         if (a != null) {
             sc.addView(View(this).apply { setBackgroundColor(C.LINE) }, ui.lp(h = 1, top = 8))
