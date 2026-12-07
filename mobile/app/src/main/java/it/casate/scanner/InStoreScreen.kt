@@ -12,7 +12,6 @@ import android.widget.ScrollView
  *  · Controlla la giacenza: since the last delivery (arrived · sold since · the system says) → count and report
  *  · Arrivi: deliveries of the last 12 months (date · from whom · pieces; only from 08/01/2025)
  *  · Venduti al mese: the last 12 months
- *  · Altri negozi: how many the other stores have
  */
 internal fun MainActivity.showInStore(ean: String, name: String, info: StoreInfo, pack: Double?, back: () -> Unit) {
     countBack = back
@@ -43,7 +42,8 @@ internal fun MainActivity.showInStore(ean: String, name: String, info: StoreInfo
             c.addView(ui.num(value, 15f, fg).oneLine(), ui.lp(top = 2))
             kv.addView(c, ui.lp(w = 0, weight = 1f, start = if (kv.childCount == 0) 0 else 6))
         }
-        cell("Venduti 30 gg", n(info.sold30 ?: 0.0))
+        val (sold, approx) = info.sold(soldDays)
+        cell("Venduti $soldDays gg", (if (approx && sold != null) "~" else "") + n(Math.round(sold ?: 0.0).toDouble()))
         cell("Ultima vendita", when (val d = info.lastSaleDays) { null -> "–"; 0 -> "oggi"; 1 -> "ieri"; else -> "$d gg fa" })
         val tb = info.transitBoxes ?: 0.0
         cell("In arrivo", if (tb > 0) "${n(tb)} ${colli(tb.toInt())}" else "–", if (tb > 0) C.BLUE else C.INK)
@@ -127,18 +127,7 @@ internal fun MainActivity.showInStore(ean: String, name: String, info: StoreInfo
             body.addView(mc, ui.lp(top = 10))
         }
 
-        // other stores
-        if (info.others.isNotEmpty()) {
-            val oc = card("ALTRI NEGOZI", null)
-            for (o in info.others.sortedByDescending { it.second }) {
-                val r = ui.row()
-                r.setPadding(0, ui.dp(5), 0, ui.dp(5))
-                r.addView(ui.text(o.first, 14f, C.INK, ui.medium), ui.lp(w = 0, weight = 1f))
-                r.addView(ui.num(n(o.second) + " pz", 14f, if (o.second > 0) C.INK else C.FAINT))
-                oc.addView(r)
-            }
-            body.addView(oc, ui.lp(top = 10))
-        }
+        // (no other stores' stock: transfers are worked out by the office, the store only picks what it is told)
         root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
         showFull(root, dark = false)
     }

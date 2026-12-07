@@ -59,6 +59,10 @@ class MainActivity : Activity() {
     internal var arrivalsBusy = false
     internal var arrivalsErr: String? = null
     internal var ordersSeg = 0
+    /** Days of sales on the item card's «Venduti» tile (30 / 60 / 90; tap the tile to switch, remembered). */
+    internal var soldDays: Int
+        get() = getSharedPreferences("scanner_ui", MODE_PRIVATE).getInt("soldDays", 30).takeIf { it in setOf(30, 60, 90) } ?: 30
+        set(v) { getSharedPreferences("scanner_ui", MODE_PRIVATE).edit().putInt("soldDays", v).apply() }
     /** The test build (CASA&TE Test): no self-update, «PROVA» on the home page. */
     internal val isTest by lazy { resources.getBoolean(R.bool.is_test) }
     /** A full-screen page over the tabs (pairing, counting): scans are ignored there. */

@@ -67,7 +67,7 @@ def catalog():
         v = [vol, sold * 0.9, 0, "VOLANTINO 05/11", int(sold * 0.8), False, dept] if vol else None
         store.append([ean, stock, sold, transit, sugg, round(price * 0.62, 2), price, None, None, pack, 3 if ean == "8000000000093" else 1,
                       1 if ean == "8000000000031" else 0, [[int((TODAY - timedelta(days=9)).strftime("%Y%m%d")), 12, 0, "MELONI", 8]],
-                      [sold * 0.8, sold, sold * 1.1, sold * 0.9, sold, sold * 1.2], [["MARLIA", 14], ["FOIANO", 6]], v])
+                      [sold * 0.8, sold, sold * 1.1, sold * 0.9, sold, sold * 1.2], [["MARLIA", 14], ["FOIANO", 6]], v, [round(sold * 1.9), round(sold * 2.8)]])
     return {"id": 77, "week": MONDAY.isoformat(), "publishedAt": iso(NOW - timedelta(hours=3)), "sources": SOURCES, "directs": DIRECTS,
             "items": items, "store": store, "imageUrl": "", "advice": {"horizon": 14, "dataDate": TODAY.isoformat()},
             "volantino": {"name": "VOLANTINO " + VSTART.strftime("%d/%m"), "start": VSTART.isoformat(), "end": VEND.isoformat(), "days": 17, "items": 239},

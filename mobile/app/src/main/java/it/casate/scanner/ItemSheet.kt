@@ -116,21 +116,27 @@ internal fun MainActivity.showItem() {
         fun add(t: View) = tiles.addView(t, ui.lp(w = 0, weight = 1f, start = if (tiles.childCount == 0) 0 else 6))
         val stockLabel = if (rep?.status == "open") "Contati" else "In negozio"
         add(if (empty) ui.tile(stockLabel, "0", "pz", C.RED_SOFT, 0xFFF7C6C0.toInt(), C.RED_INK, C.RED_INK) else ui.tile(stockLabel, n(info.stock), "pz"))
-        add(ui.tile("Venduti 30g", n(info.sold30), "pz"))
+        // «Venduti»: tap = 30 → 60 → 90 days (remembered)
+        val days = soldDays
+        val (sold, approx) = info.sold(days)
+        val st = ui.tile("Venduti ${days}g ▾", (if (approx && sold != null) "~" else "") + (sold?.let { n(Math.round(it).toDouble()) } ?: "–"), "pz",
+            line = C.BLUE, labelFg = C.BLUE)
+        ui.tap(st, 14) { soldDays = when (days) { 30 -> 60; 60 -> 90; else -> 30 }; showItem() }
+        add(st)
         add(ui.tile("In arrivo", n(info.transitBoxes ?: 0.0), colli((info.transitBoxes ?: 0.0).toInt()), fg = if ((info.transitBoxes ?: 0.0) > 0) C.BLUE else C.INK))
         add(when {
             cover == null -> ui.tile("Basta per", "–")
             cover < 14 -> ui.tile("Basta per", "$cover", "gg", C.AMBER_SOFT, C.AMBER_LINE, C.AMBER_INK, C.AMBER_INK)
             else -> ui.tile("Basta per", "$cover", "gg")
         })
-        // tap = «In negozio»: deliveries, sales per month, other stores, stock check
+        // tap = «In negozio»: deliveries, sales per month, stock check (the «Venduti» tile switches the period)
         val open = { inStoreFromSheet(p, target, name, info, pack) }
-        ui.tap(tiles, 12) { open() }
+        for (k in 0 until tiles.childCount) tiles.getChildAt(k).let { t -> if (t !== st) ui.tap(t, 14) { open() } }
         body.addView(tiles, ui.lp(top = 14))
         val more = ui.row()
         more.setPadding(ui.dp(2), ui.dp(6), ui.dp(2), ui.dp(2))
         more.addView(ui.icon(Icons.STORE, C.BLUE, 15, 2f))
-        val what = listOfNotNull(info.arrivals.firstOrNull()?.let { "ultimo arrivo ${it.dayText}" }, "vendite al mese", "altri negozi")
+        val what = listOfNotNull(info.arrivals.firstOrNull()?.let { "ultimo arrivo ${it.dayText}" }, "vendite al mese")
         more.addView(ui.text("In negozio: " + what.joinToString(" · "), 12f, C.BLUE, ui.bold).oneLine(), ui.lp(w = 0, weight = 1f, start = 6))
         more.addView(ui.icon(Icons.NEXT, C.BLUE, 14, 2.4f))
         ui.tap(more, 8) { open() }
@@ -177,9 +183,7 @@ private fun MainActivity.priceLine(info: StoreInfo?): View? {
     val promo = info?.promoPrice?.takeIf { it > 0 }
     val v = catalog?.volantino
     val next = if (v != null && info?.vol != null) Volantino.cardTag(v, promo != null, java.time.LocalDate.now()) else null
-    // the store that has most of it (a transfer is possible): «MARLIA ne ha 14 pz»
-    val other = info?.others.orEmpty().filter { it.second > 0 }.maxByOrNull { it.second }
-    if (price == null && promo == null && next == null && other == null) return null
+    if (price == null && promo == null && next == null) return null
     val box = ui.col()
     box.background = ui.bg(C.CARD, 18, C.LINE)
     box.setPadding(ui.dp(14), ui.dp(12), ui.dp(12), ui.dp(12))
@@ -205,13 +209,6 @@ private fun MainActivity.priceLine(info: StoreInfo?): View? {
             r2.addView(chip)
             box.addView(r2, ui.lp(top = 6))
         }
-    }
-    if (other != null) {
-        val r3 = ui.row()
-        r3.addView(ui.text("${other.first} ne ha ${n(other.second)} pz", 13f, C.VIOLET_INK, ui.bold).apply {
-            background = ui.bg(C.VIOLET_SOFT, 999); setPadding(ui.dp(10), ui.dp(5), ui.dp(10), ui.dp(5))
-        })
-        box.addView(r3, ui.lp(top = 8))
     }
     return box
 }

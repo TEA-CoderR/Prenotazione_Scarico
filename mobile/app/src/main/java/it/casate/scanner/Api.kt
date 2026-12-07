@@ -349,7 +349,8 @@ class Api(private val ctx: Context) {
                     bestSource = r.optInt(9, -1).let { k -> if (k >= 0) sources.optString(k, "") else "" },
                 )
             }
-            // This store's numbers: [ean, stock, sold30, transitBoxes, suggestBoxes, cost, price, promoPrice, promoEnd, pack]
+            // This store's numbers: [ean, stock, sold30, transitBoxes, suggestBoxes, cost, price, promoPrice, promoEnd, pack,
+            //   lastSaleDays, suspect, arrivals, months, others, vol, [sold60, sold90]]
             val st = o.optJSONArray("store") ?: JSONArray()
             val info = HashMap<String, StoreInfo>(st.length() * 2)
             for (i in 0 until st.length()) {
@@ -373,6 +374,7 @@ class Api(private val ctx: Context) {
                         VolItem(num(x, 0), x.optDouble(1, 0.0), x.optInt(2, 2), if (x.isNull(3)) "" else x.optString(3),
                             num(x, 4)?.toInt(), x.optInt(5) == 1, if (x.length() > 6 && !x.isNull(6)) x.optString(6).trim() else "")
                     },
+                    sold60 = r.optJSONArray(16)?.let { num(it, 0) }, sold90 = r.optJSONArray(16)?.let { num(it, 1) },
                 )
             }
             val adv = o.optJSONObject("advice")
