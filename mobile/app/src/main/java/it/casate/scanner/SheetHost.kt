@@ -62,7 +62,11 @@ class SheetHost(private val a: MainActivity) {
         panel.background = if (overlap) null else panelBg
         panel.clipToOutline = !overlap
         handle.visibility = if (overlap) View.GONE else View.VISIBLE
-        (panel.layoutParams as LinearLayout.LayoutParams).topMargin = -((if (overlap) 30 else 22) * d).toInt()
+        val pull = ((if (overlap) 30 else 22) * d).toInt()
+        (panel.layoutParams as LinearLayout.LayoutParams).topMargin = -pull
+        // LinearLayout does not count a negative margin of the weighted panel: without this the same height
+        // stays empty under the buttons (the grey band at the bottom)
+        (foot.layoutParams as LinearLayout.LayoutParams).bottomMargin = -pull
         panel.requestLayout()
         top.removeAllViews()
         if (head == null) top.addView(a.topBar(back = true) { back() })

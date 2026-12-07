@@ -556,11 +556,10 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
                 val withPack = info?.copy(pack = pack) ?: pack?.let { StoreInfo(pack = it) }
                 val cover = Catalog.coverAfter(withPack, p.boxes)?.let { " · arrivi a ~${Catalog.months(it)}" } ?: ""
                 note.text = if (p.boxes == 0) "0 colli · " + (if (inIt) "lo togli dalla lista" else "non lo ordini")
-                    else "${p.boxes} ${colli(p.boxes)}$pcs$cover"
+                    else "${p.boxes} ${colli(p.boxes)}$pcs$cover" + (if (need) " · ti chiediamo il motivo" else "")
+                note.setTextColor(if (need) C.AMBER_INK else C.INK)
             }
             noteText()
-            if (need) line(if (b == 0) "Il sistema non lo consiglia · aggiungendolo ti chiediamo il motivo"
-                else "Più del consigliato · aggiungendolo ti chiediamo il motivo", C.AMBER_INK, 12f, bold = true)
             val same = inIt && inList!!.boxes == p.boxes
             val label = when {
                 same && !need -> "Va bene così"
@@ -589,7 +588,7 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
                 }
             }
             stepRow(0, { noteText() }, main)
-            foot("Riscansiona lo stesso articolo: +1 collo", null)
+            foot("Riscansiona: +1 collo", if (inIt) ({ removeLine(target); done("Tolto dalla lista: ${name.take(36)}") }) else null)
         }
         Kind.URGENT_ONLY -> {
             if (Requests.eligible(v)) {
@@ -626,6 +625,7 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
                     C.ORANGE, C.ORANGE_SOFT, C.ORANGE, URGENT_REASONS, onStock = null) { r -> save(r) }
             }
             stepRow(0, upd, main)
+            foot(null, if (inIt) ({ removeLine(target); done("Tolto dalla lista") }) else null)
         }
         Kind.NOT_AVAILABLE -> {
             requestEdit(target, name, v)?.let { c.addView(it, ui.lp(bottom = 12)) }

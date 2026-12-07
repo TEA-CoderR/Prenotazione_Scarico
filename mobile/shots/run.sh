@@ -31,6 +31,7 @@ start --es page send;       shot 10b-invia
 start --es page sent;       shot 10c-inviata
 start --es page tasks;      shot 11-da-fare
 start --es page requests;   shot 12-ufficio
+start --es page thread;     shot 12b-richiesta
 start --es page transfers;  shot 13-trasferimenti
 start --es page suppliers;  shot 14-altri-fornitori
 start --es page history;    shot 15-ordini-passati

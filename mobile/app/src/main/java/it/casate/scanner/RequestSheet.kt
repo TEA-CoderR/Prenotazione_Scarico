@@ -141,16 +141,20 @@ private fun MainActivity.officeThread(target: String, name: String, v: Verdict, 
     val replying = status == "info"
     val going = status == "open" || replying
     var boxes = if (status == "open") r?.boxes ?: 0 else 0
-    var photo: ByteArray? = null
-    val box = ui.col()
-    box.setPadding(0, ui.dp(10), 0, 0)
+    val open = r == null || status == "cancelled" || going || status == "answered"
+    // full screen (design «Chat»): head · the conversation · quick sentences + photo / text / send at the bottom
+    lateinit var d: android.app.Dialog
+    val root = ui.col()
+    root.setBackgroundColor(C.CANVAS)
 
-    // head: item · state · close
     val head = ui.row()
-    head.setPadding(ui.dp(16), ui.dp(4), ui.dp(10), ui.dp(10))
-    head.addView(ui.photo(target, name, 44, C.MUTED))
+    head.setBackgroundColor(Color.WHITE)
+    head.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
+    head.addView(roundBack { d.dismiss() })
+    val item = ui.row()
+    item.addView(ui.photo(target, name, 42, C.MUTED))
     val hc = ui.col()
-    hc.addView(ui.text(name.ifEmpty { target }, 14f, C.INK, ui.bold).lines(2))
+    hc.addView(ui.text(name.ifEmpty { target }, 15f, C.INK, ui.bold).oneLine())
     val st = when {
         r == null || status == "cancelled" -> "Chiedi all'ufficio acquisti" to C.MUTED
         replying -> "L'ufficio ti ha chiesto qualcosa" to C.AMBER_INK
@@ -158,125 +162,130 @@ private fun MainActivity.officeThread(target: String, name: String, v: Verdict, 
         else -> Requests.title(r) to requestFg(r)
     }
     hc.addView(ui.text(st.first, 12f, st.second, ui.bold).oneLine(), ui.lp(top = 2))
-    lateinit var d: android.app.Dialog
+    item.addView(hc, ui.lp(w = 0, weight = 1f, start = 10))
     if (toCard) {
-        // the item (photo · name · state) opens its card: SCONOSCIUTO, SOSTITUITO…
-        hc.addView(ui.text("Apri la scheda dell'articolo ›", 12f, C.BLUE, ui.bold).oneLine(), ui.lp(top = 2))
-        val item = ui.row()
-        item.addView(head.getChildAt(0).also { head.removeViewAt(0) })
-        item.addView(hc, ui.lp(w = 0, weight = 1f, start = 10))
+        // the item opens its card: SCONOSCIUTO, SOSTITUITO…
+        item.addView(ui.text("Scheda", 12f, C.BLUE, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
+        item.addView(ui.icon(Icons.NEXT, C.BLUE, 14, 2.4f), LinearLayout.LayoutParams(ui.dp(14), ui.dp(14)).apply { marginStart = ui.dp(2) })
         ui.tap(item, 12) { d.dismiss(); openItem(target) }
-        head.addView(item, ui.lp(w = 0, weight = 1f))
-    } else head.addView(hc, ui.lp(w = 0, weight = 1f, start = 10))
-    head.addView(ui.iconTap(Icons.CLOSE, C.MUTED, "Chiudi") { d.dismiss() })
-    box.addView(head)
-    box.addView(ui.divider())
+    }
+    head.addView(item, ui.lp(w = 0, weight = 1f, start = 10))
+    root.addView(head)
+    root.addView(ui.divider())
 
     // the conversation so far
     val thread = if (r != null && status != "cancelled") r.thread() else emptyList()
-    if (thread.isNotEmpty()) {
-        val msgs = ui.col()
-        msgs.setBackgroundColor(C.CANVAS)
-        msgs.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8))
-        for (m in thread) msgs.addView(bubble(m))
-        val sv = ScrollView(this).apply { addView(msgs); isVerticalScrollBarEnabled = false }
-        val maxH = (resources.displayMetrics.heightPixels * 0.38).toInt()
-        box.addView(sv, ui.lp(h = if (thread.size > 3) maxH else LinearLayout.LayoutParams.WRAP_CONTENT))
-        sv.post { sv.fullScroll(View.FOCUS_DOWN) }
-    }
+    val msgs = ui.col()
+    msgs.setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(8))
+    val ctx = if (r == null || status == "cancelled") "Nuova richiesta" else "Richiesta"
+    msgs.addView(ui.text(ctx, 12f, C.MUTED, ui.medium).apply {
+        background = ui.bg(0xFFE6E8EE.toInt(), 999); setPadding(ui.dp(10), ui.dp(4), ui.dp(10), ui.dp(4))
+    }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+        gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = ui.dp(6)
+    })
+    for (m in thread) msgs.addView(bubble(m))
+    if (thread.isEmpty()) msgs.addView(ui.text("Scrivi cosa ti serve: l'ufficio acquisti ti risponde qui sullo scanner.", 13f, C.MUTED).apply {
+        gravity = Gravity.CENTER; setPadding(ui.dp(20), ui.dp(16), ui.dp(20), 0)
+    })
+    val sv = ScrollView(this).apply { addView(msgs); isVerticalScrollBarEnabled = false; isFillViewport = true }
+    root.addView(sv, ui.lp(h = 0, weight = 1f))
+    sv.post { sv.fullScroll(View.FOCUS_DOWN) }
 
-    val open = r == null || status == "cancelled" || going || status == "answered"
-    if (!open) {
-        d = bottomDialog(box)
-        d.setOnDismissListener { main.post { focusSink() } }
-        d.show()
-        return
-    }
-    val form = ui.col()
-    form.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(14))
-
-    // quick sentences (tap = add to the text)
-    val note = EditText(this).apply {
-        textSize = 15f
-        minLines = 2
-        maxLines = 5
-        hint = if (replying) "La tua risposta" else "Scrivi all'ufficio"
-        setHintTextColor(C.FAINT)
-        setTextColor(C.INK)
-        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-        gravity = Gravity.TOP or Gravity.START
-        background = ui.bg(C.CARD, 14, C.BLUE, 2)
-        setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
-    }
-    if (!replying) {
-        val phrases = Phrases.shown(phraseStore(), catalog?.phrases.orEmpty())
-        val one = phrases.size == 1         // a single sentence: whole width, on two lines if needed
+    var note: EditText? = null
+    if (open) {
+        val bar = ui.col()
+        bar.setBackgroundColor(Color.WHITE)
+        bar.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(12))
+        val input = EditText(this).apply {
+            textSize = 15f
+            maxLines = 4
+            hint = if (replying) "La tua risposta" else "Scrivi all'ufficio"
+            setHintTextColor(C.FAINT)
+            setTextColor(C.INK)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            background = ui.bg(C.CARD, 22, 0xFFD5DBE6.toInt())
+            setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(10))
+            minHeight = ui.dp(44)
+        }
+        note = input
+        // chips: boxes (new request / change) and the quick sentences (tap = add to the text)
         val chips = ui.row()
-        for ((i, ph) in phrases.withIndex()) {
-            val c = ui.text(ph, 13f, C.INK, ui.medium).apply {
-                background = ui.bg(C.CARD, if (one) 14 else 999, C.LINE2)
-                setPadding(ui.dp(12), ui.dp(7), ui.dp(12), ui.dp(7))
+        fun chip(label: String, fg: Int, fill: Int, line: Int, onClick: () -> Unit): TextView {
+            val c = ui.text(label, 13f, fg, ui.bold).apply {
+                background = ui.bg(fill, 999, line); setPadding(ui.dp(14), ui.dp(8), ui.dp(14), ui.dp(8)); maxLines = 1
             }
-            ui.tap(c, if (one) 14 else 999) { c.haptic(); note.setText(Phrases.append(note.text.toString(), ph)); note.setSelection(note.text.length) }
-            if (one) form.addView(c, ui.lp(bottom = 8))
-            else chips.addView(c, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = if (i == 0) 0 else 6))
+            ui.tap(c, 999) { c.haptic(); onClick() }
+            chips.addView(c, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = if (chips.childCount == 0) 0 else 8))
+            return c
         }
-        if (!one) form.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) }, ui.lp(bottom = 8))
+        if (!replying) {
+            lateinit var bc: TextView
+            fun boxLabel() = if (boxes > 0) "▣ $boxes ${colli(boxes)}" else "▣ Colli"
+            bc = chip(boxLabel(), C.INK, C.CARD, C.LINE2) { askBoxes(boxes) { boxes = it; bc.text = boxLabel() } }
+            for (ph in Phrases.shown(phraseStore(), catalog?.phrases.orEmpty()))
+                chip(ph, 0xFF1E3FCC.toInt(), 0xFFF3F6FF.toInt(), 0xFFC9D5FF.toInt()) {
+                    input.setText(Phrases.append(input.text.toString(), ph)); input.setSelection(input.text.length)
+                }
+        }
+        if (chips.childCount > 0) bar.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) }, ui.lp(bottom = 10))
+        val row = ui.row()
+        var photo: ByteArray? = null
+        val cam = android.widget.FrameLayout(this)
+        cam.background = ui.circle(Color.WHITE).apply { setStroke(ui.dp(1), 0xFFD5DBE6.toInt()) }
+        val camIcon = ui.icon(Icons.CAMERA, C.INK, 20, 2f)
+        cam.addView(camIcon, android.widget.FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER))
+        cam.contentDescription = "Foto"
+        onShoot = { b ->
+            if (b != null) { photo = b; cam.background = ui.circle(C.GREEN_SOFT).apply { setStroke(ui.dp(2), C.GREEN) }; toast("Foto pronta: parte con il messaggio") }
+            else toast("Nessuna foto")
+        }
+        ui.tap(cam, 22) { shoot() }
+        row.addView(cam, ui.fixed(44, 44))
+        row.addView(input, ui.lp(w = 0, weight = 1f, start = 8))
+        val send = android.widget.FrameLayout(this)
+        send.background = ui.circle(C.BLUE)
+        send.addView(ui.icon(Icons.SEND, Color.WHITE, 20, 2.2f), android.widget.FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER))
+        send.contentDescription = "Invia"
+        ui.tap(send, 22, true) {
+            val t = input.text.toString().trim()
+            if (t.length < 3 && !(replying && photo != null)) { toast(if (replying) "Scrivi la risposta o fai una foto" else "Scrivi cosa ti serve"); return@tap }
+            val pic = photo
+            hideKeyboard(input)
+            d.dismiss()
+            if (t.length >= 3) learnPhrases(t)
+            if (replying) sendRequest({ api.requestAction(r!!.id, "reply", t, pic) }, "Risposta inviata all'ufficio")
+            else sendRequest({ api.askOffice(target, if (v.item != null) name else "", Requests.itemKind(v), "other", boxes, t, pic) },
+                "Inviata all'ufficio: ${name.take(30)}")
+        }
+        row.addView(send, ui.fixed(44, 44, 8))
+        bar.addView(row)
+        if (status == "open" && r != null) {
+            val w = ui.text("Non serve più · ritira la richiesta", 13f, C.RED_INK, ui.medium).apply { gravity = Gravity.CENTER; setPadding(0, ui.dp(10), 0, ui.dp(2)) }
+            ui.tap(w, 8) {
+                AlertDialog.Builder(this).setTitle("Ritirare la richiesta?").setMessage("L'ufficio non la vedrà più.")
+                    .setPositiveButton("Ritira") { _, _ -> d.dismiss(); sendRequest({ api.requestAction(r.id, "cancel") }, "Richiesta ritirata") }
+                    .setNegativeButton("No", null).show()
+            }
+            bar.addView(w, ui.lp(top = 4))
+        }
+        root.addView(View(this).apply { setBackgroundColor(0xFFE6E8EE.toInt()) }, ui.lp(h = 1))
+        root.addView(bar)
     }
-    form.addView(note)
 
-    // boxes · photo · send
-    val tools = ui.row()
-    val boxBtn = ui.row()
-    boxBtn.background = ui.bg(C.CARD, 12, C.LINE2)
-    boxBtn.setPadding(ui.dp(10), 0, ui.dp(12), 0)
-    boxBtn.addView(ui.icon(Icons.BOX, C.INK, 16, 2f))
-    val boxTxt = ui.text("", 13f, C.INK, ui.bold)
-    boxBtn.addView(boxTxt, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
-    fun drawBoxes() { boxTxt.text = if (boxes > 0) "$boxes ${colli(boxes)}" else "Colli" }
-    drawBoxes()
-    ui.tap(boxBtn, 12) { askBoxes(boxes) { boxes = it; drawBoxes() } }
-    if (!replying) tools.addView(boxBtn, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, h = ui.dp(42)))
-    val camBtn = ui.row()
-    camBtn.background = ui.bg(C.CARD, 12, C.LINE2)
-    camBtn.setPadding(ui.dp(10), 0, ui.dp(12), 0)
-    camBtn.addView(ui.icon(Icons.CAMERA, C.INK, 16, 2f))
-    val camTxt = ui.text("Foto", 13f, C.INK, ui.bold)
-    camBtn.addView(camTxt, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
-    onShoot = { b -> if (b != null) { photo = b; camTxt.text = "Foto ✓"; camTxt.setTextColor(C.GREEN_INK) } else toast("Nessuna foto") }
-    ui.tap(camBtn, 12) { shoot() }
-    tools.addView(camBtn, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, h = ui.dp(42), start = if (replying) 0 else 8))
-    tools.addView(View(this), ui.lp(w = 0, h = 1, weight = 1f))
-    val send = ui.iconButton("Invia", Icons.SEND, C.BLUE, size = 15f) {
-        val t = note.text.toString().trim()
-        if (t.length < 3 && !(replying && photo != null)) { toast(if (replying) "Scrivi la risposta o fai una foto" else "Scrivi cosa ti serve"); return@iconButton }
-        val pic = photo
-        hideKeyboard(note)
-        d.dismiss()
-        if (t.length >= 3) learnPhrases(t)
-        if (replying) sendRequest({ api.requestAction(r!!.id, "reply", t, pic) }, "Risposta inviata all'ufficio")
-        else sendRequest({ api.askOffice(target, if (v.item != null) name else "", Requests.itemKind(v), "other", boxes, t, pic) },
-            "Inviata all'ufficio: ${name.take(30)}")
+    d = android.app.Dialog(this, android.R.style.Theme_Material_Light_NoActionBar)
+    d.setContentView(root)
+    d.window?.apply {
+        statusBarColor = Color.WHITE
+        navigationBarColor = Color.WHITE
+        @Suppress("DEPRECATION")
+        decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+            (if (open) android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE else 0))
     }
-    send.setPadding(ui.dp(18), 0, ui.dp(18), 0)
-    tools.addView(send, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, h = ui.dp(42)))
-    form.addView(tools, ui.lp(top = 10))
-    if (status == "open" && r != null) {
-        val w = ui.text("Non serve più · ritira la richiesta", 13f, C.RED_INK, ui.medium).apply { gravity = Gravity.CENTER; setPadding(0, ui.dp(10), 0, ui.dp(2)) }
-        ui.tap(w, 8) {
-            AlertDialog.Builder(this).setTitle("Ritirare la richiesta?").setMessage("L'ufficio non la vedrà più.")
-                .setPositiveButton("Ritira") { _, _ -> d.dismiss(); sendRequest({ api.requestAction(r.id, "cancel") }, "Richiesta ritirata") }
-                .setNegativeButton("No", null).show()
-        }
-        form.addView(w, ui.lp(top = 6))
-    }
-    box.addView(form)
-    d = bottomDialog(box)
     d.setOnDismissListener { onShoot = null; main.post { focusSink() } }
     d.show()
-    note.requestFocus()
-    d.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or
-        android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+    note?.requestFocus()
 }
 
 private fun requestFg(r: ProductRequest) = when (Requests.tone(r)) { 0 -> C.GREEN_INK; 1 -> C.AMBER_INK; 3 -> C.RED_INK; else -> C.BLUE_INK }
