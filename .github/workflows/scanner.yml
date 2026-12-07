@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths: ["mobile/**", ".github/workflows/scanner.yml"]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths: ["mobile/**", ".github/workflows/scanner.yml"]
   workflow_dispatch:
 
@@ -74,3 +75,17 @@ jobs:
             --title "CASA&TE Scanner 1.0.${BUILD_NUMBER}" \
             --notes "App per i terminali Zebra dei negozi. La prima volta installare casate-scanner.apk sul dispositivo; poi l'app si aggiorna da sola." \
             --latest=false
+      # a pull request with the label "scanner-test": its test build is downloadable at <site>/app/test
+      # (pre-release "scanner-test"; the real app, /app and the self-update only use "scanner-latest")
+      - name: Publish test build
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'scanner-test')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh release delete scanner-test --yes --cleanup-tag || true
+          gh release create scanner-test casate-scanner-test.apk \
+            --target "${{ github.event.pull_request.head.sha }}" \
+            --title "CASA&TE Test 1.0.${BUILD_NUMBER} (PR #${PR})" \
+            --notes "Versione di PROVA (si installa accanto all'app vera, non si aggiorna da sola). Non per i negozi." \
+            --prerelease --latest=false
