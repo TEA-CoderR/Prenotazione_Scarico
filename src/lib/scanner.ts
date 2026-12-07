@@ -162,7 +162,8 @@ export const partSchema = z.object({
   meta: z.record(z.string(), z.unknown()).optional(),
   /** Set on parts that carry one store's own data (stock, sales, prices…) instead of catalog items. */
   store: z.number().int().min(0).max(99).optional(),
-  items: z.array(z.array(z.unknown()).min(2).max(16)).max(20_000),
+  // a store row has up to 18 items (new app: [16] sold 60 / 90 days, [17] same months one year earlier); room for more
+  items: z.array(z.array(z.unknown()).min(2).max(24)).max(20_000),
 });
 
 /**
