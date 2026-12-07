@@ -190,12 +190,12 @@ fun Ui.iconTap(spec: Icons.Spec, color: Int, desc: String, onDark: Boolean = fal
  */
 class Stepper(private val ui: Ui, private val get: () -> Int, private val set: (Int) -> Unit, private val min: Int,
               private val size: Int, private val numSize: Float, private val title: String,
-              private val onChange: () -> Unit, private val onDone: () -> Unit) {
+              private val onChange: () -> Unit, private val onDone: () -> Unit, pill: Boolean = size <= 40) {
     private val main = Handler(Looper.getMainLooper())
     val num: TextView = ui.text("${get()}", numSize, C.INK, ui.bold).apply { gravity = Gravity.CENTER; includeFontPadding = false }
     val view: LinearLayout = ui.row()
     /** Small stepper of the list rows: one outlined pill (− n +); big one: two outlined keys. */
-    private val compact = size <= 40
+    private val compact = pill
 
     init {
         if (compact) view.background = ui.bg(C.CARD, 12, C.LINE2)

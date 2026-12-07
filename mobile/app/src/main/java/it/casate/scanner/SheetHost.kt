@@ -20,6 +20,8 @@ class SheetHost(private val a: MainActivity) {
     /** The grey panel with rounded top corners that slides over the coloured header (design «Scansione»). */
     private val panel = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
     private val foot = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+    private val handle = View(a)
+    private var panelBg: android.graphics.drawable.Drawable? = null
     var isOpen = false
         private set
     var onBack: (() -> Boolean)? = null
@@ -33,14 +35,17 @@ class SheetHost(private val a: MainActivity) {
         panel.background = android.graphics.drawable.GradientDrawable().apply {
             setColor(C.CANVAS); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
         }
+        panelBg = panel.background
         panel.clipToOutline = true
         panel.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-        panel.addView(View(a).apply { background = android.graphics.drawable.GradientDrawable().apply { setColor(C.LINE2); cornerRadius = 2 * d } },
+        panel.addView(handle.apply { background = android.graphics.drawable.GradientDrawable().apply { setColor(C.LINE2); cornerRadius = 2 * d } },
             LinearLayout.LayoutParams((36 * d).toInt(), (4 * d).toInt()).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL; topMargin = (8 * d).toInt() })
         panel.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         col.addView(panel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = -(22 * d).toInt() })
-        foot.setBackgroundColor(Color.WHITE)
-        foot.elevation = a.resources.displayMetrics.density * 8
+        foot.background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(Color.WHITE); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        }
+        foot.elevation = a.resources.displayMetrics.density * 12
         col.addView(foot, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         layer.addView(col, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
     }
@@ -49,8 +54,16 @@ class SheetHost(private val a: MainActivity) {
      * `head` = the coloured verdict band with its own close button (`color` = its colour, for the status bar;
      * `darkIcons` on a light colour), `body` scrolls on the grey panel, `actions` stay at the bottom.
      */
-    fun show(head: View?, body: View, actions: View?, animate: Boolean = false, color: Int = C.NAVY, darkIcons: Boolean = false) {
+    fun show(head: View?, body: View, actions: View?, animate: Boolean = false, color: Int = C.NAVY, darkIcons: Boolean = false,
+             overlap: Boolean = false) {
         val y = if (isOpen) scroll.scrollY else 0
+        // overlap = the cards start on the coloured header (item card, v4); otherwise the grey panel with its handle
+        val d = a.resources.displayMetrics.density
+        panel.background = if (overlap) null else panelBg
+        panel.clipToOutline = !overlap
+        handle.visibility = if (overlap) View.GONE else View.VISIBLE
+        (panel.layoutParams as LinearLayout.LayoutParams).topMargin = -((if (overlap) 30 else 22) * d).toInt()
+        panel.requestLayout()
         top.removeAllViews()
         if (head == null) top.addView(a.topBar(back = true) { back() })
         hero.removeAllViews()
