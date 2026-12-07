@@ -28,10 +28,15 @@ internal fun MainActivity.scanTab(): View {
     head.setBackgroundColor(C.NAVY)
     head.setPadding(ui.dp(18), ui.dp(16), ui.dp(18), ui.dp(18))
     val top = ui.row()
-    top.addView(ui.text("C&T", 12f, Color.WHITE, ui.bold).apply { gravity = Gravity.CENTER; background = ui.bg(C.BLUE, 10) }, ui.fixed(34, 34))
+    // DETERSIVI is one module of the app now: the arrow goes back to «Oggi»
+    val home = ui.icon(Icons.BACK, Color.WHITE, 34, 2.4f).apply {
+        setPadding(ui.dp(7), ui.dp(7), ui.dp(7), ui.dp(7)); background = ui.bg(C.BLUE, 10); contentDescription = "Oggi"
+    }
+    ui.tap(home, 10, true) { go(MainActivity.Tab.HOME) }
+    top.addView(home, ui.fixed(34, 34))
     val who = ui.col()
-    who.addView(ui.text(store, 16f, Color.WHITE, ui.bold).oneLine())
-    who.addView(ui.text(api.deviceName, 12f, C.ON_NAVY_MUTED).oneLine(), ui.lp(top = 2))
+    who.addView(ui.text("DETERSIVI", 11f, C.ON_NAVY_MUTED, ui.bold).apply { letterSpacing = 0.08f }.oneLine())
+    who.addView(ui.text(store, 16f, Color.WHITE, ui.bold).oneLine(), ui.lp(top = 2))
     top.addView(who, ui.lp(w = 0, weight = 1f, start = 10))
     val pill = ui.row()
     pill.background = ui.bg(C.NAVY3, 999)

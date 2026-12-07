@@ -42,11 +42,13 @@ jobs:
       - name: Test and build
         run: |
           set -o pipefail
-          gradle -p mobile --no-daemon testReleaseUnitTest assembleRelease 2>&1 | tee build.log || {
+          gradle -p mobile --no-daemon testReleaseUnitTest assembleRelease assembleBeta 2>&1 | tee build.log || {
             grep -E "^e: |error:|What went wrong|FAILED" -A2 build.log | head -40 | sed 's/^/::error::/'
             exit 1
           }
           cp mobile/app/build/outputs/apk/release/app-release.apk casate-scanner.apk
+          # test build of the new look (separate app «CASA&TE Test»): only in the artifact, never published
+          cp mobile/app/build/outputs/apk/beta/app-beta.apk casate-scanner-test.apk
           # what the app asks to update itself (via <site>/app/version): version, checksum, size
           SHA=$(sha256sum casate-scanner.apk | cut -d' ' -f1)
           SIZE=$(stat -c%s casate-scanner.apk)
@@ -60,6 +62,7 @@ jobs:
           name: casate-scanner
           path: |
             casate-scanner.apk
+            casate-scanner-test.apk
             version.json
       - name: Publish release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

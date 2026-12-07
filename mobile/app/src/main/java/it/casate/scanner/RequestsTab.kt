@@ -23,7 +23,7 @@ internal fun MainActivity.requestsTab(): View {
         if (toLook > 0) "$toLook da guardare" else null,
         if (waiting > 0) "$waiting in attesa" else null,
     ).joinToString(" · ").ifEmpty { if (all.isEmpty()) "Nessuna richiesta" else "Tutte lette" }
-    root.addView(header("Richieste all'ufficio", sub, if (toLook > 0) C.YELLOW else C.ON_NAVY_MUTED) { reqFilter = null; go(MainActivity.Tab.SCAN) })
+    root.addView(header("Richieste all'ufficio", sub, if (toLook > 0) C.YELLOW else C.ON_NAVY_MUTED) { reqFilter = null; go(MainActivity.Tab.HOME) })
 
     // views: one segmented bar as wide as the screen (number on top, name below), nothing goes off screen
     val seg = ui.row()

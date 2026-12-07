@@ -56,6 +56,15 @@ object C {
     const val ORANGE_SOFT = 0xFFFFEDD5.toInt()
     /** the next VOLANTINO (red = the offer running now) */
     const val VIOLET = 0xFF6D28D9.toInt()
+    const val VIOLET_INK = 0xFF5B21B6.toInt()
+    const val VIOLET_SOFT = 0xFFEEE6FD.toInt()
+    // module colours (only on a module's icon and name, never for a state)
+    const val TEAL = 0xFF0F6E66.toInt()
+    const val TEAL_SOFT = 0xFFD9F2EE.toInt()
+    const val BROWN = 0xFF9A4A00.toInt()
+    const val BROWN_SOFT = 0xFFFDEBD3.toInt()
+    const val SLATE = 0xFF334155.toInt()
+    const val SLATE_SOFT = 0xFFE8ECF2.toInt()
 }
 
 class Ui(private val a: Activity) {

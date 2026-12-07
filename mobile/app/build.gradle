@@ -36,6 +36,13 @@ android {
             minifyEnabled false
             signingConfig = hasKey ? signingConfigs.release : signingConfigs.debug
         }
+        // test build of the new look: installs next to the real app («CASA&TE Test»), never updates itself
+        beta {
+            initWith release
+            applicationIdSuffix '.test'
+            versionNameSuffix '-test'
+            matchingFallbacks = ['release']
+        }
     }
 
     compileOptions {

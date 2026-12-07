@@ -51,8 +51,16 @@ class MainActivity : Activity() {
     internal val main = Handler(Looper.getMainLooper())
     private var tones: ToneGenerator? = null
 
-    internal enum class Tab { SCAN, LIST, TASKS, REQUESTS, VOLANTINO, HISTORY }
-    internal var tab = Tab.SCAN
+    internal enum class Tab { HOME, ORDERS, SUPPLIERS, SCAN, LIST, TASKS, REQUESTS, VOLANTINO, HISTORY }
+    internal var tab = Tab.HOME
+    /** «Ordini e arrivi» (ModulesScreen.kt): last answer of the server, when, and why it failed. */
+    internal var arrivals: ArrivalsView? = null
+    internal var arrivalsAt = 0L
+    internal var arrivalsBusy = false
+    internal var arrivalsErr: String? = null
+    internal var ordersSeg = 0
+    /** The test build (CASA&TE Test): no self-update, «PROVA» on the home page. */
+    internal val isTest by lazy { resources.getBoolean(R.bool.is_test) }
     /** A full-screen page over the tabs (pairing, counting): scans are ignored there. */
     internal var fullScreen = false
     internal lateinit var root: FrameLayout
@@ -321,7 +329,8 @@ class MainActivity : Activity() {
             finder?.back() == true -> {}
             tab == Tab.SCAN && searchExit != null -> searchExit!!()
             tab == Tab.HISTORY -> historyBack()
-            tab != Tab.SCAN -> { reqFilter = null; go(Tab.SCAN) }
+            tab == Tab.LIST || tab == Tab.TASKS || tab == Tab.VOLANTINO -> go(Tab.SCAN)
+            tab != Tab.HOME -> { reqFilter = null; go(Tab.HOME) }
             else -> super.onBackPressed()
         }
     }
@@ -344,6 +353,9 @@ class MainActivity : Activity() {
         val col = ui.col()
         col.setBackgroundColor(C.CANVAS)
         val content = when (tab) {
+            Tab.HOME -> homeTab()
+            Tab.ORDERS -> ordersTab()
+            Tab.SUPPLIERS -> suppliersTab()
             Tab.SCAN -> scanTab()
             Tab.LIST -> listTab()
             Tab.TASKS -> tasksTab()
@@ -352,7 +364,9 @@ class MainActivity : Activity() {
             Tab.HISTORY -> historyTab()
         }
         col.addView(content, ui.lp(h = 0, weight = 1f))
-        statusBar(dark = true)
+        val light = tab == Tab.HOME || tab == Tab.ORDERS || tab == Tab.SUPPLIERS
+        if (light || tab == Tab.REQUESTS) col.addView(bottomNav())
+        statusBar(dark = !light)
         saveScrolls(page)
         page.removeAllViews()
         page.addView(col)
@@ -674,6 +688,7 @@ class MainActivity : Activity() {
 
     internal fun checkUpdate(manual: Boolean) {
         updateAt = System.currentTimeMillis()
+        if (isTest) { if (manual) toast("Versione di prova: si aggiorna a mano"); return }
         Thread {
             val u = Updater.latest(api.baseUrl)
             val mine = Updater.installed(this)

@@ -208,24 +208,24 @@ private fun MainActivity.heroBand(v: Verdict, adv: Advice?): View {
     data class Hero(val bg: Int, val fg: Int, val sub: Int, val icon: Icons.Spec, val title: String, val line: String)
     val h = when (v.kind) {
         // green = can be ordered (a fact about the item); whether the system advises it is said in the card below
-        Kind.ORDER -> Hero(C.GREEN, Color.WHITE, 0xFFD5F5E8.toInt(), Icons.CHECK, "ORDINABILE",
+        Kind.ORDER -> Hero(C.GREEN, Color.WHITE, 0xFFD5F5E8.toInt(), Icons.CHECK, "Ordinabile",
             if (adv?.boxes == 0) "In Griglia · per ora il sistema non lo consiglia"
             else "In Griglia · " + v.item!!.wholesalers.size + (if (v.item.wholesalers.size == 1) " grossista lo ha" else " grossisti lo hanno"))
-        Kind.SUBSTITUTE -> Hero(C.BLUE, Color.WHITE, 0xFFDCE6FF.toInt(), Icons.SWAP, "SOSTITUITO", "Questo codice non c'è più · ordina il nuovo")
-        Kind.NOT_AVAILABLE -> Hero(C.AMBER, 0xFF2B1A00.toInt(), 0xFF4A3300.toInt(), Icons.CLOCK, "NON DISPONIBILE", "In Griglia, ma questa settimana nessun grossista lo ha")
+        Kind.SUBSTITUTE -> Hero(C.BLUE, Color.WHITE, 0xFFDCE6FF.toInt(), Icons.SWAP, "Sostituito", "Questo codice non c'è più · ordina il nuovo")
+        Kind.NOT_AVAILABLE -> Hero(C.AMBER, 0xFF2B1A00.toInt(), 0xFF4A3300.toInt(), Icons.CLOCK, "Non disponibile", "In Griglia, ma questa settimana nessun grossista lo ha")
         Kind.URGENT_ONLY -> Hero(C.ORANGE, Color.WHITE, 0xFFFFE2CC.toInt(), Icons.INFO,
-            if (v.item!!.griglia == 2) "TOLTO DALLA GRIGLIA" else "NON IN GRIGLIA",
+            if (v.item!!.griglia == 2) "Tolto dalla Griglia" else "Non in Griglia",
             "Si ordina dal fornitore diretto · dai grossisti DETERSIVI solo se urgente")
-        Kind.DIRECT_ONLY -> Hero(C.RED, Color.WHITE, 0xFFFFD9D4.toInt(), Icons.BAN, "NON IN GRIGLIA", "Nessun grossista DETERSIVI lo ha")
-        Kind.UNKNOWN -> Hero(0xFF475569.toInt(), Color.WHITE, 0xFFE2E8F0.toInt(), Icons.INFO, "SCONOSCIUTO", "Non è in Griglia né nei listini dei grossisti")
+        Kind.DIRECT_ONLY -> Hero(C.RED, Color.WHITE, 0xFFFFD9D4.toInt(), Icons.BAN, "Non in Griglia", "Nessun grossista DETERSIVI lo ha")
+        Kind.UNKNOWN -> Hero(0xFF475569.toInt(), Color.WHITE, 0xFFE2E8F0.toInt(), Icons.INFO, "Sconosciuto", "Non è in Griglia né nei listini dei grossisti")
     }
     val r = ui.row()
     r.setBackgroundColor(h.bg)
-    r.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(16))
-    r.addView(ui.iconBadge(h.icon, if (h.fg == Color.WHITE) 0x2EFFFFFF else 0x59FFFFFF, h.fg, 48, 26, 2.6f))
+    r.setPadding(ui.dp(18), ui.dp(16), ui.dp(18), ui.dp(18))
+    r.addView(ui.iconBadge(h.icon, if (h.fg == Color.WHITE) 0x2EFFFFFF else 0x59FFFFFF, h.fg, 52, 28, 2.6f))
     val t = ui.col()
-    t.addView(ui.text(h.title, 23f, h.fg, ui.bold).oneLine())
-    t.addView(ui.text(h.line, 13f, h.sub).lines(2), ui.lp(top = 3))
+    t.addView(ui.text(h.title, 26f, h.fg, ui.bold).apply { letterSpacing = -0.01f }.oneLine())
+    t.addView(ui.text(h.line, 14f, h.sub).lines(2), ui.lp(top = 3))
     r.addView(t, ui.lp(w = 0, weight = 1f, start = 14))
     return r
 }

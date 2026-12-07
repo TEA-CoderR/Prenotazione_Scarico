@@ -43,7 +43,6 @@ class PhotoProvider : ContentProvider() {
 
 object Photos {
     const val REQUEST = 7301
-    private const val AUTHORITY = "it.casate.scanner.photo"
     /** Longest side sent to the office (readable label, ~150 KB). */
     private const val SIDE = 1280
 
@@ -54,7 +53,7 @@ object Photos {
         val f = file(a)
         f.delete()
         f.createNewFile()
-        val uri = Uri.parse("content://$AUTHORITY/photo.jpg")
+        val uri = Uri.parse("content://${a.packageName}.photo/photo.jpg")
         val i = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
             .putExtra(MediaStore.EXTRA_OUTPUT, uri)
             .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)

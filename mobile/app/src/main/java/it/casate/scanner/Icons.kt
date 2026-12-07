@@ -49,6 +49,11 @@ object Icons {
     val REFRESH = spec("M4 18v-6h6") { it.addArc(RectF(4f, 4f, 20f, 20f), 180f, 290f) }
     val MORE = spec("M12 5.5h.01M12 12h.01M12 18.5h.01")
     val TAG = spec("M3 12V4h8l10 10-8 8z", floatArrayOf(7.5f, 7.5f, 1.2f))
+    // the module shell (ModulesScreen.kt)
+    val HOME = spec("M3 10.5L12 3l9 7.5V21h-6v-6H9v6H3z")
+    val CHAT = spec("M4 5h16v11H10l-5 4v-4H4z")
+    val BOTTLE = spec("M9 3h6v3l2 3v12H7V9l2-3zM7 13h10")
+    val SCAN = spec("M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M7 12h10")
 
     /** A small SVG path reader: M L H V C Z (absolute and relative). Enough for line icons. */
     fun parse(d: String, p: Path = Path()): Path {
