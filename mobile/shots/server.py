@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Fake platform for the screenshots of the TEST app (CI only, never a real store).
+
+Serves /api/scanner/* with a made-up S.FILIPPO week (the same story as the design):
+  python3 mobile/shots/server.py 8080
+"""
+import json
+import sys
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+NOW = datetime.now(timezone.utc)
+TODAY = NOW.date()
+
+
+def iso(dt):
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def day(d):
+    return (TODAY + timedelta(days=d)).isoformat()
+
+
+MONDAY = TODAY - timedelta(days=TODAY.weekday())
+VSTART = TODAY - timedelta(days=4)
+VEND = TODAY + timedelta(days=13)
+SOURCES = ["MELONI", "SAPI", "DETERGROUP"]
+DIRECTS = ["HENKEL DIRETTO"]
+
+# ean, name, griglia, sources, subEan, subName, direct, pack, dept | store: stock, sold30, transit, suggest, price, vol
+ITEMS = [
+    ("8000000000017", "DIXAN LAV. 40 MISURINI", 1, [0, 1], "", "", -1, 6, "BUCATO", 9, 20, 0, 2, 7.49, 5.99),
+    ("8000000000024", "LENOR AMMORBIDENTE 52 LAV", 1, [0], "", "", -1, 8, "BUCATO", 14, 31, 0, 2, 4.29, 2.99),
+    ("8000000000031", "DASH LIQUIDO 23 LAV", 1, [0, 2], "", "", -1, 6, "BUCATO", 12, 4, 0, 3, 6.99, None),
+    ("8000000000048", "ACE CANDEGGINA 2 L", 1, [0, 1], "", "", -1, 6, "BUCATO", 22, 18, 0, 1, 2.19, None),
+    ("8720181389917", "SVELTO PIATTI 980 ML X 3 PZ", 2, [], "8721497047805", "SVELTO PIATTI 1000 ML X 3 PZ", -1, 4, "PIATTI", 3, 6, 0, None, 5.49, None),
+    ("8721497047805", "SVELTO PIATTI 1000 ML X 3 PZ", 1, [0, 1], "", "", -1, 4, "PIATTI", 0, 0, 0, 2, 5.69, None),
+    ("8000000000055", "SVELTO PIATTI LIMONE 1000 ML", 1, [0], "", "", -1, 12, "PIATTI", 30, 25, 0, 3, 1.99, None),
+    ("8000000000062", "FAIRY PLATINUM 22 CAPS", 1, [1], "", "", -1, 6, "PIATTI", 8, 9, 1, 1, 6.49, None),
+    ("8000000000079", "PRIL GEL LAVASTOVIGLIE 32 LAV", 0, [2], "", "", 0, 6, "PIATTI", 0, 7, 0, None, 5.99, None),
+    ("8000000000086", "MASTROLINDO LIMONE 1000 ML", 1, [0, 1, 2], "", "", -1, 12, "CASA", 10, 28, 0, 3, 1.89, None),
+    ("8000000000093", "LYSOFORM CLASSICO 1 L", 1, [0], "", "", -1, 12, "CASA", 6, 3, 0, 1, 2.99, None),
+    ("8000000000109", "COCCOLINO DILUITO 50 LAV", 1, [0], "", "", -1, 8, "CASA", 5, 22, 0, 2, 3.49, 2.49),
+    ("8000000000116", "VIAKAL ANTICALCARE 700 ML", 1, [], "", "", -1, 10, "CASA", 7, 12, 0, None, 3.29, None),
+    ("8000000000123", "CHANTECLAIR SGRASSATORE 600 ML", 0, [], "", "", 0, 12, "CASA", 4, 9, 0, None, 2.49, None),
+]
+
+LINES = [  # ean, boxes, kind, reason
+    ("8000000000017", 2, "griglia", None),
+    ("8000000000024", 2, "griglia", None),
+    ("8000000000031", 3, "griglia", None),
+    ("8000000000048", 1, "griglia", None),
+    ("8000000000055", 40, "griglia", None),
+    ("8000000000062", 1, "griglia", None),
+    ("8000000000079", 1, "urgent", "Scaffale vuoto"),
+    ("8000000000086", 3, "griglia", None),
+    ("8000000000093", 1, "griglia", None),
+    ("8000000000109", 2, "griglia", None),
+]
+NAMES = {i[0]: i[1] for i in ITEMS}
+
+
+def catalog():
+    items, store = [], []
+    for (ean, name, g, src, sub, subn, d, pack, dept, stock, sold, transit, sugg, price, vol) in ITEMS:
+        items.append([ean, name, g, src, sub, subn, d, pack, round(price * 0.62, 2), src[0] if src else -1])
+        v = [vol, sold * 0.9, 0, "VOLANTINO 05/11", int(sold * 0.8), False, dept] if vol else None
+        store.append([ean, stock, sold, transit, sugg, round(price * 0.62, 2), price, None, None, pack, 3 if ean == "8000000000093" else 1,
+                      1 if ean == "8000000000031" else 0, [[int((TODAY - timedelta(days=9)).strftime("%Y%m%d")), 12, 0, "MELONI", 8]],
+                      [sold * 0.8, sold, sold * 1.1, sold * 0.9, sold, sold * 1.2], [["MARLIA", 14], ["FOIANO", 6]], v])
+    return {"id": 77, "week": MONDAY.isoformat(), "publishedAt": iso(NOW - timedelta(hours=3)), "sources": SOURCES, "directs": DIRECTS,
+            "items": items, "store": store, "imageUrl": "", "advice": {"horizon": 14, "dataDate": TODAY.isoformat()},
+            "volantino": {"name": "VOLANTINO " + VSTART.strftime("%d/%m"), "start": VSTART.isoformat(), "end": VEND.isoformat(), "days": 17, "items": 239},
+            "phrases": ["Scaffale vuoto", "Cliente in attesa"]}
+
+
+def lines_json():
+    out = []
+    for k, (ean, boxes, kind, reason) in enumerate(LINES):
+        out.append({"ean": ean, "name": NAMES[ean], "boxes": boxes, "kind": kind, "reason": reason, "origEan": None, "origName": None,
+                    "updatedBy": "Giulia", "updatedAt": iso(NOW - timedelta(minutes=10 + 7 * k))})
+    return out
+
+
+def list_view():
+    prev_lines = [{"ean": e, "name": NAMES[e], "boxes": b, "kind": k, "reason": r, "updatedBy": "Giulia", "updatedAt": iso(NOW - timedelta(days=7))}
+                  for (e, b, k, r) in LINES[:8]]
+    return {
+        "week": MONDAY.isoformat(), "deadline": iso(NOW + timedelta(days=1, hours=22)),
+        "list": {"id": 501, "week": MONDAY.isoformat(), "status": "draft", "submittedAt": None, "submittedBy": "", "receivedAt": None,
+                 "updatedAt": iso(NOW - timedelta(minutes=10)), "lines": lines_json(), "feedback": None},
+        "previous": {"id": 480, "week": (MONDAY - timedelta(days=7)).isoformat(), "status": "ordered", "submittedAt": iso(NOW - timedelta(days=8)),
+                     "submittedBy": "Giulia", "receivedAt": iso(NOW - timedelta(days=8)), "updatedAt": iso(NOW - timedelta(days=7)), "lines": prev_lines,
+                     "feedback": {"orderedAt": iso(NOW - timedelta(days=6)), "lines": {e: {"boxes": b, "status": "ordered", "supplier": "MELONI"} for (e, b, k, r) in LINES[:7]},
+                                  "deliveries": [{"supplier": "MELONI", "when": day(0)}]}},
+        "reminders": [],
+        "stockReports": [],
+        "requests": [{"id": 31, "ean": "8000000000130", "name": "NICKY MAGIA NATALE 4 ROT.", "kind": "new", "reason": "Richiesto da un cliente",
+                      "boxes": 2, "note": "Lo chiedono in tanti", "hasPhoto": False, "status": "answered", "answerKind": "ok",
+                      "answer": "Lo mettiamo nella lista di questa settimana", "addedToList": False, "storeReply": "", "seenAt": None,
+                      "createdAt": iso(NOW - timedelta(hours=5)), "updatedAt": iso(NOW - timedelta(hours=1)), "handledAt": iso(NOW - timedelta(hours=1)),
+                      "messages": [{"by": "store", "text": "Lo chiedono in tanti", "at": iso(NOW - timedelta(hours=5))},
+                                   {"by": "office", "text": "Lo mettiamo nella lista di questa settimana", "at": iso(NOW - timedelta(hours=1))}]}],
+        "transfers": {"toPick": 1, "toReceive": 1},
+    }
+
+
+def transfers():
+    tl = [{"ean": e, "code": e[-6:], "name": NAMES[e], "dept": "DETERSIVI", "qty": q} for e, q in
+          [("8000000000017", 6), ("8000000000086", 12), ("8000000000048", 4)]]
+    return {"store": 3,
+            "out": [{"id": 11, "from": 3, "to": 5, "status": "open", "due": day(2), "note": None, "ddt": None, "lines": tl, "picked": None, "colli": None}],
+            "in": [{"id": 12, "from": 2, "to": 3, "status": "picked", "due": day(0), "note": None, "ddt": "T-12", "lines": tl,
+                    "picked": [{"i": i, "qty": l["qty"], "reason": None} for i, l in enumerate(tl)], "colli": 2, "pickedBy": "Marco", "pickedAt": iso(NOW - timedelta(hours=20))}],
+            "done": []}
+
+
+def arrivals():
+    def o(i, sup, exp, status, late=False, boxes=12, n=8, is_open=True, rec=None):
+        return {"id": i, "supplier": sup, "orderedOn": day(-5), "expected": exp, "status": status, "isOpen": is_open, "late": late, "boxes": boxes,
+                "lines": [{} for _ in range(n)], "note": None, "receipts": [rec] if rec else []}
+    return {"today": TODAY.isoformat(),
+            "open": [o(1, "MELONI", day(0), "shipped", boxes=12, n=8), o(2, "BMS", day(0), "confirmed", boxes=30, n=21),
+                     o(3, "SAPI", day(-2), "confirmed", late=True, boxes=6, n=4), o(4, "DETERGROUP", day(2), "ordered", boxes=9, n=6)],
+            "recent": [o(5, "MELONI", day(-6), "delivered", is_open=False, rec={"result": "full", "byName": "Giulia", "at": iso(NOW - timedelta(days=6))}),
+                       o(6, "BMS", day(-4), "partial", is_open=False, rec={"result": "partial", "byName": "Marco", "at": iso(NOW - timedelta(days=4))})]}
+
+
+class H(BaseHTTPRequestHandler):
+    def send(self, obj, status=200):
+        b = json.dumps(obj).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def route(self):
+        p = self.path.split("?")[0]
+        if p == "/api/scanner/pair":
+            return self.send({"token": "test-token", "device": {"name": "TC22 S.FILIPPO", "entityCode": 3}})
+        if p == "/api/scanner/catalog":
+            return self.send(catalog())
+        if p.startswith("/api/scanner/list"):
+            return self.send(list_view())
+        if p == "/api/scanner/history":
+            v = list_view()
+            return self.send({"lists": [v["previous"]]})
+        if p == "/api/scanner/transfers":
+            return self.send(transfers())
+        if p == "/api/scanner/arrivals":
+            return self.send(arrivals())
+        return self.send({"error": "NOT_FOUND"}, 404)
+
+    do_GET = route
+    do_PUT = route
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n:
+            self.rfile.read(n)
+        self.route()
+
+    def log_message(self, *a):
+        sys.stderr.write("fake-server " + (a[0] % a[1:]) + "\n")
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1]) if len(sys.argv) > 1 else 8080), H).serve_forever()

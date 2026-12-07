@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Screenshots of the TEST app on the emulator, with the fake platform (server.py). CI only (scanner.yml «shots»).
+#   bash mobile/shots/run.sh casate-scanner-test.apk out/
+set -u
+APK=$1; OUT=$2; PKG=it.casate.scanner.test
+mkdir -p "$OUT"
+python3 "$(dirname "$0")/server.py" 8080 2> "$OUT/server.log" &
+sleep 1
+adb reverse tcp:8080 tcp:8080
+adb install -r -g "$APK"
+adb shell settings put global window_animation_scale 0
+adb shell settings put global transition_animation_scale 0
+adb shell settings put global animator_duration_scale 0
+start() { adb shell am start -S -W -n $PKG/it.casate.scanner.MainActivity --es pairUrl http://127.0.0.1:8080 "$@" > /dev/null; }
+shot() { sleep "${2:-5}"; adb exec-out screencap -p > "$OUT/$1.png"; echo "shot $1"; }
+start --es page home; sleep 8            # first start: pairs, downloads the catalog
+start --es page home;       shot 01-oggi
+start --es page orders;     shot 02-ordini
+start --es page det;        shot 03-detersivi
+start --es page det --es scan 8000000000017; shot 04-scan-ordinabile 6
+start --es page det --es scan 8720181389917; shot 05-scan-sostituito 6
+start --es page det --es scan 8000000000116; shot 06-scan-non-disponibile 6
+start --es page det --es scan 8000000000079; shot 07-scan-solo-urgenze 6
+start --es page det --es scan 8000000000123; shot 08-scan-non-in-griglia 6
+start --es page det --es scan 8051234567890; shot 09-scan-sconosciuto 6
+start --es page list;       shot 10-lista
+start --es page tasks;      shot 11-da-fare
+start --es page requests;   shot 12-ufficio
+start --es page transfers;  shot 13-trasferimenti
+start --es page suppliers;  shot 14-altri-fornitori
+start --es page history;    shot 15-ordini-passati
+start --es page volantino;  shot 16-volantino
+adb logcat -d -t 400 '*:E' > "$OUT/logcat-errors.txt" || true
+ls -la "$OUT"

@@ -89,3 +89,40 @@ jobs:
             --title "CASA&TE Test 1.0.${BUILD_NUMBER} (PR #${PR})" \
             --notes "Versione di PROVA (si installa accanto all'app vera, non si aggiorna da sola). Non per i negozi." \
             --prerelease --latest=false
+
+  # screenshots of the TEST app on an emulator with a fake platform (mobile/shots): to compare with the design
+  # before anyone tests it. Published as the pre-release «scanner-shots» (pull requests labelled "scanner-test").
+  shots:
+    needs: apk
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'scanner-test')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: casate-scanner
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash mobile/shots/run.sh casate-scanner-test.apk shots
+      - name: Publish screenshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          cd shots && zip -q ../scanner-shots.zip * && cd ..
+          gh release delete scanner-shots --yes --cleanup-tag || true
+          gh release create scanner-shots scanner-shots.zip \
+            --target "${{ github.event.pull_request.head.sha }}" \
+            --title "Screenshots CASA&TE Test (PR #${PR})" --notes "Schermate dell'app di prova con dati finti (non sono dati veri)." \
+            --prerelease --latest=false

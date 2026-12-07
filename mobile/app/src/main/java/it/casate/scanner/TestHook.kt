@@ -1,0 +1,54 @@
+package it.casate.scanner
+
+import android.content.Intent
+
+/**
+ * Only in the TEST app («CASA&TE Test»): lets the screenshot job open a page without touching the screen.
+ *   adb shell am start -S -n it.casate.scanner.test/it.casate.scanner.MainActivity \
+ *     --es pairUrl http://127.0.0.1:8080 --es page home [--es scan 8000000000017]
+ * pairUrl: the platform to pair with (the fake one of mobile/shots/server.py), once.
+ * page: home · orders · suppliers · det · scan · list · tasks · requests · history · volantino · transfers
+ * scan: a barcode, as if scanned (opens the item card) once the catalog is there.
+ * In the real app (isTest = false) this does nothing.
+ */
+internal fun MainActivity.testHook(i: Intent?) {
+    if (!isTest || i == null) return
+    val url = i.getStringExtra("pairUrl")
+    val page = i.getStringExtra("page")
+    val scan = i.getStringExtra("scan")
+    if (url == null && page == null && scan == null) return
+    api.guideSeen = Guide.latest.id
+    fun open() {
+        when (page) {
+            "transfers" -> { tab = MainActivity.Tab.HOME; showTransfers() }
+            null -> {}
+            else -> {
+                tab = when (page) {
+                    "orders" -> MainActivity.Tab.ORDERS
+                    "suppliers" -> MainActivity.Tab.SUPPLIERS
+                    "det", "scan" -> MainActivity.Tab.SCAN
+                    "list" -> MainActivity.Tab.LIST
+                    "tasks" -> MainActivity.Tab.TASKS
+                    "requests" -> MainActivity.Tab.REQUESTS
+                    "history" -> MainActivity.Tab.HISTORY
+                    "volantino" -> MainActivity.Tab.VOLANTINO
+                    else -> MainActivity.Tab.HOME
+                }
+                render()
+            }
+        }
+        if (scan != null) main.postDelayed({ if (catalog != null) onScan(scan) }, 600)
+    }
+    if (url != null && (!api.paired || api.baseUrl != url)) {
+        api.baseUrl = url
+        io.execute {
+            val ok = runCatching { api.pair("TEST") }.isSuccess
+            main.post {
+                if (!ok) return@post toast("Test: pairing failed")
+                refreshCatalog(false)
+                sync(quiet = true)
+                main.postDelayed({ open() }, 1500)
+            }
+        }
+    } else main.postDelayed({ open() }, 300)
+}

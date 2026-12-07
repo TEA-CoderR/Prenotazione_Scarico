@@ -252,6 +252,13 @@ class MainActivity : Activity() {
             render()
         } else showPairing(null)
         showLastCrash()
+        testHook(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        testHook(intent)
     }
 
     // ================================================================== crashes
