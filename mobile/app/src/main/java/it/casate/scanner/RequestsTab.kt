@@ -51,7 +51,7 @@ internal fun MainActivity.requestsTab(): View {
 
     val find = Finder(this, "req").also { finder = it }
     val body = ui.col()
-    body.setPadding(ui.dp(18), ui.dp(10), ui.dp(18), ui.dp(20))
+    body.setPadding(ui.dp(18), ui.dp(10), ui.dp(18), ui.dp(NAV_RAISE + 20))
     val rows = Requests.page(all, f)
     if (rows.isEmpty()) {
         val e = ui.col(32)

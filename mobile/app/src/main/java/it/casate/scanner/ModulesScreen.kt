@@ -139,7 +139,7 @@ private fun MainActivity.sectionTitle(title: String, right: String = ""): View {
 internal fun MainActivity.homeTab(): View {
     loadArrivals()
     val body = ui.col()
-    body.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(24))
+    body.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(NAV_RAISE + 24))
 
     // who / where / online
     val top = ui.row()
@@ -241,7 +241,7 @@ internal fun MainActivity.ordersTab(): View {
     val av = arrivals
     root.addView(moduleHead(Module.ORD, "Ordini e arrivi", "Quello che arriva a $store, chiunque l'abbia ordinato"))
     val body = ui.col()
-    body.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(24))
+    body.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(NAV_RAISE + 24))
     // segmented: In corso · Arrivati
     val seg = ui.row()
     seg.background = ui.bg(0xFFE6E8EE.toInt(), 12)
@@ -331,7 +331,7 @@ internal fun MainActivity.suppliersTab(): View {
     val root = ui.col()
     root.addView(moduleHead(Module.FOR, "Altri fornitori", "Fornitori che ordina il negozio, ognuno con la sua lista come DETERSIVI"))
     val body = ui.col()
-    body.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(24))
+    body.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(NAV_RAISE + 24))
     val how = ui.card(20, 0xFFFFF8EE.toInt(), 0xFFF3DDBD.toInt())
     how.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16))
     val steps = ui.row(Gravity.TOP)

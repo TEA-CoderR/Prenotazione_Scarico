@@ -23,7 +23,7 @@ internal fun MainActivity.showCount(ean: String, name: String, sys: StoreInfo, a
 
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
-    root.addView(topBar(back = true) { countBack = null; back() })
+    root.addView(header("Conta la giacenza", name, C.MUTED) { countBack = null; back() })
 
     val body = ui.col()
     body.setPadding(ui.dp(18), ui.dp(16), ui.dp(18), ui.dp(16))
@@ -123,7 +123,7 @@ internal fun MainActivity.showCount(ean: String, name: String, sys: StoreInfo, a
         }
     }
     refresh()
-    showFull(root, dark = true)
+    showFull(root, dark = false)
 }
 
 private fun MainActivity.sendCount(ean: String, name: String, sys: StoreInfo, counted: Int, by: String, after: (Int) -> Unit) {

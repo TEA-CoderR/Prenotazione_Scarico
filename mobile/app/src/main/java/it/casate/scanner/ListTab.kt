@@ -121,7 +121,7 @@ internal fun MainActivity.listTab(): View {
 
     // dark bar (design «Rivedi e invia · 74 colli»): its text says the state of the list
     val bar = ui.col()
-    bar.setPadding(ui.dp(14), ui.dp(8), ui.dp(14), ui.dp(10))
+    bar.setPadding(ui.dp(14), ui.dp(8), ui.dp(14), ui.dp(NAV_RAISE + 10))      // clear of the raised scan button
     val sendBar = ui.row()
     sendBar.minimumHeight = ui.dp(56)
     sendBar.setPadding(ui.dp(18), 0, ui.dp(10), 0)

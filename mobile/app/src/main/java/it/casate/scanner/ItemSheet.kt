@@ -227,8 +227,8 @@ private fun MainActivity.heroBand(v: Verdict, adv: Advice?): View {
         Kind.SUBSTITUTE -> Hero(C.BLUE, Color.WHITE, 0xFFDCE6FF.toInt(), Icons.SWAP, "Sostituito", "Questo codice non c'è più · ordina il nuovo")
         Kind.NOT_AVAILABLE -> Hero(C.AMBER, 0xFF2B1A00.toInt(), 0xFF4A3300.toInt(), Icons.CLOCK, "Non disponibile", "In Griglia, ma questa settimana nessun grossista lo ha")
         Kind.URGENT_ONLY -> Hero(C.ORANGE, Color.WHITE, 0xFFFFE2CC.toInt(), Icons.INFO,
-            if (v.item!!.griglia == 2) "Tolto dalla Griglia" else "Non in Griglia",
-            "Si ordina dal fornitore diretto · dai grossisti DETERSIVI solo se urgente")
+            if (v.item!!.griglia == 2) "Tolto dalla Griglia" else "Solo urgenze",
+            (if (v.item.griglia == 2) "" else "Non in Griglia · ") + "dai grossisti DETERSIVI solo se urgente")
         Kind.DIRECT_ONLY -> Hero(C.RED, Color.WHITE, 0xFFFFD9D4.toInt(), Icons.BAN, "Non in Griglia", "Nessun grossista DETERSIVI lo ha")
         Kind.UNKNOWN -> Hero(0xFF475569.toInt(), Color.WHITE, 0xFFE2E8F0.toInt(), Icons.INFO, "Sconosciuto", "Non è in Griglia né nei listini dei grossisti")
     }

@@ -51,7 +51,7 @@ internal fun MainActivity.roundBack(desc: String = "Indietro", onClick: () -> Un
 internal fun MainActivity.detHome(): View {
     searchExit = null
     val body = ui.col()
-    body.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(28))
+    body.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(NAV_RAISE + 24))
 
     // back · module name · catalog / menu
     val top = ui.row()

@@ -168,6 +168,6 @@ internal fun MainActivity.showGuide(r: Guide.Release, start: Int = 0) {
     }, ui.lp(w = 0, h = ui.dp(50), weight = if (i > 0) 1.4f else 1f, start = if (i > 0) 8 else 0))
     bar.addView(btns)
     root.addView(bar)
-    showFull(root, dark = true)
+    showFull(root, dark = false)
     Guide.open = true
 }

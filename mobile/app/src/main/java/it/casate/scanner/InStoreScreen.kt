@@ -140,7 +140,7 @@ internal fun MainActivity.showInStore(ean: String, name: String, info: StoreInfo
             body.addView(oc, ui.lp(top = 10))
         }
         root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
-        showFull(root, dark = true)
+        showFull(root, dark = false)
     }
     draw()
 }

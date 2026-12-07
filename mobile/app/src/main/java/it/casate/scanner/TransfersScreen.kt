@@ -52,7 +52,7 @@ internal fun MainActivity.showTransfers() {
     body.addView(ui.text("Caricamento…", 14f, C.MUTED), ui.lp(top = 20))
     root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
     countBack = { render() }
-    showFull(root, dark = true)
+    showFull(root, dark = false)
     countBack = { render() }
     io.execute {
         val r = runCatching { api.fetchTransfers() }
@@ -213,7 +213,7 @@ internal fun MainActivity.showPick(t: Transfer) {
     summary()
 
     countBack = { showTransfers() }
-    showFull(root, dark = true)
+    showFull(root, dark = false)
     countBack = { showTransfers() }
     track.post { summary() }
     scanHook = hook@{ raw ->
@@ -346,7 +346,7 @@ internal fun MainActivity.showDdt(t: Transfer) {
     body.addView(card, ui.lp(top = 12))
     root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
     countBack = { showTransfers() }
-    showFull(root, dark = true)
+    showFull(root, dark = false)
     countBack = { showTransfers() }
 }
 
@@ -413,7 +413,7 @@ internal fun MainActivity.showReceive(t: Transfer) {
     for (p in t.shipped) paint(p.i)
     summary()
     countBack = { showTransfers() }
-    showFull(root, dark = true)
+    showFull(root, dark = false)
     countBack = { showTransfers() }
     scanHook = hook@{ raw ->
         val i = Transfers.lineOf(t.lines, raw)
