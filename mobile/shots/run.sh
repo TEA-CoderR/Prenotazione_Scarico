@@ -4,15 +4,17 @@
 set -u
 APK=$1; OUT=$2; PKG=it.casate.scanner.test
 mkdir -p "$OUT"
-python3 "$(dirname "$0")/server.py" 8080 2> "$OUT/server.log" &
+python3 "$(dirname "$0")/server.py" 8080 > /dev/null 2> "$OUT/server.log" < /dev/null &
+SRV=$!
+trap 'kill $SRV 2>/dev/null' EXIT
 sleep 1
 adb reverse tcp:8080 tcp:8080
-adb install -r -g "$APK"
+timeout 120 adb install -r -g "$APK"
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
-start() { adb shell am start -S -W -n $PKG/it.casate.scanner.MainActivity --es pairUrl http://127.0.0.1:8080 "$@" > /dev/null; }
-shot() { sleep "${2:-5}"; adb exec-out screencap -p > "$OUT/$1.png"; echo "shot $1"; }
+start() { timeout 40 adb shell am start -S -W -n $PKG/it.casate.scanner.MainActivity --es pairUrl http://127.0.0.1:8080 "$@" > /dev/null; }
+shot() { sleep "${2:-5}"; timeout 20 adb exec-out screencap -p > "$OUT/$1.png"; echo "shot $1"; }
 start --es page home; sleep 8            # first start: pairs, downloads the catalog
 start --es page home;       shot 01-oggi
 start --es page orders;     shot 02-ordini
@@ -34,3 +36,4 @@ start --es page history;    shot 15-ordini-passati
 start --es page volantino;  shot 16-volantino
 adb logcat -d -t 400 '*:E' > "$OUT/logcat-errors.txt" || true
 ls -la "$OUT"
+kill $SRV 2>/dev/null || true

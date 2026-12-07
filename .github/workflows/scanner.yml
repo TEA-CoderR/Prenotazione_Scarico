@@ -94,6 +94,7 @@ jobs:
   # before anyone tests it. Published as the pre-release «scanner-shots» (pull requests labelled "scanner-test").
   shots:
     needs: apk
+    timeout-minutes: 30
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'scanner-test')
     runs-on: ubuntu-latest
     steps:
@@ -116,6 +117,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: bash mobile/shots/run.sh casate-scanner-test.apk shots
       - name: Publish screenshots
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
