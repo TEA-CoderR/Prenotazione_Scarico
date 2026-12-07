@@ -23,7 +23,7 @@ internal fun MainActivity.testHook(i: Intent?) {
             "transfers" -> { tab = MainActivity.Tab.HOME; showTransfers() }
             "history" -> { tab = MainActivity.Tab.SCAN; openHistory() }
             "send" -> { tab = MainActivity.Tab.LIST; render(); showSend() }
-            "thread" -> { tab = MainActivity.Tab.REQUESTS; render(); list.server?.requests?.firstOrNull { it.status == "info" || it.status == "open" }?.let { openThread(it) } }
+            "thread" -> { tab = MainActivity.Tab.REQUESTS; render(); list.server?.requests?.firstOrNull()?.let { openThread(it) } }
             "sent" -> { tab = MainActivity.Tab.LIST; render(); showSent() }
             null -> {}
             else -> {
