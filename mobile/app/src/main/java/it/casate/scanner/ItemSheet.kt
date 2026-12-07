@@ -177,7 +177,9 @@ private fun MainActivity.priceLine(info: StoreInfo?): View? {
     val promo = info?.promoPrice?.takeIf { it > 0 }
     val v = catalog?.volantino
     val next = if (v != null && info?.vol != null) Volantino.cardTag(v, promo != null, java.time.LocalDate.now()) else null
-    if (price == null && promo == null && next == null) return null
+    // the store that has most of it (a transfer is possible): «MARLIA ne ha 14 pz»
+    val other = info?.others.orEmpty().filter { it.second > 0 }.maxByOrNull { it.second }
+    if (price == null && promo == null && next == null && other == null) return null
     val box = ui.col()
     box.background = ui.bg(C.CARD, 18, C.LINE)
     box.setPadding(ui.dp(14), ui.dp(12), ui.dp(12), ui.dp(12))
@@ -203,6 +205,13 @@ private fun MainActivity.priceLine(info: StoreInfo?): View? {
             r2.addView(chip)
             box.addView(r2, ui.lp(top = 6))
         }
+    }
+    if (other != null) {
+        val r3 = ui.row()
+        r3.addView(ui.text("${other.first} ne ha ${n(other.second)} pz", 13f, C.VIOLET_INK, ui.bold).apply {
+            background = ui.bg(C.VIOLET_SOFT, 999); setPadding(ui.dp(10), ui.dp(5), ui.dp(10), ui.dp(5))
+        })
+        box.addView(r3, ui.lp(top = 8))
     }
     return box
 }
@@ -260,15 +269,16 @@ internal fun heroColor(k: Kind): Pair<Int, Boolean> = when (k) {
     Kind.UNKNOWN -> 0xFF475569.toInt() to false
 }
 
-private fun MainActivity.infoCard(icon: Icons.Spec, fg: Int, fill: Int, title: String, sub: String): View {
-    val c = ui.row()
-    c.background = ui.bg(fill, 16)
-    c.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
-    c.addView(ui.iconBadge(icon, Color.WHITE, fg, 36, 20, 2.2f))
-    val t = ui.col()
-    t.addView(ui.text(title, 15f, C.INK, ui.bold))
-    if (sub.isNotEmpty()) t.addView(ui.text(sub, 13f, C.MUTED), ui.lp(top = 2))
-    c.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
+private fun MainActivity.infoCard(icon: Icons.Spec, fg: Int, fill: Int, title: String, sub: String, extra: View? = null): View {
+    val c = ui.col()
+    c.background = ui.bg(fill, 18, (fg and 0x00FFFFFF) or 0x40000000)
+    c.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(14))
+    val r = ui.row()
+    r.addView(ui.icon(icon, fg, 18, 2.2f))
+    r.addView(ui.text(title, 16f, fg, ui.bold).lines(2), ui.lp(w = 0, weight = 1f, start = 8))
+    c.addView(r)
+    if (sub.isNotEmpty()) c.addView(ui.text(sub, 14f, C.INK).lines(3), ui.lp(top = 4))
+    if (extra != null) c.addView(extra, ui.lp(top = 12, h = ui.dp(46)))
     return c
 }
 
@@ -340,7 +350,7 @@ private fun MainActivity.decision(body: LinearLayout, p: Pending, info: StoreInf
     }
     noteText()
     val st = Stepper(ui, { p.boxes }, { p.boxes = it }, 1, 64, 44f, "Quanti colli?", onChange = { noteText() }, onDone = { showItem() })
-    c.addView(st.view, ui.lp(top = 14))
+    c.addView(st.view, LinearLayout.LayoutParams(ui.dp(270), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(14); gravity = Gravity.CENTER_HORIZONTAL })
     c.addView(note, ui.lp(top = 8))
     body.addView(c, ui.lp(top = 14))
 
@@ -471,17 +481,9 @@ private fun MainActivity.notAvailableBlock(body: LinearLayout, p: Pending, v: Ve
         cover != null -> "Hai scorta per $cover giorni"
         else -> ""
     } + (if (d.isNotEmpty()) (if (info != null) " · " else "") + "anche dal diretto $d" else "")
-    body.addView(infoCard(Icons.CLOCK, C.AMBER_INK, C.AMBER_SOFT, "Questa settimana nessun grossista lo ha", sub), ui.lp(top = 16))
-    val r = ui.row()
-    r.background = ui.bg(C.CARD, 16, if (p.remind) C.NAVY else C.LINE, if (p.remind) 2 else 1)
-    r.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
-    r.addView(ui.checkbox(p.remind, 24))
-    val t = ui.col()
-    t.addView(ui.text("Avvisami quando torna", 15f, C.INK, ui.bold))
-    t.addView(ui.text("Te lo riproponiamo in «Da fare»", 12f, C.MUTED), ui.lp(top = 2))
-    r.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
-    ui.tap(r, 16) { p.remind = !p.remind; showItem() }
-    body.addView(r, ui.lp(top = 10))
+    val remind = ui.button(if (p.remind) "✓ Ti avvisiamo in «Da fare»" else "Avvisami quando torna", C.CARD, if (p.remind) C.GREEN_INK else C.INK,
+        outline = if (p.remind) C.GREEN else C.LINE2, size = 15f) { p.remind = !p.remind; showItem() }
+    body.addView(infoCard(Icons.CLOCK, C.AMBER_INK, 0xFFFFF6E0.toInt(), "Questa settimana nessun grossista lo ha", sub, remind), ui.lp(top = 12))
 }
 
 /** What the purchasing office did with this item last week, in one line. */

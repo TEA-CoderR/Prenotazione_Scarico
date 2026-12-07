@@ -143,10 +143,10 @@ internal fun MainActivity.showPick(t: Transfer) {
     val head = header("Per ${Transfers.store(t.to)}", "", C.ON_NAVY_MUTED) { showTransfers() }
     root.addView(head)
     val sub = (head.getChildAt(0) as LinearLayout).let { (it.getChildAt(1) as LinearLayout) }
-    val subText = ui.text("", 12f, C.ON_NAVY_MUTED, ui.medium).oneLine()
+    val subText = ui.text("", 13f, C.MUTED, ui.medium).oneLine()
     sub.addView(subText, ui.lp(top = 2))
     val bar = View(this).apply { background = ui.bg(C.GREEN, 3) }
-    val track = FrameLayout(this).apply { background = ui.bg(C.NAVY3, 3) }
+    val track = FrameLayout(this).apply { background = ui.bg(C.LINE, 3) }
     track.addView(bar, FrameLayout.LayoutParams(0, ui.dp(6)))
     head.addView(track, ui.lp(h = ui.dp(6), top = 10))
 

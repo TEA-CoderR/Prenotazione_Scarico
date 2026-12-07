@@ -42,6 +42,16 @@ internal fun MainActivity.listTab(): View {
         ui.tap(pill, 999) { go(MainActivity.Tab.TASKS) }
         hd.addView(pill, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 8))
     }
+    // search (opens the list's search field) — same as the round button at the bottom right
+    val sr = ui.row()
+    sr.background = ui.bg(C.CARD, 16, C.LINE)
+    sr.setPadding(ui.dp(14), 0, ui.dp(8), 0)
+    sr.minimumHeight = ui.dp(48)
+    sr.addView(ui.icon(Icons.SEARCH, C.MUTED, 18, 2.2f))
+    sr.addView(ui.text("Cerca nome o codice", 15f, C.FAINT).oneLine(), ui.lp(w = 0, weight = 1f, start = 10))
+    sr.addView(ui.iconBadge(Icons.SCAN, C.BLUE_SOFT, C.BLUE_INK, 34, 18, 2.2f), ui.fixed(34, 34))
+    ui.tap(sr, 16) { finder?.openSearch() }
+    hd.addView(sr, ui.lp(top = 12))
     root.addView(hd)
 
     val find = Finder(this, "list").also { finder = it }
@@ -143,13 +153,16 @@ private fun MainActivity.lineRow(l: Line, warn: MainActivity.Check?): View {
     val c = ui.col()
     c.addView(ui.text(l.name.ifEmpty { l.ean }, 14f, C.INK, ui.bold).lines(2))
     val adv = if (l.kind == "griglia" || l.kind == "sub") Catalog.advise(catalog?.info(l.ean), packOf(l.ean)).boxes else null
+    val big = adv != null && Feedbacks.overOrder(adv, l.boxes) && l.reason.isNullOrEmpty()
+    val vol = catalog?.info(l.ean)?.vol
     val (sub, color) = when {
+        big -> "Insolito: consigliati $adv ${colli(adv!!)}" to C.RED_INK
         warn != null -> warn.text to C.AMBER_INK
         l.kind == "sub" -> ("Al posto di " + (l.origName ?: l.origEan ?: "")) to C.BLUE_INK
         l.kind == "urgent" -> ("Non in Griglia · " + (l.reason ?: "")) to C.ORANGE
         l.kind == "remind" -> "Avvisami quando torna" to C.AMBER_INK
         !l.reason.isNullOrEmpty() -> ("Motivo · " + l.reason) to C.MUTED
-        adv != null && Feedbacks.overOrder(adv, l.boxes) -> "Consigliati $adv · ne metti ${l.boxes}" to C.AMBER_INK
+        vol?.price != null && catalog?.volantino != null -> ("Volantino " + eur(vol.price) + " · dal " + Volantino.dm(catalog!!.volantino!!.start)) to C.VIOLET
         else -> (packOf(l.ean)?.let { pk -> "${n(pk)} pz/collo · ${n(pk * l.boxes)} pz" } ?: "${l.boxes} ${colli(l.boxes)}") to C.MUTED
     }
     c.addView(ui.text(sub, 12f, color).oneLine(), ui.lp(top = 3))
@@ -169,6 +182,7 @@ private fun MainActivity.lineRow(l: Line, warn: MainActivity.Check?): View {
                 .setNegativeButton("Annulla") { _, _ -> render() }.show()
         } else { change(l.copy(boxes = nb, updatedBy = api.deviceName, updatedAt = System.currentTimeMillis())) }
     })
+    if (big) st.view.background = ui.bg(C.RED_BG, 12, 0xFFF3B8B2.toInt())
     r.addView(st.view, LinearLayout.LayoutParams(ui.dp(112), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(6) })
     return r
 }

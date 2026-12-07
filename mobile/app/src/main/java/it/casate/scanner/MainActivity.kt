@@ -370,14 +370,15 @@ class MainActivity : Activity() {
             Tab.VOLANTINO -> volantinoTab()
             Tab.HISTORY -> historyTab()
         }
-        col.addView(content, ui.lp(h = 0, weight = 1f))
         val light = tab == Tab.HOME || tab == Tab.ORDERS || tab == Tab.SUPPLIERS || tab == Tab.SCAN || tab == Tab.LIST
         if (light || tab == Tab.REQUESTS) {
-            // the raised scan button sticks out of the bar over the page
-            col.clipChildren = false
-            col.addView(bottomNav())
-        }
-        statusBar(dark = !light)
+            // the bar lies over the bottom of the page: the raised scan button sticks out over the page
+            val f = FrameLayout(this)
+            f.addView(content, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply { bottomMargin = ui.dp(NAV_BAR) })
+            f.addView(bottomNav())
+            col.addView(f, ui.lp(h = 0, weight = 1f))
+        } else col.addView(content, ui.lp(h = 0, weight = 1f))
+        statusBar(dark = false)
         saveScrolls(page)
         page.removeAllViews()
         page.addView(col)
@@ -440,22 +441,22 @@ class MainActivity : Activity() {
     }
 
     /** Navy header with a back arrow, a title and a line under it (List, To do). */
+    /**
+     * Header of the inner pages (new look, light): round back button, title, a line under it.
+     * Structure kept for the pages that add to it: head(col) → row(back, col(title, sub)).
+     * Colours meant for the old navy header are mapped: yellow → amber, light grey → grey.
+     */
     internal fun header(title: String, sub: String?, subColor: Int, onBack: () -> Unit): LinearLayout {
         val head = ui.col()
-        head.setBackgroundColor(C.NAVY)
-        head.setPadding(ui.dp(14), ui.dp(12), ui.dp(18), ui.dp(14))
+        head.setBackgroundColor(C.CANVAS)
+        head.setPadding(ui.dp(16), ui.dp(14), ui.dp(18), ui.dp(12))
         val t = ui.row()
-        val b = ui.icon(Icons.BACK, Color.WHITE, 36, 2.2f).apply {
-            setPadding(ui.dp(9), ui.dp(9), ui.dp(9), ui.dp(9))
-            background = ui.bg(C.NAVY3, 10)
-            contentDescription = "Indietro"
-        }
-        ui.tap(b, 10, true) { onBack() }
-        t.addView(b, ui.fixed(36, 36))
+        t.addView(roundBack { onBack() }, ui.fixed(40, 40))
         val tc = ui.col()
-        tc.addView(ui.text(title, 18f, Color.WHITE, ui.bold).oneLine())
-        if (!sub.isNullOrEmpty()) tc.addView(ui.text(sub, 12f, subColor, ui.medium).oneLine(), ui.lp(top = 2))
-        t.addView(tc, ui.lp(w = 0, weight = 1f, start = 10))
+        tc.addView(ui.text(title, 22f, C.INK, ui.bold).apply { letterSpacing = -0.01f }.oneLine())
+        val fg = when (subColor) { C.YELLOW -> C.AMBER_INK; C.ON_NAVY_MUTED, C.ON_NAVY -> C.MUTED; else -> subColor }
+        if (!sub.isNullOrEmpty()) tc.addView(ui.text(sub, 13f, fg, ui.medium).oneLine(), ui.lp(top = 1))
+        t.addView(tc, ui.lp(w = 0, weight = 1f, start = 12))
         head.addView(t)
         return head
     }

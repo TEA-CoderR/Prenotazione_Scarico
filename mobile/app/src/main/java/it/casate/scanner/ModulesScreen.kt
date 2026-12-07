@@ -74,11 +74,24 @@ internal fun MainActivity.moduleHead(m: Module, title: String, sub: String?, onB
     return c
 }
 
-/** Bottom bar of the top-level pages: Oggi · Scansiona (raised) · Ufficio. */
+/** Height of the white bar of [bottomNav] (the page above leaves this much room). */
+internal const val NAV_BAR = 77
+/** How far the raised scan button sticks out above the bar. */
+internal const val NAV_RAISE = 30
+
+/**
+ * Bottom bar of the top-level pages: Oggi · Scansiona (raised, out of the bar over the page) · Ufficio.
+ * It is laid over the bottom of the page (see MainActivity.render): the strip above the bar is see-through.
+ */
 internal fun MainActivity.bottomNav(): View {
+    val wrap = FrameLayout(this)
+    val bg = ui.col()
+    bg.addView(View(this).apply { setBackgroundColor(C.LINE) }, ui.lp(h = ui.dp(1)))
+    bg.addView(View(this).apply { setBackgroundColor(C.CARD) }, ui.lp(h = 0, weight = 1f))
+    bg.isClickable = true      // the bar itself takes the touches (not the page under it)
+    wrap.addView(bg, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(NAV_BAR), Gravity.BOTTOM))
     val bar = ui.row(Gravity.TOP)
-    bar.setBackgroundColor(C.CARD)
-    bar.setPadding(ui.dp(24), ui.dp(8), ui.dp(24), 0)
+    bar.setPadding(ui.dp(24), ui.dp(9), ui.dp(24), 0)
     fun item(icon: Icons.Spec, label: String, on: Boolean, badge: Int, onClick: () -> Unit): View {
         val c = ui.col()
         c.gravity = Gravity.CENTER_HORIZONTAL
@@ -86,7 +99,7 @@ internal fun MainActivity.bottomNav(): View {
         if (on) pill.background = ui.bg(C.BLUE_SOFT, 999)
         pill.addView(ui.icon(icon, if (on) C.BLUE_INK else C.MUTED, 22, 2f), FrameLayout.LayoutParams(ui.dp(22), ui.dp(22), Gravity.CENTER))
         if (badge > 0) pill.addView(ui.text("$badge", 10f, Color.WHITE, ui.bold).apply {
-            gravity = Gravity.CENTER; background = ui.bg(C.RED, 999); setPadding(ui.dp(4), 0, ui.dp(4), 0)
+            gravity = Gravity.CENTER; background = ui.bg(0xFFE5484D.toInt(), 999); setPadding(ui.dp(4), 0, ui.dp(4), 0); minWidth = ui.dp(16)
         }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, ui.dp(16), Gravity.TOP or Gravity.END).apply { marginEnd = ui.dp(10) })
         c.addView(pill, LinearLayout.LayoutParams(ui.dp(64), ui.dp(30)))
         c.addView(ui.text(label, 11f, if (on) C.INK else C.MUTED, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 4))
@@ -95,26 +108,23 @@ internal fun MainActivity.bottomNav(): View {
         return c
     }
     bar.addView(item(Icons.HOME, "Oggi", tab == MainActivity.Tab.HOME, 0) { go(MainActivity.Tab.HOME) }, ui.lp(w = 0, weight = 1f))
-    // the yellow key scans everywhere; the raised button opens DETERSIVI (design: 64 dp, out of the bar)
+    // under the raised button: only its label
     val mid = ui.col()
     mid.gravity = Gravity.CENTER_HORIZONTAL
-    mid.clipChildren = false
+    mid.addView(ui.text("Scansiona", 11f, if (tab == MainActivity.Tab.SCAN) C.INK else C.MUTED, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 64 - NAV_RAISE - 9 + 4))
+    bar.addView(mid, ui.lp(w = 0, weight = 1f))
+    val toRead = Requests.counts(list.server?.requests.orEmpty())[Requests.Filter.TODO] ?: 0
+    bar.addView(item(Icons.CHAT, "Ufficio", tab == MainActivity.Tab.REQUESTS, toRead) { reqFilter = null; go(MainActivity.Tab.REQUESTS) }, ui.lp(w = 0, weight = 1f))
+    wrap.addView(bar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(NAV_BAR - 1), Gravity.BOTTOM))
+    // the yellow key scans everywhere; the button opens DETERSIVI
     val b = FrameLayout(this)
     b.background = ui.bg(C.BLUE, 22)
     b.elevation = ui.dpf(8f)
     b.addView(ui.icon(Icons.SCAN, Color.WHITE, 30, 2.2f), FrameLayout.LayoutParams(ui.dp(30), ui.dp(30), Gravity.CENTER))
-    mid.addView(b, LinearLayout.LayoutParams(ui.dp(64), ui.dp(64)).apply { topMargin = -ui.dp(30) })
-    mid.addView(ui.text("Scansiona", 11f, if (tab == MainActivity.Tab.SCAN) C.INK else C.MUTED, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 4))
-    mid.contentDescription = "Scansiona"
-    ui.tap(mid, 16) { go(MainActivity.Tab.SCAN) }
-    bar.addView(mid, ui.lp(w = 0, weight = 1f))
-    val toRead = Requests.counts(list.server?.requests.orEmpty())[Requests.Filter.TODO] ?: 0
-    bar.addView(item(Icons.CHAT, "Ufficio", tab == MainActivity.Tab.REQUESTS, toRead) { reqFilter = null; go(MainActivity.Tab.REQUESTS) }, ui.lp(w = 0, weight = 1f))
-    bar.clipChildren = false
-    val wrap = ui.col()
-    wrap.clipChildren = false
-    wrap.addView(View(this).apply { setBackgroundColor(C.LINE) }, ui.lp(h = ui.dp(1)))
-    wrap.addView(bar, ui.lp(h = ui.dp(76)))
+    b.contentDescription = "Scansiona"
+    ui.tap(b, 22, true) { go(MainActivity.Tab.SCAN) }
+    wrap.addView(b, FrameLayout.LayoutParams(ui.dp(64), ui.dp(64), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+    wrap.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(NAV_BAR + NAV_RAISE), Gravity.BOTTOM)
     return wrap
 }
 

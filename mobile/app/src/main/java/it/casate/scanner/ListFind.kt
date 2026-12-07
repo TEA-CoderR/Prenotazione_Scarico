@@ -244,6 +244,8 @@ internal class Finder(private val a: MainActivity, private val key: String) {
 
     /** Back key: closes the search first. */
     fun back(): Boolean { if (!open) return false; close(); return true }
+    /** Opens the search field (the search row at the top of a page). */
+    fun openSearch() { if (!open) expand() }
 
     /** The list moved: the button comes back (and goes away again 2 s after the list stops). */
     private fun appear() {

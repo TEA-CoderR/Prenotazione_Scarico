@@ -11,10 +11,11 @@ sleep 1
 adb reverse tcp:8080 tcp:8080
 timeout 120 adb install -r -g "$APK"
 adb shell settings put global window_animation_scale 0
+adb shell settings put global hide_error_dialogs 1
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 start() { timeout 40 adb shell am start -S -W -n $PKG/it.casate.scanner.MainActivity --es pairUrl http://127.0.0.1:8080 "$@" > /dev/null; }
-shot() { sleep "${2:-5}"; timeout 20 adb exec-out screencap -p > "$OUT/$1.png"; echo "shot $1"; }
+shot() { sleep "${2:-5}"; adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1; sleep 1; timeout 20 adb exec-out screencap -p > "$OUT/$1.png"; echo "shot $1"; }
 start --es page home; sleep 8            # first start: pairs, downloads the catalog
 start --es page home;       shot 01-oggi
 start --es page orders;     shot 02-ordini

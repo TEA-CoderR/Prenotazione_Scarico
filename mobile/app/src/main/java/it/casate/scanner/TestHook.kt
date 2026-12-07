@@ -21,6 +21,7 @@ internal fun MainActivity.testHook(i: Intent?) {
     fun open() {
         when (page) {
             "transfers" -> { tab = MainActivity.Tab.HOME; showTransfers() }
+            "history" -> { tab = MainActivity.Tab.SCAN; openHistory() }
             "send" -> { tab = MainActivity.Tab.LIST; render(); showSend() }
             "sent" -> { tab = MainActivity.Tab.LIST; render(); showSent() }
             null -> {}
