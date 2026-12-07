@@ -250,6 +250,8 @@ class MainActivity : Activity() {
         makeSink()
         setContentView(root)
         window.navigationBarColor = Color.WHITE
+        // no grey scrim over the white bottom bars (gesture navigation)
+        if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         if (api.paired) {
             catalog = api.loadCatalog()
             useImageUrl()
