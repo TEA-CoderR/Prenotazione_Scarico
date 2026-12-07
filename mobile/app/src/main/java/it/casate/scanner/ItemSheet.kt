@@ -519,7 +519,7 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
         Kind.ORDER, Kind.SUBSTITUTE -> {
             val b = adv.boxes
             val inIt = inList != null && inList.boxes > 0
-            val need = needsWhy(p, info, adv)
+            val need = p.boxes > 0 && needsWhy(p, info, adv)
             var chip: View? = null
             if (b != null) {
                 val ch = ui.row()
@@ -541,7 +541,8 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
                 val pcs = pack?.let { " = ${n(it * p.boxes)} pz" } ?: ""
                 val withPack = info?.copy(pack = pack) ?: pack?.let { StoreInfo(pack = it) }
                 val cover = Catalog.coverAfter(withPack, p.boxes)?.let { " · arrivi a ~${Catalog.months(it)}" } ?: ""
-                note.text = "${p.boxes} ${colli(p.boxes)}$pcs$cover"
+                note.text = if (p.boxes == 0) "0 colli · " + (if (inIt) "lo togli dalla lista" else "non lo ordini")
+                    else "${p.boxes} ${colli(p.boxes)}$pcs$cover"
             }
             noteText()
             if (need) line(if (b == 0) "Il sistema non lo consiglia · aggiungendolo ti chiediamo il motivo"
@@ -553,7 +554,9 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
                 v.kind == Kind.SUBSTITUTE -> "Ordina il nuovo"
                 else -> "Aggiungi in lista"
             }
-            val main = ui.primary(label, if (need) 0xFFB45309.toInt() else if (v.kind == Kind.SUBSTITUTE) C.BLUE else C.NAVY, true,
+            // 0 = take it out of the list (red) / don't order it
+            val main = if (p.boxes == 0) zeroButton(inIt) { if (inIt) { removeLine(target); done("Tolto dalla lista: ${name.take(36)}") } else done(null) }
+            else ui.primary(label, if (need) 0xFFB45309.toInt() else if (v.kind == Kind.SUBSTITUTE) C.BLUE else C.NAVY, true,
                 if (same) Icons.CHECK else Icons.PLUS) {
                 // ask again only if the decision changed since the saved reason
                 val saved = inList?.reason
@@ -571,8 +574,8 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
                     }
                 }
             }
-            stepRow(1, { noteText() }, main)
-            foot("Riscansiona: +1 collo", if (inIt) ({ removeLine(target); done("Tolto dalla lista: ${name.take(36)}") }) else null)
+            stepRow(0, { noteText() }, main)
+            foot("Riscansiona lo stesso articolo: +1 collo", null)
         }
         Kind.URGENT_ONLY -> {
             if (Requests.eligible(v)) {
@@ -591,10 +594,12 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
             head("Colli urgenti dai grossisti", null)
             line("Solo se non arriva in tempo " + (if (d.isNotEmpty()) "da $d" else "dal fornitore diretto"))
             val note = line("", C.INK, 12f, bold = true)
-            val upd = { note.text = "${p.boxes} ${colli(p.boxes)}" + (pack?.let { " = ${n(it * p.boxes)} pz" } ?: "") +
+            val upd = { note.text = if (p.boxes == 0) "0 colli · " + (if (inIt) "lo togli dalla lista" else "non serve") else
+                "${p.boxes} ${colli(p.boxes)}" + (pack?.let { " = ${n(it * p.boxes)} pz" } ?: "") +
                 (if (info != null && (info.stock ?: 0.0) <= 0) " · lo scaffale è vuoto" else "") }
             upd()
-            val main = ui.primary(if (inIt) "Salva urgenza" else "Ordina urgenza", C.ORANGE, true, Icons.BOLT) {
+            val main = if (p.boxes == 0) zeroButton(inIt) { if (inIt) { removeLine(target); done("Tolto dalla lista") } else done(null) }
+            else ui.primary(if (inIt) "Salva urgenza" else "Ordina urgenza", C.ORANGE, true, Icons.BOLT) {
                 val it = v.item!!
                 fun save(why: String) {
                     change(Line(it.ean, it.name.take(120), p.boxes, "urgent", reason = why.take(120), updatedBy = api.deviceName, updatedAt = System.currentTimeMillis()))
@@ -606,8 +611,7 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
                     "Si ordina dal fornitore diretto" + (if (d.isNotEmpty()) " $d" else "") + " · dai grossisti DETERSIVI solo se urgente",
                     C.ORANGE, C.ORANGE_SOFT, C.ORANGE, URGENT_REASONS, onStock = null) { r -> save(r) }
             }
-            stepRow(1, upd, main)
-            foot(null, if (inIt) ({ removeLine(target); done("Tolto dalla lista") }) else null)
+            stepRow(0, upd, main)
         }
         Kind.NOT_AVAILABLE -> {
             requestEdit(target, name, v)?.let { c.addView(it, ui.lp(bottom = 12)) }
@@ -653,6 +657,11 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
     }
     return c
 }
+
+/** The main button at 0 boxes: red «Togli dalla lista» when it is in the list, otherwise just close. */
+private fun MainActivity.zeroButton(inList: Boolean, onClick: () -> Unit): View =
+    if (inList) ui.primary("Togli dalla lista", C.RED, true, Icons.CLOSE) { onClick() }
+    else ui.button("Non ordinare", C.CARD, C.INK, outline = C.LINE2, size = 16f) { onClick() }
 
 /** Puts the item in the list as decided on the card. Returns the line to flash, or null. */
 private fun MainActivity.commit(p: Pending, target: String, name: String): String? {

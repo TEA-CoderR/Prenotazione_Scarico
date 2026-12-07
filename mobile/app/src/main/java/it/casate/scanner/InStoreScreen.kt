@@ -153,8 +153,9 @@ internal fun MainActivity.monthBars(months: List<Double>, height: Int = 96): Vie
     for ((i, v) in months.withIndex()) {
         val col = ui.col()
         col.gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
-        col.addView(ui.num(if (v > 0) n(v) else "", 9f, C.MUTED).apply { gravity = Gravity.CENTER })
-        val h = (v / max * (height - 32)).toInt().coerceAtLeast(if (v > 0) 3 else 1)
+        col.addView(ui.text(if (v > 0) n(Math.round(v).toDouble()) else "0", 11f, if (i == months.size - 1) C.BLUE else if (v > 0) C.INK else C.FAINT, ui.bold)
+            .apply { gravity = Gravity.CENTER; maxLines = 1 })
+        val h = (v / max * (height - 36)).toInt().coerceAtLeast(if (v > 0) 3 else 1)
         val bar = View(this).apply { background = ui.bg(if (i == months.size - 1) C.BLUE else 0xFFC9D7FF.toInt(), 3) }
         col.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(h)).apply { topMargin = ui.dp(2) })
         val m = ((now - 1 - (months.size - 1 - i)) % 12 + 12) % 12
