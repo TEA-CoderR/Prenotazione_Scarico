@@ -27,30 +27,22 @@ internal fun MainActivity.listTab(): View {
     val v = list.server
     val sent = list.submitted && !list.changedSinceSubmit
 
-    // one line of header: back · week · articles / boxes / deadline · «n da contare»
-    val head = ui.row()
-    head.setBackgroundColor(C.NAVY)
-    head.setPadding(ui.dp(12), ui.dp(10), ui.dp(14), ui.dp(10))
-    val b = ui.icon(Icons.BACK, Color.WHITE, 34, 2.2f).apply {
-        setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8)); background = ui.bg(C.NAVY3, 10); contentDescription = "Indietro"
-    }
-    ui.tap(b, 10, true) { go(MainActivity.Tab.SCAN) }
-    head.addView(b, ui.fixed(34, 34))
-    val tc = ui.col()
-    tc.addView(ui.text("Lista " + (v?.week?.let { weekNo(it).lowercase() } ?: ""), 17f, Color.WHITE, ui.bold).oneLine())
-    val sub = listOfNotNull("${list.ordered.size} articoli", "${list.boxes} colli",
-        if (list.urgent > 0) "${list.urgent} non in Griglia" else null,
-        v?.let { "chiude " + shortDay(it.deadline) }).joinToString(" · ")
-    tc.addView(ui.text(sub, 12f, C.ON_NAVY_MUTED).oneLine(), ui.lp(top = 1))
-    head.addView(tc, ui.lp(w = 0, weight = 1f, start = 10))
+    // header (new look): back · DETERSIVI, Lista / Volantino / Storico, title and the numbers of the list
+    root.addView(detTabs(0))
+    val hd = ui.col()
+    hd.setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(6))
+    hd.addView(ui.text("Lista " + (v?.week?.let { weekNo(it).lowercase() } ?: ""), 28f, C.INK, ui.bold).apply { letterSpacing = -0.02f }.oneLine())
+    val sub = listOfNotNull(v?.let { "chiude " + shortDay(it.deadline) }, "${list.ordered.size} articoli", "${list.boxes} colli",
+        if (list.urgent > 0) "${list.urgent} non in Griglia" else null).joinToString(" · ")
+    hd.addView(ui.text(sub, 13f, C.MUTED).oneLine(), ui.lp(top = 2))
     if (toCount.size > 0 && !sent) {
-        val pill = ui.text("${toCount.size} da contare", 12f, C.YELLOW, ui.bold).apply {
-            background = ui.bg(0xFF4A3A10.toInt(), 999); setPadding(ui.dp(10), ui.dp(5), ui.dp(10), ui.dp(5))
+        val pill = ui.text("${toCount.size} da contare", 12f, C.AMBER_INK, ui.bold).apply {
+            background = ui.bg(0xFFFFF3D6.toInt(), 999); setPadding(ui.dp(10), ui.dp(5), ui.dp(10), ui.dp(5))
         }
-        ui.tap(pill, 999, true) { go(MainActivity.Tab.TASKS) }
-        head.addView(pill, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
+        ui.tap(pill, 999) { go(MainActivity.Tab.TASKS) }
+        hd.addView(pill, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 8))
     }
-    root.addView(head)
+    root.addView(hd)
 
     val find = Finder(this, "list").also { finder = it }
     val body = ui.col()
@@ -69,26 +61,34 @@ internal fun MainActivity.listTab(): View {
     }
     for ((k, lines) in groups) {
         val check = k == Sections.Kind.CHECK
+        val sec = ui.col()
+        sec.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), 0)
         val h = ui.row()
-        h.setBackgroundColor(if (check) 0xFFFFF8E6.toInt() else C.CANVAS)
-        h.setPadding(ui.dp(16), ui.dp(9), ui.dp(14), ui.dp(6))
+        h.setPadding(ui.dp(8), ui.dp(6), ui.dp(6), ui.dp(8))
         val boxes = lines.sumOf { it.boxes }
-        h.addView(ui.text(k.title.uppercase() + " · ${lines.size}", 12f, if (check) C.AMBER_INK else C.MUTED, ui.bold)
+        h.addView(ui.text(k.title.uppercase(), 12f, if (check) C.AMBER_INK else C.MUTED, ui.bold)
             .apply { letterSpacing = 0.06f }, ui.lp(w = 0, weight = 1f))
-        if (boxes > 0) h.addView(ui.text("$boxes ${colli(boxes)}", 12f, C.MUTED))
+        h.addView(ui.text("${lines.size}" + (if (boxes > 0) " · $boxes ${colli(boxes)}" else ""), 12f, C.MUTED, ui.bold))
         val closed = k in folded
         h.addView(ui.icon(if (closed) Icons.NEXT else Icons.DOWN, C.MUTED, 16, 2.2f), ui.fixed(16, 16, 8))
-        ui.tap(h, 0) {
+        ui.tap(h, 8) {
             if (!folded.remove(k)) folded.add(k)
             api.listFolded = folded.joinToString(",") { it.name }.ifEmpty { "-" }
             render()
         }
-        body.addView(find.group(h))
+        sec.addView(h)
+        val card = ui.col()
+        card.background = ui.bg(C.CARD, 18, if (check) C.AMBER_LINE else C.LINE)
+        card.clipToOutline = true
+        card.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        sec.addView(card)
+        body.addView(find.group(sec))
         // a closed section is still searched: its lines show up only while searching
-        for (l in lines) {
-            body.addView(find.row(lineRow(l, warn[l.ean]), l.name, l.ean, l.origName, l.origEan, l.reason, k.title, folded = closed))
-            body.addView(find.sep(ui.divider(68)))
+        for ((i, l) in lines.withIndex()) {
+            if (i > 0) card.addView(find.sep(ui.divider(68)))
+            card.addView(find.row(lineRow(l, warn[l.ean]), l.name, l.ean, l.origName, l.origEan, l.reason, k.title, folded = closed))
         }
+        if (closed && find.query.isBlank()) card.visibility = View.GONE
     }
     val last = list.fromLastWeek()
     if (last.isNotEmpty() && !sent) {
@@ -109,18 +109,27 @@ internal fun MainActivity.listTab(): View {
     }
     root.addView(find.host(ScrollView(this).keep("list").apply { addView(body) }), ui.lp(h = 0, weight = 1f))
 
-    // one button: its text says the state of the list
+    // dark bar (design «Rivedi e invia · 74 colli»): its text says the state of the list
     val bar = ui.col()
-    bar.setBackgroundColor(C.CARD)
-    bar.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(12))
-    when {
-        sent && v?.list?.status == "ordered" -> bar.addView(ui.primary("Ordinata dall'ufficio acquisti", C.GREEN, false, Icons.CHECK) {})
-        sent -> bar.addView(ui.primary("Inviata " + dayTime(v!!.list!!.submittedAt) + " · modificabile fino a " + shortDay(v.deadline),
-            C.GREEN, false, Icons.CHECK) {})
-        else -> bar.addView(ui.primary(if (list.submitted) "Invia le modifiche · ${list.boxes} colli" else "Invia la lista · ${list.boxes} colli",
-            if (list.submitted) C.AMBER_INK else C.BLUE, list.ordered.isNotEmpty(), Icons.SEND,
-            whyDisabled = { toast("La lista è vuota") }) { confirmSend() })
+    bar.setPadding(ui.dp(14), ui.dp(8), ui.dp(14), ui.dp(10))
+    val sendBar = ui.row()
+    sendBar.minimumHeight = ui.dp(56)
+    sendBar.setPadding(ui.dp(18), 0, ui.dp(10), 0)
+    val (label, fill, enabled) = when {
+        sent && v?.list?.status == "ordered" -> Triple("Ordinata dall'ufficio", C.GREEN, false)
+        sent -> Triple("Inviata " + dayTime(v!!.list!!.submittedAt), C.GREEN, false)
+        list.submitted -> Triple("Invia le modifiche", C.AMBER_INK, list.ordered.isNotEmpty())
+        else -> Triple("Rivedi e invia", C.NAVY, list.ordered.isNotEmpty())
     }
+    sendBar.background = ui.bg(if (list.ordered.isEmpty() && !sent) 0xFF9AA3B5.toInt() else fill, 18)
+    sendBar.elevation = ui.dpf(6f)
+    sendBar.addView(ui.text(label, 16f, Color.WHITE, ui.bold).oneLine(), ui.lp(w = 0, weight = 1f))
+    sendBar.addView(ui.text("${list.boxes} ${colli(list.boxes)}", 14f, Color.WHITE, ui.bold).apply {
+        background = ui.bg(if (fill == C.NAVY) C.BLUE else 0x33FFFFFF, 999); setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6))
+    })
+    sendBar.contentDescription = label
+    ui.tap(sendBar, 18, true) { if (enabled) showSend() else if (list.ordered.isEmpty()) toast("La lista è vuota") }
+    bar.addView(sendBar)
     root.addView(bar)
     return root
 }
@@ -128,12 +137,11 @@ internal fun MainActivity.listTab(): View {
 /** One line: photo, name, what it is (or why to check it), − n + in place. Tap = its card. */
 private fun MainActivity.lineRow(l: Line, warn: MainActivity.Check?): View {
     val r = ui.row()
-    r.setBackgroundColor(C.CARD)
-    r.setPadding(ui.dp(14), ui.dp(8), ui.dp(10), ui.dp(8))
+    r.setPadding(ui.dp(12), ui.dp(10), ui.dp(8), ui.dp(10))
     val left = ui.row()
-    left.addView(ui.photo(l.ean, l.name, 42, lineColor(l.kind)))
+    left.addView(ui.photo(l.ean, l.name, 44, C.MUTED, 0xFFF1F4F8.toInt()))
     val c = ui.col()
-    c.addView(ui.text(l.name.ifEmpty { l.ean }, 14f, C.INK, ui.medium).lines(2))
+    c.addView(ui.text(l.name.ifEmpty { l.ean }, 14f, C.INK, ui.bold).lines(2))
     val adv = if (l.kind == "griglia" || l.kind == "sub") Catalog.advise(catalog?.info(l.ean), packOf(l.ean)).boxes else null
     val (sub, color) = when {
         warn != null -> warn.text to C.AMBER_INK
@@ -153,7 +161,7 @@ private fun MainActivity.lineRow(l: Line, warn: MainActivity.Check?): View {
         return r
     }
     var nb = l.boxes
-    val st = Stepper(ui, { nb }, { nb = it }, 0, 36, 16f, l.name.ifEmpty { l.ean }, onChange = {}, onDone = {
+    val st = Stepper(ui, { nb }, { nb = it }, 0, 40, 17f, l.name.ifEmpty { l.ean }, onChange = {}, onDone = {
         if (nb == l.boxes) return@Stepper
         if (nb <= 0) {
             AlertDialog.Builder(this).setTitle("Togliere dalla lista?").setMessage(l.name)
@@ -175,7 +183,7 @@ private fun MainActivity.confirmSend() {
         .setPositiveButton("Invia") { _, _ -> submit() }.setNegativeButton("Annulla", null).show()
 }
 
-private fun MainActivity.submit() {
+internal fun MainActivity.submit(after: () -> Unit = { render() }) {
     val wait = AlertDialog.Builder(this).setMessage("Invio in corso…").setCancelable(false).show()
     io.execute {
         val r = runCatching {
@@ -193,8 +201,7 @@ private fun MainActivity.submit() {
                 list.server = r.getOrNull()
                 offline = false
                 beep(Kind.ORDER)
-                toast("Lista inviata")
-                render()
+                after()
             } else if (e is ApiError && e.status == 401) unpaired()
             else AlertDialog.Builder(this).setTitle("Non inviata")
                 .setMessage(if (e is ApiError) (e.message ?: e.code) else "Nessuna connessione: la lista resta salvata, riprova con il Wi-Fi.")

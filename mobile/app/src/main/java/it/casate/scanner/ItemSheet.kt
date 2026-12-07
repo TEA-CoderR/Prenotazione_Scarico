@@ -67,7 +67,7 @@ internal fun MainActivity.showItem() {
     if (p.mode == 1 && sys != null) return stockChoices(p, target, name, sys)
 
     val body = ui.col()
-    body.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(16))
+    body.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(16))
     val hero = heroBand(v, adv)
 
     // the product (for a substitute: the old one crossed out, then the new one)
@@ -98,6 +98,8 @@ internal fun MainActivity.showItem() {
         body.addView(ui.icon(Icons.DOWN, C.BLUE, 20, 2.4f), LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = ui.dp(6); bottomMargin = ui.dp(6) })
     }
     val pr = ui.row()
+    pr.background = ui.bg(C.CARD, 18, if (v.kind == Kind.SUBSTITUTE) C.BLUE else C.LINE, if (v.kind == Kind.SUBSTITUTE) 2 else 1)
+    pr.setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(14))
     pr.addView(ui.photo(item?.ean ?: p.scan, name, 64, if (v.kind == Kind.NOT_AVAILABLE) C.AMBER_INK else kindColor(v.kind)))
     val pc = ui.col()
     if (v.kind == Kind.SUBSTITUTE) pc.addView(ui.text("ORDINA QUESTO AL SUO POSTO", 10f, C.BLUE, ui.bold))
@@ -161,7 +163,8 @@ internal fun MainActivity.showItem() {
     if (Requests.eligible(v)) requestBlock(body, target)
     lastWeekLine(target)?.let { body.addView(it, ui.lp(top = 14)) }
 
-    sheet.show(hero, body, actions(p, v, target, item, info, sys, adv, inList, rep), animate = p.fresh)
+    val hc = heroColor(v.kind)
+    sheet.show(hero, body, actions(p, v, target, item, info, sys, adv, inList, rep), animate = p.fresh, color = hc.first, darkIcons = hc.second)
     p.fresh = false
 }
 
@@ -176,13 +179,12 @@ private fun MainActivity.priceLine(info: StoreInfo?): View? {
     val next = if (v != null && info?.vol != null) Volantino.cardTag(v, promo != null, java.time.LocalDate.now()) else null
     if (price == null && promo == null && next == null) return null
     val box = ui.col()
-    box.background = ui.bg(C.CARD, 12, C.LINE)
-    box.setPadding(ui.dp(12), ui.dp(9), ui.dp(12), ui.dp(9))
+    box.background = ui.bg(C.CARD, 18, C.LINE)
+    box.setPadding(ui.dp(14), ui.dp(12), ui.dp(12), ui.dp(12))
     val pr = ui.row()
-    pr.addView(ui.icon(Icons.TAG, C.MUTED, 16, 2f))
-    pr.addView(ui.text("Prezzo ", 12f, C.MUTED), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
+    pr.addView(ui.text("Prezzo  ", 15f, C.MUTED), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
     if (price != null) {
-        val sale = ui.num(eur(price), 15f)
+        val sale = ui.num(eur(price), 16f)
         if (promo != null) ui.struck(sale).setTextColor(C.FAINT)
         pr.addView(sale)
     }
@@ -191,7 +193,9 @@ private fun MainActivity.priceLine(info: StoreInfo?): View? {
     box.addView(pr)
     if (next != null) {
         val vp = info!!.vol!!.price?.takeIf { it > 0 }
-        val chip = ui.chip("VOLANTINO" + (if (vp != null) " " + eur(vp) else "") + " · " + next.first, Color.WHITE, C.VIOLET, 12f)
+        val chip = ui.chip("VOLANTINO" + (if (vp != null) " " + eur(vp) else "") + " · " + next.first, Color.WHITE, C.VIOLET, 12f).apply {
+            background = ui.bg(C.VIOLET, 999); setPadding(ui.dp(10), ui.dp(5), ui.dp(10), ui.dp(5))
+        }
         if (promo == null) pr.addView(chip)
         else {
             val r2 = ui.row()
@@ -219,15 +223,41 @@ private fun MainActivity.heroBand(v: Verdict, adv: Advice?): View {
         Kind.DIRECT_ONLY -> Hero(C.RED, Color.WHITE, 0xFFFFD9D4.toInt(), Icons.BAN, "Non in Griglia", "Nessun grossista DETERSIVI lo ha")
         Kind.UNKNOWN -> Hero(0xFF475569.toInt(), Color.WHITE, 0xFFE2E8F0.toInt(), Icons.INFO, "Sconosciuto", "Non è in Griglia né nei listini dei grossisti")
     }
+    val c = ui.col()
+    c.setBackgroundColor(h.bg)
+    c.setPadding(ui.dp(18), ui.dp(10), ui.dp(18), ui.dp(40))
+    val light = h.fg != Color.WHITE
+    // close · module and week
+    val top = ui.row()
+    val x = ui.icon(Icons.CLOSE, h.fg, 36, 2.4f).apply {
+        setPadding(ui.dp(9), ui.dp(9), ui.dp(9), ui.dp(9)); background = ui.circle(if (light) 0x1A000000 else 0x33FFFFFF); contentDescription = "Chiudi"
+    }
+    ui.tap(x, 18, !light) { sheet.back() }
+    top.addView(x, ui.fixed(36, 36))
+    top.addView(View(this), ui.lp(w = 0, h = 1, weight = 1f))
+    val wk = list.server?.week?.let { weekNo(it).lowercase() }.orEmpty()
+    top.addView(ui.text("DETERSIVI" + (if (wk.isNotEmpty()) " · $wk" else ""), 12f, h.fg, ui.bold).apply {
+        background = ui.bg(if (light) 0x1F000000 else 0x29000000, 999); setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6))
+    })
+    c.addView(top)
     val r = ui.row()
-    r.setBackgroundColor(h.bg)
-    r.setPadding(ui.dp(18), ui.dp(16), ui.dp(18), ui.dp(18))
-    r.addView(ui.iconBadge(h.icon, if (h.fg == Color.WHITE) 0x2EFFFFFF else 0x59FFFFFF, h.fg, 52, 28, 2.6f))
+    r.addView(ui.iconBadge(h.icon, if (light) 0xE62B1A00.toInt() else Color.WHITE, if (light) h.bg else h.bg, 44, 24, 2.8f))
     val t = ui.col()
-    t.addView(ui.text(h.title, 26f, h.fg, ui.bold).apply { letterSpacing = -0.01f }.oneLine())
-    t.addView(ui.text(h.line, 14f, h.sub).lines(2), ui.lp(top = 3))
-    r.addView(t, ui.lp(w = 0, weight = 1f, start = 14))
-    return r
+    t.addView(ui.text(h.title, 30f, h.fg, ui.bold).apply { letterSpacing = -0.02f; includeFontPadding = false }.oneLine())
+    t.addView(ui.text(h.line, 14f, h.sub).lines(2), ui.lp(top = 4))
+    r.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
+    c.addView(r, ui.lp(top = 10))
+    return c
+}
+
+/** Status bar colour of the verdict band (and whether its icons are dark). */
+internal fun heroColor(k: Kind): Pair<Int, Boolean> = when (k) {
+    Kind.ORDER -> C.GREEN to false
+    Kind.SUBSTITUTE -> C.BLUE to false
+    Kind.NOT_AVAILABLE -> C.AMBER to true
+    Kind.URGENT_ONLY -> C.ORANGE to false
+    Kind.DIRECT_ONLY -> C.RED to false
+    Kind.UNKNOWN -> 0xFF475569.toInt() to false
 }
 
 private fun MainActivity.infoCard(icon: Icons.Spec, fg: Int, fill: Int, title: String, sub: String): View {
@@ -501,8 +531,8 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
             hint.addView(ui.text("Riscansiona lo stesso articolo: +1 collo", 12f, C.MUTED), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
             c.addView(hint, ui.lp(bottom = 10))
             pair(if (inIt) ui.button("Togli", 0, C.RED_INK, size = 15f) { removeLine(target); done("Tolto dalla lista: ${name.take(36)}") }
-                else ui.button("Annulla", 0, C.INK, size = 15f) { done(null) },
-                ui.primary(label, if (need) 0xFFB45309.toInt() else if (v.kind == Kind.SUBSTITUTE) C.BLUE else C.GREEN, true,
+                else ui.button("Annulla", C.CARD, C.INK, outline = C.LINE2, size = 15f) { done(null) },
+                ui.primary(label, if (need) 0xFFB45309.toInt() else C.NAVY, true,
                     if (inIt && inList!!.boxes == p.boxes) Icons.CHECK else Icons.PLUS) {
                     // ask again only if the decision changed since the saved reason
                     val saved = inList?.reason
@@ -639,7 +669,8 @@ private fun MainActivity.stockChoices(p: Pending, ean: String, name: String, sys
     val foot = ui.col()
     foot.setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(16))
     foot.addView(ui.button("Annulla", 0, C.INK, size = 15f) { p.mode = 0; showItem() }, ui.lp(h = ui.dp(52)))
-    sheet.show(heroBand(p.verdict, null), body, foot)
+    val hc = heroColor(p.verdict.kind)
+    sheet.show(heroBand(p.verdict, null), body, foot, color = hc.first, darkIcons = hc.second)
 }
 
 private fun MainActivity.commitWithReason(p: Pending, ean: String, name: String, reason: String): String? {

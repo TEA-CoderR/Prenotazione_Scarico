@@ -363,7 +363,7 @@ class MainActivity : Activity() {
             Tab.HOME -> homeTab()
             Tab.ORDERS -> ordersTab()
             Tab.SUPPLIERS -> suppliersTab()
-            Tab.SCAN -> scanTab()
+            Tab.SCAN -> detHome()
             Tab.LIST -> listTab()
             Tab.TASKS -> tasksTab()
             Tab.REQUESTS -> requestsTab()
@@ -371,8 +371,12 @@ class MainActivity : Activity() {
             Tab.HISTORY -> historyTab()
         }
         col.addView(content, ui.lp(h = 0, weight = 1f))
-        val light = tab == Tab.HOME || tab == Tab.ORDERS || tab == Tab.SUPPLIERS
-        if (light || tab == Tab.REQUESTS) col.addView(bottomNav())
+        val light = tab == Tab.HOME || tab == Tab.ORDERS || tab == Tab.SUPPLIERS || tab == Tab.SCAN || tab == Tab.LIST
+        if (light || tab == Tab.REQUESTS) {
+            // the raised scan button sticks out of the bar over the page
+            col.clipChildren = false
+            col.addView(bottomNav())
+        }
         statusBar(dark = !light)
         saveScrolls(page)
         page.removeAllViews()

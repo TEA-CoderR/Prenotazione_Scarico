@@ -192,10 +192,13 @@ class Stepper(private val ui: Ui, private val get: () -> Int, private val set: (
               private val size: Int, private val numSize: Float, private val title: String,
               private val onChange: () -> Unit, private val onDone: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
-    val num: TextView = ui.num("${get()}", numSize).apply { gravity = Gravity.CENTER }
+    val num: TextView = ui.text("${get()}", numSize, C.INK, ui.bold).apply { gravity = Gravity.CENTER; includeFontPadding = false }
     val view: LinearLayout = ui.row()
+    /** Small stepper of the list rows: one outlined pill (− n +); big one: two outlined keys. */
+    private val compact = size <= 40
 
     init {
+        if (compact) view.background = ui.bg(C.CARD, 12, C.LINE2)
         view.addView(key(Icons.MINUS, -1, false), LinearLayout.LayoutParams(ui.dp(size), ui.dp(size)))
         val mid = FrameLayout(view.context)
         mid.addView(num, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER))
@@ -221,8 +224,8 @@ class Stepper(private val ui: Ui, private val get: () -> Int, private val set: (
 
     private fun key(spec: Icons.Spec, dir: Int, dark: Boolean): View {
         val f = FrameLayout(view.context)
-        f.background = ui.ripple(if (dark) ui.bg(C.NAVY, 16) else ui.bg(0xFFF1F4F8.toInt(), 16, C.LINE2), 16, dark)
-        f.addView(ui.icon(spec, if (dark) Color.WHITE else C.INK, size / 2 - 4, 2.4f),
+        f.background = ui.ripple(if (compact) ui.bg(0x00FFFFFF, 12) else ui.bg(C.CARD, 18, C.LINE2), if (compact) 12 else 18, false)
+        f.addView(ui.icon(spec, C.BLUE, size / 2 - 4, 2.2f),
             FrameLayout.LayoutParams(ui.dp(size / 2 - 4), ui.dp(size / 2 - 4), Gravity.CENTER))
         f.contentDescription = if (dir > 0) "Aggiungi" else "Togli"
         f.isClickable = true

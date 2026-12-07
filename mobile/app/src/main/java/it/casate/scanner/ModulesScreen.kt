@@ -78,7 +78,7 @@ internal fun MainActivity.moduleHead(m: Module, title: String, sub: String?, onB
 internal fun MainActivity.bottomNav(): View {
     val bar = ui.row(Gravity.TOP)
     bar.setBackgroundColor(C.CARD)
-    bar.setPadding(ui.dp(24), ui.dp(8), ui.dp(24), ui.dp(10))
+    bar.setPadding(ui.dp(24), ui.dp(8), ui.dp(24), 0)
     fun item(icon: Icons.Spec, label: String, on: Boolean, badge: Int, onClick: () -> Unit): View {
         val c = ui.col()
         c.gravity = Gravity.CENTER_HORIZONTAL
@@ -95,23 +95,26 @@ internal fun MainActivity.bottomNav(): View {
         return c
     }
     bar.addView(item(Icons.HOME, "Oggi", tab == MainActivity.Tab.HOME, 0) { go(MainActivity.Tab.HOME) }, ui.lp(w = 0, weight = 1f))
-    // the yellow key scans everywhere; the button opens DETERSIVI, where the code can also be typed
+    // the yellow key scans everywhere; the raised button opens DETERSIVI (design: 64 dp, out of the bar)
     val mid = ui.col()
     mid.gravity = Gravity.CENTER_HORIZONTAL
+    mid.clipChildren = false
     val b = FrameLayout(this)
-    b.background = ui.bg(C.BLUE, 20)
-    b.elevation = ui.dpf(6f)
-    b.addView(ui.icon(Icons.SCAN, Color.WHITE, 28, 2.2f), FrameLayout.LayoutParams(ui.dp(28), ui.dp(28), Gravity.CENTER))
-    mid.addView(b, LinearLayout.LayoutParams(ui.dp(58), ui.dp(48)))
-    mid.addView(ui.text("Scansiona", 11f, C.MUTED, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 4))
+    b.background = ui.bg(C.BLUE, 22)
+    b.elevation = ui.dpf(8f)
+    b.addView(ui.icon(Icons.SCAN, Color.WHITE, 30, 2.2f), FrameLayout.LayoutParams(ui.dp(30), ui.dp(30), Gravity.CENTER))
+    mid.addView(b, LinearLayout.LayoutParams(ui.dp(64), ui.dp(64)).apply { topMargin = -ui.dp(30) })
+    mid.addView(ui.text("Scansiona", 11f, if (tab == MainActivity.Tab.SCAN) C.INK else C.MUTED, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 4))
     mid.contentDescription = "Scansiona"
     ui.tap(mid, 16) { go(MainActivity.Tab.SCAN) }
     bar.addView(mid, ui.lp(w = 0, weight = 1f))
     val toRead = Requests.counts(list.server?.requests.orEmpty())[Requests.Filter.TODO] ?: 0
     bar.addView(item(Icons.CHAT, "Ufficio", tab == MainActivity.Tab.REQUESTS, toRead) { reqFilter = null; go(MainActivity.Tab.REQUESTS) }, ui.lp(w = 0, weight = 1f))
+    bar.clipChildren = false
     val wrap = ui.col()
+    wrap.clipChildren = false
     wrap.addView(View(this).apply { setBackgroundColor(C.LINE) }, ui.lp(h = ui.dp(1)))
-    wrap.addView(bar)
+    wrap.addView(bar, ui.lp(h = ui.dp(76)))
     return wrap
 }
 
@@ -130,10 +133,12 @@ internal fun MainActivity.homeTab(): View {
 
     // who / where / online
     val top = ui.row()
-    top.addView(ui.initials(store, C.BLUE_INK, C.BLUE_SOFT, 40))
+    top.addView(ui.initials(api.counter.ifEmpty { store }, C.BLUE_INK, C.BLUE_SOFT, 40))
     val who = ui.col()
     val today = Instant.now().atZone(rome).format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ITALIAN))
-    who.addView(ui.text(api.deviceName.ifEmpty { "Scanner" }, 13f, C.MUTED).oneLine())
+    val hour = Instant.now().atZone(rome).hour
+    val hello = if (hour < 13) "Buongiorno" else if (hour < 18) "Buon pomeriggio" else "Buonasera"
+    who.addView(ui.text(hello + ", " + api.counter.ifEmpty { api.deviceName.ifEmpty { "Scanner" } }, 13f, C.MUTED).oneLine())
     who.addView(ui.text("$store · $today", 13f, C.INK, ui.bold).oneLine(), ui.lp(top = 1))
     top.addView(who, ui.lp(w = 0, weight = 1f, start = 10))
     if (isTest) top.addView(ui.chip("PROVA", C.BROWN, C.BROWN_SOFT, 11f), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
@@ -156,7 +161,7 @@ internal fun MainActivity.homeTab(): View {
         c.addView(h)
         c.addView(ui.text(m.title, 11f, m.fg, ui.bold).apply { letterSpacing = 0.07f }.oneLine(), ui.lp(top = 12))
         val n = ui.row(Gravity.BOTTOM)
-        n.addView(ui.num(big, 26f))
+        n.addView(ui.text(big, 26f, C.INK, ui.bold).apply { letterSpacing = -0.02f; includeFontPadding = false })
         if (unit.isNotEmpty()) n.addView(ui.text(unit, 13f, C.MUTED).oneLine(), ui.lp(w = 0, weight = 1f, start = 6))
         c.addView(n, ui.lp(top = 4))
         c.addView(ui.text(line, 12f, lineFg, ui.bold).lines(2), ui.lp(top = 2))
@@ -166,16 +171,16 @@ internal fun MainActivity.homeTab(): View {
     val det = when {
         sv == null -> tile(Module.DET, "—", "", "Lista non ancora scaricata", C.MUTED) { go(MainActivity.Tab.SCAN) }
         list.submitted && !list.changedSinceSubmit -> tile(Module.DET, "${list.boxes}", "colli", "Lista inviata · modificabile fino a " + shortDay(sv.deadline), C.GREEN_INK) { go(MainActivity.Tab.SCAN) }
-        else -> tile(Module.DET, countdown(sv.deadline), "", "Lista chiude " + shortDay(sv.deadline), C.AMBER_INK) { go(MainActivity.Tab.SCAN) }
+        else -> tile(Module.DET, leftShort(sv.deadline), "", "Lista chiude " + shortDay(sv.deadline), C.AMBER_INK) { go(MainActivity.Tab.SCAN) }
     }
     val ord = when {
-        av == null -> tile(Module.ORD, "—", "", arrivalsErr ?: "Caricamento…", C.MUTED) { go(MainActivity.Tab.ORDERS) }
+        av == null -> tile(Module.ORD, "–", "", if (arrivalsErr != null) "Non ancora attivo" else "Caricamento…", C.MUTED) { go(MainActivity.Tab.ORDERS) }
         else -> tile(Module.ORD, "${av.todayCount}", "arrivano oggi",
             if (av.lateCount > 0) "${av.lateCount} in ritardo" else "${av.open.size} in arrivo",
             if (av.lateCount > 0) C.RED_INK else C.MUTED) { go(MainActivity.Tab.ORDERS) }
     }
     val tra = tile(Module.TRA, "${sv?.toPick ?: 0}", "da preparare", "${sv?.toReceive ?: 0} in arrivo da altri negozi", C.MUTED) { showTransfers() }
-    val forn = tile(Module.FOR, "—", "", "Stesso modo di ordinare di DETERSIVI", C.MUTED, soon = true) { go(MainActivity.Tab.SUPPLIERS) }
+    val forn = tile(Module.FOR, "", "", "Stesso modo di ordinare di DETERSIVI", C.MUTED, soon = true) { go(MainActivity.Tab.SUPPLIERS) }
     for ((a, b) in listOf(det to ord, tra to forn)) {
         val r = ui.row(Gravity.TOP)
         r.addView(a, ui.lp(w = 0, weight = 1f))
@@ -200,8 +205,8 @@ internal fun MainActivity.homeTab(): View {
         ui.tap(r, 18) { onClick() }
         todo.addView(r, ui.lp(top = 8))
     }
-    if (av != null && av.todayCount > 0) row(Module.ORD, if (av.todayCount == 1) "1 ordine arriva oggi" else "${av.todayCount} ordini arrivano oggi",
-        av.open.filter { it.expected == av.today }.joinToString(" · ") { it.supplier }) { go(MainActivity.Tab.ORDERS) }
+    if (av != null) for (o in av.open.filter { it.expected == av.today }.take(3)) row(Module.ORD, "${o.supplier} arriva oggi",
+        listOfNotNull(o.lines.takeIf { it > 0 }?.let { "$it articoli" }, o.boxes.takeIf { it > 0 }?.let { "$it ${colli(it)}" }).joinToString(" · ")) { go(MainActivity.Tab.ORDERS) }
     if (av != null && av.lateCount > 0) row(Module.ORD, if (av.lateCount == 1) "1 ordine in ritardo" else "${av.lateCount} ordini in ritardo",
         av.open.filter { it.late }.joinToString(" · ") { it.supplier }) { go(MainActivity.Tab.ORDERS) }
     if (toCount.size > 0) row(Module.DET, "Conta ${toCount.size} " + (if (toCount.size == 1) "articolo" else "articoli"), "Prima di inviare la lista") { go(MainActivity.Tab.TASKS) }
@@ -210,7 +215,8 @@ internal fun MainActivity.homeTab(): View {
     if ((sv?.toPick ?: 0) > 0) row(Module.TRA, "Prepara ${sv!!.toPick} " + (if (sv.toPick == 1) "trasferimento" else "trasferimenti"), "Per altri negozi") { showTransfers() }
     if ((sv?.toReceive ?: 0) > 0) row(Module.TRA, "${sv!!.toReceive} in arrivo da altri negozi", "Ricevili quando arrivano") { showTransfers() }
     val toRead = Requests.counts(list.server?.requests.orEmpty())[Requests.Filter.TODO] ?: 0
-    if (toRead > 0) row(Module.UFF, if (toRead == 1) "1 risposta dell'ufficio" else "$toRead risposte dell'ufficio", "Da leggere") { reqFilter = null; go(MainActivity.Tab.REQUESTS) }
+    if (toRead > 0) row(Module.UFF, if (toRead == 1) "L'ufficio ti ha risposto" else "$toRead risposte dell'ufficio",
+        list.requestsToShow().firstOrNull()?.name ?: "Da leggere") { reqFilter = null; go(MainActivity.Tab.REQUESTS) }
     if (todo.childCount == 0) todo.addView(ui.text("Niente da fare adesso", 14f, C.MUTED).apply {
         gravity = Gravity.CENTER; background = ui.bg(C.CARD, 18, C.LINE); setPadding(0, ui.dp(18), 0, ui.dp(18))
     }, ui.lp(top = 8))

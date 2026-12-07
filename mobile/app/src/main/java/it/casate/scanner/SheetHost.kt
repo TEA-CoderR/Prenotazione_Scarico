@@ -7,8 +7,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 
 /**
- * The item page (the v3 look the stores know): navy bar with Back, the coloured header of the verdict,
- * the content that scrolls, the buttons fixed at the bottom. It covers the screen above the home / list;
+ * The item page (new look): the coloured header of the verdict (close · module · week), the grey panel
+ * with rounded corners that scrolls over it, the buttons fixed at the bottom. It covers the screen above the home / list;
  * a new scan replaces it in place. Back = back inside it first (stock choices), then close.
  */
 class SheetHost(private val a: MainActivity) {
@@ -17,6 +17,8 @@ class SheetHost(private val a: MainActivity) {
     private val top = FrameLayout(a)
     private val hero = FrameLayout(a)
     private val scroll = ScrollView(a).apply { isFillViewport = true }
+    /** The grey panel with rounded top corners that slides over the coloured header (design «Scansione»). */
+    private val panel = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
     private val foot = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
     var isOpen = false
         private set
@@ -26,25 +28,40 @@ class SheetHost(private val a: MainActivity) {
     init {
         col.addView(top, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         col.addView(hero, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        col.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val d = a.resources.displayMetrics.density
+        val r = 24 * d
+        panel.background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(C.CANVAS); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        }
+        panel.clipToOutline = true
+        panel.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        panel.addView(View(a).apply { background = android.graphics.drawable.GradientDrawable().apply { setColor(C.LINE2); cornerRadius = 2 * d } },
+            LinearLayout.LayoutParams((36 * d).toInt(), (4 * d).toInt()).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL; topMargin = (8 * d).toInt() })
+        panel.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        col.addView(panel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = -(22 * d).toInt() })
         foot.setBackgroundColor(Color.WHITE)
         foot.elevation = a.resources.displayMetrics.density * 8
         col.addView(foot, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         layer.addView(col, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
     }
 
-    /** `head` = the coloured verdict band (or null), `body` scrolls, `actions` stay at the bottom. */
-    fun show(head: View?, body: View, actions: View?, animate: Boolean = false) {
+    /**
+     * `head` = the coloured verdict band with its own close button (`color` = its colour, for the status bar;
+     * `darkIcons` on a light colour), `body` scrolls on the grey panel, `actions` stay at the bottom.
+     */
+    fun show(head: View?, body: View, actions: View?, animate: Boolean = false, color: Int = C.NAVY, darkIcons: Boolean = false) {
         val y = if (isOpen) scroll.scrollY else 0
         top.removeAllViews()
-        top.addView(a.topBar(back = true) { back() })
+        if (head == null) top.addView(a.topBar(back = true) { back() })
         hero.removeAllViews()
         if (head != null) hero.addView(head)
         scroll.removeAllViews()
         scroll.addView(body)
         foot.removeAllViews()
         if (actions != null) { foot.addView(actions); foot.visibility = View.VISIBLE } else foot.visibility = View.GONE
-        a.statusBar(dark = true)
+        a.window.statusBarColor = color
+        @Suppress("DEPRECATION")
+        a.window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR or (if (darkIcons) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR else 0)
         if (!isOpen) {
             a.currentFocus?.let { a.hideKeyboard(it) }      // opened from a list search: the card gets the whole screen
             isOpen = true

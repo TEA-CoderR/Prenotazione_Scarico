@@ -24,6 +24,8 @@ start --es page det --es scan 8000000000079; shot 07-scan-solo-urgenze 6
 start --es page det --es scan 8000000000123; shot 08-scan-non-in-griglia 6
 start --es page det --es scan 8051234567890; shot 09-scan-sconosciuto 6
 start --es page list;       shot 10-lista
+start --es page send;       shot 10b-invia
+start --es page sent;       shot 10c-inviata
 start --es page tasks;      shot 11-da-fare
 start --es page requests;   shot 12-ufficio
 start --es page transfers;  shot 13-trasferimenti

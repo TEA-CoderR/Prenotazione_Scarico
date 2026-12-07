@@ -54,6 +54,9 @@ object Icons {
     val CHAT = spec("M4 5h16v11H10l-5 4v-4H4z")
     val BOTTLE = spec("M9 3h6v3l2 3v12H7V9l2-3zM7 13h10")
     val SCAN = spec("M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M7 12h10")
+    val HASH = spec("M5 9h14M5 15h14M10 3L8 21M16 3l-2 18")
+    val EXCL = spec("M12 6v8M12 18v.5")
+    val LEAFLET = spec("M4 5h16v14H4zM4 10h16")
 
     /** A small SVG path reader: M L H V C Z (absolute and relative). Enough for line icons. */
     fun parse(d: String, p: Path = Path()): Path {
