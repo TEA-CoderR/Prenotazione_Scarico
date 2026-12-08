@@ -239,7 +239,8 @@ internal fun MainActivity.ordersTab(): View {
     loadArrivals()
     val root = ui.col()
     val av = arrivals
-    root.addView(moduleHead(Module.ORD, "Ordini e arrivi", "Quello che arriva a $store, chiunque l'abbia ordinato"))
+    val toBook = av?.open?.count { it.booking == null } ?: 0
+    root.addView(moduleHead(Module.ORD, "Ordini e arrivi", "Quello che arriva a $store" + if (toBook > 0) " · $toBook da prenotare" else ""))
     val body = ui.col()
     body.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(NAV_RAISE + 24))
     // segmented: In corso · Arrivati
@@ -256,6 +257,18 @@ internal fun MainActivity.ordersTab(): View {
         seg.addView(t, ui.lp(w = 0, weight = 1f))
     }
     body.addView(seg)
+    if (av != null) {
+        val add = ui.row()
+        add.background = ui.bg(C.CARD, 16, C.LINE)
+        add.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10))
+        add.addView(ui.iconBadge(Icons.PLUS, C.TEAL_SOFT, C.TEAL, 34, 18, 2.4f), ui.fixed(34, 34))
+        val at = ui.col()
+        at.addView(ui.text("Aggiungi ordine", 15f, C.INK, ui.bold).oneLine())
+        at.addView(ui.text("Non è in elenco? Aggiungilo per prenotarlo e registrarlo", 12f, C.MUTED).oneLine(), ui.lp(top = 1))
+        add.addView(at, ui.lp(w = 0, weight = 1f, start = 12))
+        ui.tap(add, 16) { addArrivalOrder() }
+        body.addView(add, ui.lp(top = 12))
+    }
     if (av == null) {
         body.addView(ui.text(arrivalsErr ?: "Caricamento…", 14f, if (arrivalsErr != null) C.RED_INK else C.MUTED), ui.lp(top = 20))
         if (arrivalsErr != null) body.addView(ui.outline("Riprova", C.BLUE_INK) { loadArrivals(force = true) }, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 12))
@@ -277,8 +290,7 @@ internal fun MainActivity.ordersTab(): View {
             section("Ultimi 14 giorni", C.MUTED, av.recent)
             if (av.recent.isEmpty()) body.addView(ui.text("Niente arrivato negli ultimi 14 giorni", 14f, C.MUTED), ui.lp(top = 20))
         }
-        body.addView(ui.text("Per registrare un arrivo usa per ora il sito del negozio (Arrivi). Sullo scanner arriva nella prossima versione.",
-            12f, C.FAINT).apply { gravity = Gravity.CENTER }, ui.lp(top = 24))
+        body.addView(ui.text("Tocca un ordine per prenotare lo scarico o registrare l'arrivo", 12f, C.FAINT).apply { gravity = Gravity.CENTER }, ui.lp(top = 24))
     }
     root.addView(ScrollView(this).keep("orders").apply { addView(body) }, ui.lp(h = 0, weight = 1f))
     return root
@@ -290,11 +302,14 @@ private fun MainActivity.orderCard(o: AOrder, today: String): View {
     val r = ui.row()
     r.addView(ui.initials(o.supplier, C.SLATE, 0xFFEEF2F8.toInt(), 46))
     val t = ui.col()
-    t.addView(ui.text(o.supplier, 16f, C.INK, ui.bold).oneLine())
+    val nr = ui.row()
+    nr.addView(ui.text(o.supplier, 16f, C.INK, ui.bold).oneLine(), ui.lp(w = 0, weight = 1f))
+    if (o.manual) nr.addView(ui.chip("AGGIUNTO", C.VIOLET_INK, C.VIOLET_SOFT, 10f))
+    t.addView(nr)
     val meta = listOfNotNull(
         if (o.lines > 0) "${o.lines} " + (if (o.lines == 1) "articolo" else "articoli") else null,
         if (o.boxes > 0) "${o.boxes} ${colli(o.boxes)}" else null,
-        o.orderedOn?.let { "ordinato " + Arrivals.day(it) },
+        o.orderedOn?.let { (if (o.manual) "aggiunto " else "ordinato ") + Arrivals.day(it) },
     ).joinToString(" · ")
     t.addView(ui.text(meta, 13f, C.MUTED).oneLine(), ui.lp(top = 2))
     r.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
@@ -323,6 +338,8 @@ private fun MainActivity.orderCard(o: AOrder, today: String): View {
     val who = if (o.lastBy != null && o.lastAt > 0) o.lastBy + " · " + dayTime(o.lastAt) else o.note.orEmpty()
     if (who.isNotEmpty()) cr.addView(ui.text(who, 12f, C.MUTED).oneLine(), ui.lp(w = 0, weight = 1f, start = 8))
     c.addView(cr, ui.lp(top = 10))
+    bookingChip(o)?.let { c.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(10) }) }
+    if (o.isOpen) ui.tap(c, 20) { arrivalActions(o) }
     return c
 }
 
@@ -345,7 +362,17 @@ internal fun MainActivity.suppliersTab(): View {
     how.addView(steps)
     how.addView(ui.text("Stesse schermate di DETERSIVI: niente di nuovo da imparare", 13f, 0xFF7A4A10.toInt()).apply { gravity = Gravity.CENTER }, ui.lp(top = 12))
     body.addView(how)
-    body.addView(ui.text("Questo modulo è in preparazione. BMS lo ordina la sede: i suoi arrivi sono in «Ordini e arrivi».", 13f, C.MUTED), ui.lp(top = 16))
+    val soon = ui.card(20)
+    soon.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16))
+    val sr = ui.row()
+    sr.addView(ui.iconBadge(Icons.SPARK, C.BROWN_SOFT, C.BROWN, 44, 22, 2.2f), ui.fixed(44, 44))
+    val sc = ui.col()
+    sc.addView(ui.text("In arrivo a breve", 17f, C.INK, ui.bold).oneLine())
+    sc.addView(ui.text("Stiamo preparando le liste degli altri fornitori: appena è pronto lo trovi qui, con un aggiornamento dell'app.", 13f, C.MUTED).lines(3), ui.lp(top = 2))
+    sr.addView(sc, ui.lp(w = 0, weight = 1f, start = 12))
+    soon.addView(sr)
+    body.addView(soon, ui.lp(top = 12))
+    body.addView(ui.text("Gli arrivi di tutti i fornitori sono già in «Ordini e arrivi».", 13f, C.MUTED), ui.lp(top = 14))
     root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
     return root
 }

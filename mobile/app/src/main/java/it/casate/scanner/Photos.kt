@@ -43,13 +43,16 @@ class PhotoProvider : ContentProvider() {
 
 object Photos {
     const val REQUEST = 7301
-    /** Longest side sent to the office (readable label, ~150 KB). */
-    private const val SIDE = 1280
+    /** Longest side sent to the office (readable label, ~150 KB); a delivery note takes [take] with a bigger side. */
+    private var SIDE = 1280
+    private var MAX_BYTES = 450_000
 
     fun file(ctx: android.content.Context): File = File(ctx.cacheDir, "request_photo.jpg")
 
     /** Opens the camera; false = this device has no camera app. */
-    fun take(a: Activity): Boolean {
+    fun take(a: Activity, side: Int = 1280, maxBytes: Int = 450_000): Boolean {
+        SIDE = side
+        MAX_BYTES = maxBytes
         val f = file(a)
         f.delete()
         f.createNewFile()
@@ -85,7 +88,7 @@ object Photos {
         while (true) {
             val out = ByteArrayOutputStream()
             b.compress(Bitmap.CompressFormat.JPEG, q, out)
-            if (out.size() <= 450_000 || q <= 40) return out.toByteArray()
+            if (out.size() <= MAX_BYTES || q <= 40) return out.toByteArray()
             q -= 15
         }
     }

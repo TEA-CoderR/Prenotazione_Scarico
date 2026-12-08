@@ -132,16 +132,16 @@ function TransferCard({ t, out }: { t: Transfer; out: boolean }) {
             <a
               className={buttonClass("primary")}
               href={`/api/store/transfers/${t.id}/ddt?store=${store.code}`}
-              title="Importa questo file nel gestionale per fare il DDT, poi metti il DDT con la merce"
+              title="Importa questo file in ITO per fare il DDT, poi metti il DDT con la merce"
             >
-              Scarica lista DDT
+              Scarica lista per ITO
             </a>
           )}
         </div>
       </div>
       {canDdt && !t.ddt && (
         <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/50 dark:text-amber-100">
-          Importa la lista nel gestionale e fai il DDT da {t.fromName} a {t.toName}: il DDT va con la merce.
+          Importa la lista in ITO e fai il DDT da {t.fromName} a {t.toName}: il DDT va con la merce.
         </p>
       )}
       {open && (

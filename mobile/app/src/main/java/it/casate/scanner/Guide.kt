@@ -21,7 +21,7 @@ object Guide {
         Release("2026-12-08", "Trasferimenti tra negozi", listOf(
             Page("guide_transfers", "Trasferimenti tra negozi", listOf(
                 "Sulla prima pagina compare «Trasferimenti tra negozi» quando l'ufficio ne approva uno: da preparare o in arrivo.",
-                "Il negozio che manda la merce la prepara qui. Poi, sul sito del negozio («Trasferimenti»), scarica la lista, importala nel gestionale e fai il DDT: il DDT va con la merce.",
+                "Il negozio che manda la merce la prepara qui. Poi, sul sito del negozio («Trasferimenti»), scarica la lista, importala in ITO e fai il DDT: il DDT va con la merce.",
                 "Il negozio che la riceve conferma qui, con un tocco.")),
             Page("guide_transfer_pick", "Preparare un trasferimento", listOf(
                 "Gli articoli sono in ordine di reparto. Premi il tasto giallo su ogni articolo: ogni lettura è un pezzo nel collo. " +

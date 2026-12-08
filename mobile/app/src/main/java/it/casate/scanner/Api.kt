@@ -182,6 +182,22 @@ class Api(private val ctx: Context) {
 
     // ---- transfers between stores (Transfers.kt / TransfersScreen.kt)
     fun fetchArrivals(): ArrivalsView = Arrivals.parseView(JSONObject(request("GET", "/api/scanner/arrivals").second))
+    fun fetchCalendar(): List<CalDay> = Arrivals.parseCalendar(JSONObject(request("GET", "/api/scanner/arrivals/calendar").second))
+    fun bookArrival(id: Int, date: String, slot: String, pallets: Int) {
+        request("POST", "/api/scanner/arrivals/$id/booking", JSONObject().put("date", date).put("slot", slot).put("pallets", pallets))
+    }
+    fun cancelArrivalBooking(id: Int) { request("DELETE", "/api/scanner/arrivals/$id/booking") }
+    fun addManualOrder(supplier: String, orderNo: String, note: String) {
+        val b = JSONObject().put("supplier", supplier.trim())
+        if (orderNo.isNotBlank()) b.put("orderNo", orderNo.trim())
+        if (note.isNotBlank()) b.put("note", note.trim())
+        request("POST", "/api/scanner/arrivals/manual", b)
+    }
+    /** Registers a delivery (body as /api/scanner/arrivals/:id; photo = JPEG of the delivery note). */
+    fun registerArrival(id: Int, body: JSONObject, photo: ByteArray?) {
+        if (photo != null) body.put("photo", android.util.Base64.encodeToString(photo, android.util.Base64.NO_WRAP))
+        request("POST", "/api/scanner/arrivals/$id", body)
+    }
     fun fetchTransfers(): TransferView = Transfers.parseView(JSONObject(request("GET", "/api/scanner/transfers").second))
     fun pickTransfer(id: Int, body: JSONObject) { request("POST", "/api/scanner/transfers/$id/pick", body) }
     fun receiveTransfer(id: Int, body: JSONObject) { request("POST", "/api/scanner/transfers/$id/receive", body) }

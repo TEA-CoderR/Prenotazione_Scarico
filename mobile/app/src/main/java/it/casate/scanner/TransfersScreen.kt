@@ -497,9 +497,9 @@ private fun MainActivity.showReady(t: Transfer, d: PickDraft) {
             r.addView(Stepper(ui, get, set, 0, 52, 24f, title, onChange = {}, onDone = {}, pill = true).view, ui.lp(w = ui.dp(170)))
             return r
         }
-        c.addView(line("Colli", "Scatole", { colli }, { colli = it }, "Quanti colli?"))
-        c.addView(ui.divider())
         c.addView(line("Bancali", "Se va su bancale", { pallets }, { pallets = it }, "Quanti bancali?"))
+        c.addView(ui.divider())
+        c.addView(line("Colli", "Scatole", { colli }, { colli = it }, "Quanti colli?"))
         body.addView(c, ui.lp(top = 8))
     } else body.addView(ui.text("Non hai trovato niente: l'ufficio acquisti lo vedrà e annullerà il trasferimento.", 14f, C.AMBER_INK), ui.lp(top = 12))
     body.addView(ui.caption("Chi ha preparato"), ui.lp(top = 18))
@@ -522,8 +522,8 @@ private fun MainActivity.showReady(t: Transfer, d: PickDraft) {
     val ir = ui.row()
     ir.addView(ui.iconBadge(Icons.LIST, C.BLUE_SOFT, C.BLUE_INK, 40, 20, 2.2f), ui.fixed(40, 40))
     val ic = ui.col()
-    ic.addView(ui.text("Dopo: il DDT nel gestionale", 15f, C.INK, ui.bold).oneLine())
-    ic.addView(ui.text("Sul sito del negozio, «Trasferimenti»: scarica la lista e importala nel gestionale. Il DDT va con la merce.", 12f, C.MUTED).lines(3), ui.lp(top = 2))
+    ic.addView(ui.text("Dopo: il DDT su ITO", 15f, C.INK, ui.bold).oneLine())
+    ic.addView(ui.text("Sul sito del negozio, «Trasferimenti»: scarica la lista e importala in ITO per fare il DDT. Il DDT va con la merce.", 12f, C.MUTED).lines(3), ui.lp(top = 2))
     ir.addView(ic, ui.lp(w = 0, weight = 1f, start = 12))
     info.addView(ir)
     body.addView(info, ui.lp(top = 18))
@@ -569,7 +569,7 @@ internal fun MainActivity.showDdt(t: Transfer) {
     val st = ui.card(18, fill = if (t.ddt != null) C.GREEN_SOFT else C.CARD, line = if (t.ddt != null) 0 else C.LINE)
     st.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
     st.addView(ui.text(if (t.ddt != null) "L'ufficio ha visto il DDT ${t.ddt}" else
-        "Sul sito del negozio, «Trasferimenti»: scarica la lista e importala nel gestionale per fare il DDT da ${Transfers.store(t.from)} a ${Transfers.store(t.to)}. Il DDT va con la merce.",
+        "Sul sito del negozio, «Trasferimenti»: scarica la lista e importala in ITO per fare il DDT da ${Transfers.store(t.from)} a ${Transfers.store(t.to)}. Il DDT va con la merce.",
         14f, if (t.ddt != null) C.GREEN_INK else C.INK))
     body.addView(st, ui.lp(top = 8))
     val rows = Transfers.ddtRows(t)

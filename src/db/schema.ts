@@ -535,3 +535,22 @@ export const storeTransferEvent = pgTable("store_transfer_event", {
   idemKey: text("idem_key").notNull().unique(),
   createdAt: tstz("created_at").notNull().defaultNow(),
 });
+
+// ------------------------------------------------------------------ product card of the scanner (0015)
+/** Stock by store code ("0".."5") in pieces. */
+export type ProductStock = Record<string, number>;
+
+export const productInfo = pgTable("product_info", {
+  ean: text("ean").primaryKey(),
+  code: text("code").notNull().default(""),
+  name: text("name").notNull().default(""),
+  dept: text("dept").notNull().default(""),
+  supplier: text("supplier").notNull().default(""),
+  price: numeric("price", { precision: 10, scale: 2, mode: "number" }),
+  promo: numeric("promo", { precision: 10, scale: 2, mode: "number" }),
+  promoEnd: text("promo_end"),
+  stock: jsonb("stock").$type<ProductStock>().notNull().default({}),
+  upload: text("upload").notNull(),
+  dataDate: text("data_date"),
+  updatedAt: tstz("updated_at").notNull().defaultNow(),
+});

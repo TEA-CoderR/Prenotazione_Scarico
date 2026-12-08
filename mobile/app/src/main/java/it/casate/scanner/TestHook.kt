@@ -60,6 +60,23 @@ internal fun MainActivity.testHook(i: Intent?) {
                 return
             }
             "device" -> { tab = MainActivity.Tab.HOME; render(); main.postDelayed({ menu() }, 600); return }
+            "orders" -> if (TestHook.open != null) {
+                tab = MainActivity.Tab.ORDERS; render()
+                io.execute {
+                    val v = runCatching { api.fetchArrivals() }.getOrNull()
+                    main.post {
+                        arrivals = v
+                        val o = v?.open?.firstOrNull() ?: return@post
+                        when (TestHook.open) {
+                            "actions" -> { render(); arrivalActions(o) }
+                            "book" -> showBookArrival(v.open[1])
+                            "book2" -> { showBookArrival(o); TestHook.open = "book2" }
+                            "register" -> registerTest(o)
+                        }
+                    }
+                }
+                return
+            } else { tab = MainActivity.Tab.ORDERS; render() }
             null -> {}
             else -> {
                 tab = when (page) {

@@ -29,3 +29,20 @@ CREATE TABLE store_receiver (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX store_receiver_name ON store_receiver (entity_code, lower(name));
+--> statement-breakpoint
+-- The product card of the scanner's home (any product, not only DETERSIVI): name, price and the stock of every store,
+-- published by the purchasing program once a day in parts (upload id: the last part drops rows not in this upload).
+CREATE TABLE product_info (
+  ean text PRIMARY KEY,
+  code text NOT NULL DEFAULT '',
+  name text NOT NULL DEFAULT '',
+  dept text NOT NULL DEFAULT '',
+  supplier text NOT NULL DEFAULT '',
+  price numeric(10, 2),
+  promo numeric(10, 2),
+  promo_end text,
+  stock jsonb NOT NULL DEFAULT '{}',
+  upload text NOT NULL,
+  data_date text,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);

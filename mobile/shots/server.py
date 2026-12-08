@@ -127,13 +127,27 @@ def transfers():
                       "receivedBy": "Giulia", "receivedAt": iso(NOW - timedelta(days=3))}]}
 
 
+def calendar():
+    days = []
+    for i in range(61):
+        d = TODAY + timedelta(days=i)
+        closed = d.weekday() >= 5 or (d.month == 12 and d.day in (25, 26)) or (d.month == 1 and d.day in (1, 6))
+        slots = [] if closed else [s for s in (
+            {"slot": "am", "time": "09:00", "endTime": "13:00", "capacity": 5, "free": 0 if i == 2 else (i * 3) % 6},
+            {"slot": "pm", "time": "13:00", "endTime": "18:00", "capacity": 5, "free": 5 - (i % 4)}) if not (i == 0 and s["slot"] == "am")]
+        days.append({"date": d.isoformat(), "slots": slots})
+    return {"today": TODAY.isoformat(), "last": days[-1]["date"], "days": days}
+
+
 def arrivals():
-    def o(i, sup, exp, status, late=False, boxes=12, n=8, is_open=True, rec=None):
+    def o(i, sup, exp, status, late=False, boxes=12, n=8, is_open=True, rec=None, booking=None, manual=False, no=None):
         return {"id": i, "supplier": sup, "orderedOn": day(-5), "expected": exp, "status": status, "isOpen": is_open, "late": late, "boxes": boxes,
-                "lines": [{} for _ in range(n)], "note": None, "receipts": [rec] if rec else []}
-    return {"today": TODAY.isoformat(),
-            "open": [o(1, "MELONI", day(0), "shipped", boxes=12, n=8), o(2, "BMS", day(0), "confirmed", boxes=30, n=21),
-                     o(3, "SAPI", day(-2), "confirmed", late=True, boxes=6, n=4), o(4, "DETERGROUP", day(2), "ordered", boxes=9, n=6)],
+                "lines": [{} for _ in range(n)], "note": None, "receipts": [rec] if rec else [], "booking": booking, "manual": manual, "orderNo": no}
+    bk = {"date": day(0), "slot": "am", "time": "09:00", "endTime": "13:00", "status": "confirmed"}
+    return {"today": TODAY.isoformat(), "receivers": ["Ronaldo", "Lucas", "Barbara", "Dimitra"], "suppliers": ["DOPLA", "FACCO", "MELONI", "NEW GREEN"],
+            "open": [o(1, "MELONI", day(0), "shipped", boxes=12, n=8, booking=bk, no="SF-0312-3F9A"), o(2, "BMS", day(0), "confirmed", boxes=30, n=21),
+                     o(3, "SAPI", day(-2), "confirmed", late=True, boxes=6, n=4), o(4, "DETERGROUP", day(2), "ordered", boxes=9, n=6),
+                     o(7, "NEW GREEN", None, "ordered", boxes=0, n=0, manual=True, no="13391")],
             "recent": [o(5, "MELONI", day(-6), "delivered", is_open=False, rec={"result": "full", "byName": "Giulia", "at": iso(NOW - timedelta(days=6))}),
                        o(6, "BMS", day(-4), "partial", is_open=False, rec={"result": "partial", "byName": "Marco", "at": iso(NOW - timedelta(days=4))})]}
 
@@ -162,6 +176,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(transfers())
         if p == "/api/scanner/arrivals":
             return self.send(arrivals())
+        if p == "/api/scanner/arrivals/calendar":
+            return self.send(calendar())
         return self.send({"error": "NOT_FOUND"}, 404)
 
     do_GET = route
