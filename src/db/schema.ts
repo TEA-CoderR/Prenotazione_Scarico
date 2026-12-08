@@ -416,6 +416,13 @@ export const storeOrder = pgTable("store_order", {
   boxes: numeric("boxes", { precision: 10, scale: 2, mode: "number" }).notNull().default(0),
   lines: jsonb("lines").$type<StoreOrderLine[]>().notNull().default([]),
   note: text("note"),
+  /** The order number the supplier got (FO-2111-3F9A): the booking carries it, so the program finds it. */
+  orderNo: text("order_no"),
+  /** The unloading booking the store made for this order (0015). */
+  bookingId: bigint("booking_id", { mode: "number" }).references(() => booking.id),
+  /** Added by the store (an order the program does not know): a snapshot never closes it. */
+  manual: boolean("manual").notNull().default(false),
+  createdBy: text("created_by"),
   publishedAt: tstz("published_at").notNull().defaultNow(),
   createdAt: tstz("created_at").notNull().defaultNow(),
   updatedAt: tstz("updated_at").notNull().defaultNow(),
@@ -437,7 +444,25 @@ export const storeReceipt = pgTable("store_receipt", {
   byUserId: integer("by_user_id").references(() => appUser.id),
   byName: text("by_name").notNull(),
   idemKey: text("idem_key").notNull().unique(),
+  /** 0015: the delivery note — kind (ddt / fattura), photo (JPEG), pallets and boxes, amount; which scanner. */
+  docType: text("doc_type"),
+  pallets: integer("pallets"),
+  colli: integer("colli"),
+  docAmount: numeric("doc_amount", { precision: 12, scale: 2, mode: "number" }),
+  photo: bytea("photo"),
+  device: text("device"),
   createdAt: tstz("created_at").notNull().defaultNow(),
+});
+
+/** Who receives goods in a store: names the store typed once, offered again next time. */
+export const storeReceiver = pgTable("store_receiver", {
+  id: serial("id").primaryKey(),
+  entityCode: smallint("entity_code")
+    .notNull()
+    .references(() => entity.code),
+  name: text("name").notNull(),
+  createdAt: tstz("created_at").notNull().defaultNow(),
+  lastUsedAt: tstz("last_used_at").notNull().defaultNow(),
 });
 
 // ------------------------------------------------------------------ transfers between stores (0013)

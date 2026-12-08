@@ -250,6 +250,65 @@ export async function getAvailability(
   return { date: params.date, durationMin, slots };
 }
 
+export interface CalendarDay {
+  date: string;
+  /** The open half days of the date (none = closed / holiday / past), with the places still free. */
+  slots: HalfDaySlot[];
+}
+
+/**
+ * The office's (or a store's) calendar: every date from `from` for `days` days with its half days and free places,
+ * read in four queries (not one round per date). Same rules as getAvailability with staff = true.
+ */
+export async function getCalendar(db: Db, entityCode: number, from: string, days: number, now: Date = new Date()): Promise<CalendarDay[]> {
+  const ctx = await loadSiteContext(db, entityCode);
+  const n = Math.max(1, Math.min(days, 92));
+  const last = addDays(from, n - 1);
+  const closed = new Set(
+    (
+      await db
+        .select({ date: closure.date })
+        .from(closure)
+        .where(and(gte(closure.date, from), lt(closure.date, addDays(last, 1)), or(eq(closure.siteId, ctx.siteId), isNull(closure.siteId))))
+    ).map((r) => r.date),
+  );
+  const hours = await db
+    .select({ weekday: openingHours.weekday, opens: openingHours.opens, closes: openingHours.closes })
+    .from(openingHours)
+    .where(eq(openingHours.siteId, ctx.siteId));
+  const rows = await db
+    .select({ start: booking.startAt })
+    .from(booking)
+    .where(
+      and(
+        eq(booking.siteId, ctx.siteId),
+        notInArray(booking.status, FREED_STATUSES),
+        gte(booking.startAt, zonedToUtc(from, "00:00", ctx.tz)),
+        lt(booking.startAt, zonedToUtc(addDays(last, 1), "00:00", ctx.tz)),
+      ),
+    );
+  const taken = new Map<string, number>();
+  for (const r of rows) {
+    const k = `${localDate(r.start, ctx.tz)}|${halfDayOf(localTime(r.start, ctx.tz))}`;
+    taken.set(k, (taken.get(k) ?? 0) + 1);
+  }
+  const cap = ctx.policy.slotCapacity;
+  const out: CalendarDay[] = [];
+  for (let i = 0; i < n; i++) {
+    const date = addDays(from, i);
+    let slots: HalfDaySlot[] = [];
+    if (staffDateOk(date, now, ctx) && !closed.has(date) && ctx.dockIds.length) {
+      const wd = isoWeekday(date);
+      const opening = hours.filter((h) => h.weekday === wd).map((h) => ({ opens: h.opens.slice(0, 5), closes: h.closes.slice(0, 5) }));
+      slots = halfDayWindows(date, ctx.tz, opening)
+        .filter((w) => w.end.getTime() > now.getTime())
+        .map((w) => ({ ...w, capacity: cap, free: Math.max(0, cap - (taken.get(`${date}|${w.slot}`) ?? 0)) }));
+    }
+    out.push({ date, slots });
+  }
+  return out;
+}
+
 const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 
 function bookingCode(date: string): string {
