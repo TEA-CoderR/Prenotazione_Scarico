@@ -24,6 +24,8 @@ start --es page orders --es open book;    shot 02c-prenota-scarico 6
 start --es page orders --es open book2;   shot 02d-prenota-giorno 6
 start --es page orders --es open register; shot 02e-registra-arrivo 5
 adb shell input swipe 540 1700 540 700 400; shot 02f-registra-arrivo-sotto 2
+start --es page scanpage;   shot 01b-pagina-scansione 3
+start --es page home --es scan 8000000000017; shot 01c-scheda-prodotto 6
 start --es page det;        shot 03-detersivi
 start --es page det --es scan 8000000000017; shot 04-scan-ordinabile 6
 start --es page det --es scan 8720181389917; shot 05-scan-sostituito 6

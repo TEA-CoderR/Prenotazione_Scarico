@@ -60,6 +60,7 @@ internal fun MainActivity.testHook(i: Intent?) {
                 return
             }
             "device" -> { tab = MainActivity.Tab.HOME; render(); main.postDelayed({ menu() }, 600); return }
+            "scanpage" -> { tab = MainActivity.Tab.HOME; render(); showScanPage(); return }
             "orders" -> if (TestHook.open != null) {
                 tab = MainActivity.Tab.ORDERS; render()
                 io.execute {

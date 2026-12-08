@@ -470,6 +470,8 @@ class MainActivity : Activity() {
         scanHook?.let { if (it(raw)) return }
         if (fullScreen && Guide.open) { api.guideSeen = Guide.latest.id; render() }
         if (fullScreen) return
+        // every module shows its own result: outside DETERSIVI the product card (any product, stock of every store)
+        if (!inDetersivi()) { if (sheet.isOpen) sheet.close(); return showProduct(raw) }
         val cat = catalog
         if (cat == null) {
             beep(Kind.UNKNOWN)

@@ -176,6 +176,12 @@ class H(BaseHTTPRequestHandler):
             return self.send(transfers())
         if p == "/api/scanner/arrivals":
             return self.send(arrivals())
+        if p == "/api/scanner/product":
+            return self.send({"ean": "8000000000017", "code": "173783", "name": "SVELTO PIATTI LIMONE 1L", "dept": "DETERSIVI", "supplier": "MEGA CASH",
+                              "price": 2.49, "promo": 1.99, "promoEnd": (TODAY + timedelta(days=6)).isoformat(), "dataDate": (TODAY - timedelta(days=1)).isoformat(),
+                              "stock": [{"code": 3, "name": "SAN FILIPPO", "qty": 14, "mine": True}, {"code": 0, "name": "BMS", "qty": 120, "mine": False},
+                                        {"code": 1, "name": "FOIANO", "qty": 6, "mine": False}, {"code": 2, "name": "MARLIA", "qty": 0, "mine": False},
+                                        {"code": 4, "name": "SAN MARCO", "qty": 22, "mine": False}, {"code": 5, "name": "SAN CONCORDIO", "qty": 3, "mine": False}]})
         if p == "/api/scanner/arrivals/calendar":
             return self.send(calendar())
         return self.send({"error": "NOT_FOUND"}, 404)

@@ -116,13 +116,13 @@ internal fun MainActivity.bottomNav(): View {
     val toRead = Requests.counts(list.server?.requests.orEmpty())[Requests.Filter.TODO] ?: 0
     bar.addView(item(Icons.CHAT, "Ufficio", tab == MainActivity.Tab.REQUESTS, toRead) { reqFilter = null; go(MainActivity.Tab.REQUESTS) }, ui.lp(w = 0, weight = 1f))
     wrap.addView(bar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(NAV_BAR - 1), Gravity.BOTTOM))
-    // the yellow key scans everywhere; the button opens DETERSIVI
+    // the yellow key scans everywhere (each module its own result); the button opens the scan page
     val b = FrameLayout(this)
     b.background = ui.bg(C.BLUE, 22)
     b.elevation = ui.dpf(8f)
     b.addView(ui.icon(Icons.SCAN, Color.WHITE, 30, 2.2f), FrameLayout.LayoutParams(ui.dp(30), ui.dp(30), Gravity.CENTER))
     b.contentDescription = "Scansiona"
-    ui.tap(b, 22, true) { go(MainActivity.Tab.SCAN) }
+    ui.tap(b, 22, true) { showScanPage() }
     wrap.addView(b, FrameLayout.LayoutParams(ui.dp(64), ui.dp(64), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
     wrap.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(NAV_BAR + NAV_RAISE), Gravity.BOTTOM)
     return wrap
