@@ -101,7 +101,7 @@ internal fun MainActivity.showItem() {
     }
     val pr = ui.row(Gravity.TOP)
     pr.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12))
-    pr.addView(ui.photo(item?.ean ?: p.scan, name, 80, if (v.kind == Kind.NOT_AVAILABLE) C.AMBER_INK else kindColor(v.kind)))
+    pr.addView(ui.photo(item?.ean ?: p.scan, name, 92, if (v.kind == Kind.NOT_AVAILABLE) C.AMBER_INK else kindColor(v.kind)))
     val tc = ui.col()
     if (sub) tc.addView(ui.text("ORDINA QUESTO AL SUO POSTO", 10f, C.BLUE, ui.bold).oneLine(), ui.lp(bottom = 2))
     tc.addView(ui.text(name, 16f, C.INK, ui.bold).lines(2))
@@ -300,24 +300,24 @@ private fun MainActivity.heroBand(v: Verdict, adv: Advice?, overlap: Boolean = t
     }
     val c = ui.col()
     c.setBackgroundColor(h.bg)
-    c.setPadding(ui.dp(12), ui.dp(2), ui.dp(12), ui.dp(if (overlap) 38 else 28))
+    c.setPadding(ui.dp(14), ui.dp(18), ui.dp(14), ui.dp(if (overlap) 42 else 32))
     val light = h.fg != Color.WHITE
     val top = ui.row()
-    val x = ui.icon(Icons.CLOSE, h.fg, 30, 2.4f).apply {
-        setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8)); background = ui.circle(if (light) 0x1A000000 else 0x33FFFFFF); contentDescription = "Chiudi"
+    val x = ui.icon(Icons.CLOSE, h.fg, 34, 2.4f).apply {
+        setPadding(ui.dp(9), ui.dp(9), ui.dp(9), ui.dp(9)); background = ui.circle(if (light) 0x1A000000 else 0x33FFFFFF); contentDescription = "Chiudi"
     }
     ui.tap(x, 17, !light) { sheet.back() }
-    top.addView(x, ui.fixed(30, 30))
-    top.addView(ui.iconBadge(h.icon, if (light) 0xE62B1A00.toInt() else Color.WHITE, h.bg, 26, 15, 2.8f),
-        LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)).apply { marginStart = ui.dp(8) })
-    top.addView(ui.text(h.title, 20f, h.fg, ui.bold).apply { letterSpacing = -0.01f; includeFontPadding = false }.oneLine(),
+    top.addView(x, ui.fixed(34, 34))
+    top.addView(ui.iconBadge(h.icon, if (light) 0xE62B1A00.toInt() else Color.WHITE, h.bg, 30, 17, 2.8f),
+        LinearLayout.LayoutParams(ui.dp(30), ui.dp(30)).apply { marginStart = ui.dp(10) })
+    top.addView(ui.text(h.title, 22f, h.fg, ui.bold).apply { letterSpacing = -0.01f; includeFontPadding = false }.oneLine(),
         ui.lp(w = 0, weight = 1f, start = 10))
     val wk = list.server?.week?.let { weekNo(it).lowercase() }.orEmpty()
     if (wk.isNotEmpty()) top.addView(ui.text(wk, 11f, h.fg, ui.bold).apply {
         background = ui.bg(if (light) 0x1F000000 else 0x29000000, 999); setPadding(ui.dp(10), ui.dp(5), ui.dp(10), ui.dp(5))
     }, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
     c.addView(top)
-    c.addView(ui.text(h.line, 13f, h.sub).lines(2), ui.lp(top = 3, start = 38))
+    c.addView(ui.text(h.line, 13f, h.sub).lines(2), ui.lp(top = 6, start = 44))
     return c
 }
 
@@ -676,7 +676,7 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
 private fun MainActivity.confirmRemove(name: String, boxes: Int, go: () -> Unit) {
     android.app.AlertDialog.Builder(this)
         .setTitle("Togliere dalla lista?")
-        .setMessage("${name.take(60)}\n$boxes ${colli(boxes)} · non sarà più nella lista di questa settimana (la vedono anche gli altri scanner del negozio).")
+        .setMessage("${name.take(60)}\n$boxes ${colli(boxes)} · lo togli dalla lista del negozio di questa settimana: sparisce anche dagli altri scanner.")
         .setPositiveButton("Togli") { _, _ -> go() }
         .setNegativeButton("Annulla", null)
         .show()
