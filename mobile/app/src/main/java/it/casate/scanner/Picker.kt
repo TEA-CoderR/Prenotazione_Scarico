@@ -180,6 +180,8 @@ fun Ui.askNumber(title: String, sub: CharSequence? = null, start: Int, min: Int 
     val e = EditText(ctx()).apply {
         inputType = InputType.TYPE_CLASS_NUMBER
         setText(if (start > 0) "$start" else "")
+        hint = "0"
+        setHintTextColor(C.FAINT)
         selectAll()
         textSize = 32f
         typeface = bold

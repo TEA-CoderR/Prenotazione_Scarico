@@ -384,7 +384,7 @@ internal fun MainActivity.showPick(t: Transfer) {
 /** Tap on a line: all of it · type how many · not on the shelf · broken. */
 private fun MainActivity.lineMenu(t: Transfer, d: PickDraft, i: Int, after: () -> Unit) {
     val l = t.lines[i]
-    val sub = listOf(codeEan(l.code, l.ean), "da mettere ${l.qty} pz").filter { it.isNotEmpty() }.joinToString(" · ")
+    val sub = listOf(codeEan(l.code, l.ean), "Da mettere ${l.qty} pz").filter { it.isNotEmpty() }.joinToString("\n")
     ui.choose(l.name.ifEmpty { l.ean }, sub, ui.leadPhoto(l.ean, l.name), listOf(
         Opt("Tutti · ${l.qty} pz", "Li hai messi tutti nella scatola", Icons.CHECK, C.GREEN, C.GREEN_SOFT) { d.all(t, i); after() },
         Opt("Scrivi quanti ne hai messi", "Se ne hai trovati solo una parte", Icons.HASH, C.BLUE, C.BLUE_SOFT) {
