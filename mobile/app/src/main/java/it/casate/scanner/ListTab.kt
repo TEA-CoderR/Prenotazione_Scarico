@@ -1,6 +1,5 @@
 package it.casate.scanner
 
-import android.app.AlertDialog
 import android.graphics.Color
 import android.view.Gravity
 import android.view.View
@@ -107,13 +106,11 @@ internal fun MainActivity.listTab(): View {
         r.addView(ui.icon(Icons.REFRESH, C.BLUE, 16, 2f))
         r.addView(ui.text("Riprendi la settimana scorsa · ${last.size}", 14f, C.BLUE, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
         ui.tap(r, 0) {
-            AlertDialog.Builder(this).setTitle("Aggiungere ${last.size} articoli?")
-                .setMessage("Con gli stessi colli della settimana scorsa (esclusi i non in Griglia).")
-                .setPositiveButton("Aggiungi") { _, _ ->
-                    val now = System.currentTimeMillis()
-                    for (l in last) list.set(l.copy(updatedBy = api.deviceName, updatedAt = now))
-                    api.savePending(list); sync(quiet = true); render()
-                }.setNegativeButton("Annulla", null).show()
+            ui.ask("Aggiungere ${last.size} articoli?", "Con gli stessi colli della settimana scorsa (esclusi i non in Griglia).", "Aggiungi", C.BLUE, Icons.PLUS) {
+                val now = System.currentTimeMillis()
+                for (l in last) list.set(l.copy(updatedBy = api.deviceName, updatedAt = now))
+                api.savePending(list); sync(quiet = true); render()
+            }
         }
         body.addView(find.extra(r))
     }
@@ -149,7 +146,7 @@ private fun MainActivity.lineRow(l: Line, warn: MainActivity.Check?): View {
     val r = ui.row()
     r.setPadding(ui.dp(12), ui.dp(10), ui.dp(8), ui.dp(10))
     val left = ui.row()
-    left.addView(ui.photo(l.ean, l.name, 44, C.MUTED, 0xFFF1F4F8.toInt()))
+    left.addView(ui.photo(l.ean, l.name, 56, C.MUTED, 0xFFF1F4F8.toInt()))
     val c = ui.col()
     c.addView(ui.text(l.name.ifEmpty { l.ean }, 14f, C.INK, ui.bold).lines(2))
     val adv = if (l.kind == "griglia" || l.kind == "sub") Catalog.advise(catalog?.info(l.ean), packOf(l.ean)).boxes else null
@@ -166,6 +163,7 @@ private fun MainActivity.lineRow(l: Line, warn: MainActivity.Check?): View {
         else -> (packOf(l.ean)?.let { pk -> "${n(pk)} pz/collo · ${n(pk * l.boxes)} pz" } ?: "${l.boxes} ${colli(l.boxes)}") to C.MUTED
     }
     c.addView(ui.text(sub, 12f, color).oneLine(), ui.lp(top = 3))
+    if (l.ean.isNotEmpty()) c.addView(ui.codeText(l.ean), ui.lp(top = 2))
     left.addView(c, ui.lp(w = 0, weight = 1f, start = 12))
     ui.tap(left, 12) { openItem(l.origEan ?: l.ean) }
     r.addView(left, ui.lp(w = 0, weight = 1f))
@@ -177,9 +175,7 @@ private fun MainActivity.lineRow(l: Line, warn: MainActivity.Check?): View {
     val st = Stepper(ui, { nb }, { nb = it }, 0, 40, 17f, l.name.ifEmpty { l.ean }, onChange = {}, onDone = {
         if (nb == l.boxes) return@Stepper
         if (nb <= 0) {
-            AlertDialog.Builder(this).setTitle("Togliere dalla lista?").setMessage(l.name)
-                .setPositiveButton("Togli") { _, _ -> removeLine(l.ean); render() }
-                .setNegativeButton("Annulla") { _, _ -> render() }.show()
+            ui.ask("Togliere dalla lista?", l.name, "Togli", C.RED, Icons.CLOSE, lead = ui.leadPhoto(l.ean, l.name), onCancel = { render() }) { removeLine(l.ean); render() }
         } else { change(l.copy(boxes = nb, updatedBy = api.deviceName, updatedAt = System.currentTimeMillis())) }
     })
     if (big) st.view.background = ui.bg(C.RED_BG, 12, 0xFFF3B8B2.toInt())
@@ -193,12 +189,11 @@ private fun MainActivity.confirmSend() {
     val msg = "${list.ordered.size} articoli · ${list.boxes} colli" + (if (list.urgent > 0) " · ${list.urgent} non in Griglia" else "") +
         (if (v != null) "\nModificabile fino a ${shortDay(v.deadline)}." else "") +
         (if (chk > 0) "\n\n$chk da controllare." else "") + (if (toCount.size > 0) "\n${toCount.size} ancora da contare." else "")
-    AlertDialog.Builder(this).setTitle("Inviare all'ufficio acquisti?").setMessage(msg)
-        .setPositiveButton("Invia") { _, _ -> submit() }.setNegativeButton("Annulla", null).show()
+    ui.ask("Inviare all'ufficio acquisti?", msg, "Invia", C.BLUE, Icons.SEND) { submit() }
 }
 
 internal fun MainActivity.submit(after: () -> Unit = { render() }) {
-    val wait = AlertDialog.Builder(this).setMessage("Invio in corso…").setCancelable(false).show()
+    val wait = ui.busy("Invio in corso…")
     io.execute {
         val r = runCatching {
             val sent = list.pending.values.toList()
@@ -209,7 +204,7 @@ internal fun MainActivity.submit(after: () -> Unit = { render() }) {
             api.submitList()
         }
         main.post {
-            wait.dismiss()
+            wait.close()
             val e = r.exceptionOrNull()
             if (e == null) {
                 list.server = r.getOrNull()
@@ -217,9 +212,7 @@ internal fun MainActivity.submit(after: () -> Unit = { render() }) {
                 beep(Kind.ORDER)
                 after()
             } else if (e is ApiError && e.status == 401) unpaired()
-            else AlertDialog.Builder(this).setTitle("Non inviata")
-                .setMessage(if (e is ApiError) (e.message ?: e.code) else "Nessuna connessione: la lista resta salvata, riprova con il Wi-Fi.")
-                .setPositiveButton("OK", null).show()
+            else ui.notice("Non inviata", if (e is ApiError) (e.message ?: e.code) else "Nessuna connessione: la lista resta salvata, riprova con il Wi-Fi.")
         }
     }
 }

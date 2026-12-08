@@ -674,12 +674,8 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
 
 /** «Togli dalla lista» changes the shared list (the other scanners see it): asked once more. */
 private fun MainActivity.confirmRemove(name: String, boxes: Int, go: () -> Unit) {
-    android.app.AlertDialog.Builder(this)
-        .setTitle("Togliere dalla lista?")
-        .setMessage("${name.take(60)}\n$boxes ${colli(boxes)} · lo togli dalla lista del negozio di questa settimana: sparisce anche dagli altri scanner.")
-        .setPositiveButton("Togli") { _, _ -> go() }
-        .setNegativeButton("Annulla", null)
-        .show()
+    ui.ask("Togliere dalla lista?", "${name.take(60)}\n$boxes ${colli(boxes)} · lo togli dalla lista del negozio di questa settimana: sparisce anche dagli altri scanner.",
+        "Togli", C.RED, Icons.CLOSE) { go() }
 }
 
 /** The main button at 0 boxes: red «Togli dalla lista» when it is in the list, otherwise just close. */

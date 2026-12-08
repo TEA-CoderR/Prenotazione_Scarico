@@ -1,7 +1,6 @@
 package it.casate.scanner
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -293,9 +292,7 @@ class MainActivity : Activity() {
         // the error and where it happened in this app's code (what is worth a photo)
         val ours = lines.filter { it.contains("it.casate.scanner") }.take(6)
         val short = (lines.take(2) + ours).joinToString("\n").take(1200)
-        AlertDialog.Builder(this).setTitle("L'app si era chiusa per un errore")
-            .setMessage("Fai una foto a questa schermata e mandala all'ufficio acquisti:\n\n$short")
-            .setPositiveButton("OK", null).show()
+        ui.notice("L'app si era chiusa per un errore", "Fai una foto a questa schermata e mandala all'ufficio acquisti:\n\n$short")
     }
 
     override fun onResume() {
@@ -476,9 +473,7 @@ class MainActivity : Activity() {
         val cat = catalog
         if (cat == null) {
             beep(Kind.UNKNOWN)
-            AlertDialog.Builder(this).setTitle("Catalogo mancante")
-                .setMessage("Collega lo scanner al Wi-Fi: il catalogo si scarica da solo.")
-                .setPositiveButton("Aggiorna ora") { _, _ -> refreshCatalog(true) }.setNegativeButton("Chiudi", null).show()
+            ui.ask("Catalogo mancante", "Collega lo scanner al Wi-Fi: il catalogo si scarica da solo.", "Aggiorna ora", C.BLUE, Icons.REFRESH, "Chiudi") { refreshCatalog(true) }
             return
         }
         val key = Catalog.keys(raw).firstOrNull() ?: return
@@ -654,19 +649,17 @@ class MainActivity : Activity() {
     }
 
     internal fun menu() {
-        val items = arrayOf("Aggiorna catalogo e lista", "Controlla aggiornamenti dell'app", "Novità e guida", "Stato dello scanner", "Scollega questo scanner")
-        AlertDialog.Builder(this).setTitle(api.deviceName.ifEmpty { "Scanner" } + " · app " + Updater.installedName(this)).setItems(items) { _, w ->
-            when (w) {
-                0 -> { refreshCatalog(true); sync(false) }
-                1 -> checkUpdate(true)
-                2 -> showGuide(Guide.latest)
-                3 -> scannerStatus()
-                4 -> AlertDialog.Builder(this).setTitle("Scollegare lo scanner?")
-                    .setMessage("Servirà un nuovo codice dall'ufficio acquisti." +
-                        (if (list.pending.isNotEmpty()) "\n${list.pending.size} modifiche non ancora inviate andranno perse." else ""))
-                    .setPositiveButton("Scollega") { _, _ -> unpaired() }.setNegativeButton("Annulla", null).show()
-            }
-        }.show()
+        ui.choose(api.deviceName.ifEmpty { "Scanner" }, "$store · app " + Updater.installedName(this), null, listOf(
+            Opt("Aggiorna catalogo e lista", "Scarica subito le ultime novità dall'ufficio", Icons.REFRESH, C.BLUE, C.BLUE_SOFT) { refreshCatalog(true); sync(false) },
+            Opt("Controlla aggiornamenti dell'app", "Installa la nuova versione se c'è", Icons.DOWN, C.GREEN, C.GREEN_SOFT) { checkUpdate(true) },
+            Opt("Novità e guida", "Cosa c'è di nuovo e come si usa", Icons.SPARK, C.VIOLET, C.VIOLET_SOFT) { showGuide(Guide.latest) },
+            Opt("Stato dello scanner", "Se il lettore non legge i codici", Icons.SCAN, C.SLATE, C.SLATE_SOFT) { scannerStatus() },
+            Opt("Scollega questo scanner", "Servirà un nuovo codice dall'ufficio", Icons.CLOSE, danger = true) {
+                ui.ask("Scollegare lo scanner?", "Servirà un nuovo codice dall'ufficio acquisti." +
+                    (if (list.pending.isNotEmpty()) "\n${list.pending.size} modifiche non ancora inviate andranno perse." else ""),
+                    "Scollega", C.RED, Icons.CLOSE) { unpaired() }
+            },
+        ))
     }
 
     /** What DataWedge says and how the last scans arrived: tells a device problem from an app problem. */
@@ -690,14 +683,13 @@ class MainActivity : Activity() {
             append("\nLetture: ").append(scansIntent).append(" dirette · ").append(scansKeys).append(" da tastiera · ")
                 .append(scansField).append(" scritte nel campo")
         }
-        AlertDialog.Builder(this).setTitle("Stato dello scanner").setMessage(msg)
-            .setPositiveButton("Ripristina lo scanner") { _, _ ->
+        ui.ask("Stato dello scanner", msg, "Ripristina lo scanner", C.NAVY, Icons.REFRESH, "Chiudi") {
                 dwTries = 0; dwResult = null; dwActive = null; api.dwOk = false
                 if (Scanners.isHoneywell) { Scanners.release(this); main.postDelayed({ Scanners.claim(this) }, 500) }
                 else DataWedge.configure(this)
                 focusSink()
                 main.postDelayed({ scannerStatus() }, 2500)
-            }.setNegativeButton("Chiudi", null).show()
+            }
     }
 
     // ================================================================== app update
@@ -725,20 +717,18 @@ class MainActivity : Activity() {
 
     internal fun startUpdate(u: AppUpdate) {
         if (!Updater.canInstall(this)) {
-            AlertDialog.Builder(this).setTitle("Permetti gli aggiornamenti")
-                .setMessage("Solo la prima volta: attiva «Consenti da questa fonte», poi torna qui e tocca di nuovo «Aggiorna».")
-                .setPositiveButton("Apri impostazioni") { _, _ -> Updater.openInstallPermission(this) }
-                .setNegativeButton("Annulla", null).show()
+            ui.ask("Permetti gli aggiornamenti", "Solo la prima volta: attiva «Consenti da questa fonte», poi torna qui e tocca di nuovo «Aggiorna».",
+                "Apri impostazioni", C.BLUE) { Updater.openInstallPermission(this) }
             return
         }
         api.savePending(list)
         val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
         val pct = ui.text("0%", 13f, C.MUTED)
-        val c = ui.col(20)
+        val c = ui.col()
         c.addView(ui.text("Versione ${Updater.installedName(this)} → ${u.versionName}", 14f, C.INK, ui.medium))
         c.addView(bar, ui.lp(top = 14))
         c.addView(pct, ui.lp(top = 6))
-        val dlg = AlertDialog.Builder(this).setTitle("Aggiornamento").setView(c).setCancelable(false).show()
+        val dlg = ui.busy("Aggiornamento", c)
         Thread {
             val r = runCatching {
                 val f = Updater.download(this, api.baseUrl, u) { p -> main.post { bar.progress = p; pct.text = "$p%" } }
@@ -746,11 +736,8 @@ class MainActivity : Activity() {
                 Updater.install(this, f)
             }
             main.post {
-                dlg.dismiss()
-                r.exceptionOrNull()?.let { e ->
-                    AlertDialog.Builder(this).setTitle("Aggiornamento non riuscito")
-                        .setMessage((e.message ?: "Errore") + "\nRiprova con il Wi-Fi.").setPositiveButton("OK", null).show()
-                }
+                dlg.close()
+                r.exceptionOrNull()?.let { e -> ui.notice("Aggiornamento non riuscito", (e.message ?: "Errore") + "\nRiprova con il Wi-Fi.") }
             }
         }.start()
     }

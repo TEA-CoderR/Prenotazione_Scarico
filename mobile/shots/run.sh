@@ -35,6 +35,9 @@ start --es page requests;   shot 12-ufficio
 start --es page thread;     shot 12b-richiesta
 start --es page transfers;  shot 13-trasferimenti
 start --es page pick --es scan 8000000000017,8000000000017,8000000000055;  shot 13b-prepara 6
+start --es page pick --es open menu; shot 13e-scelta 6
+start --es page pick --es open qty;  shot 13f-quanti 6
+start --es page device;     shot 17-menu-scanner 5
 start --es page tddt;       shot 13c-ddt 5
 start --es page treceive;   shot 13d-ricevi 5
 start --es page suppliers;  shot 14-altri-fornitori

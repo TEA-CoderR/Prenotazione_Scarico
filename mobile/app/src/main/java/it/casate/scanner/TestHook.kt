@@ -11,6 +11,9 @@ import android.content.Intent
  * scan: a barcode, as if scanned (opens the item card) once the catalog is there.
  * In the real app (isTest = false) this does nothing.
  */
+/** A window to open on top of the page (pick: menu · qty; home: device). */
+internal object TestHook { var open: String? = null }
+
 internal fun MainActivity.testHook(i: Intent?) {
     if (!isTest || i == null) return
     val url = i.getStringExtra("pairUrl")
@@ -19,6 +22,7 @@ internal fun MainActivity.testHook(i: Intent?) {
     if (url == null && page == null && scan == null) return
     api.guideSeen = Guide.latest.id
     fun open() {
+        TestHook.open = i.getStringExtra("open")
         when (page) {
             "transfers" -> { tab = MainActivity.Tab.HOME; showTransfers() }
             "history" -> { tab = MainActivity.Tab.SCAN; openHistory() }
@@ -48,6 +52,7 @@ internal fun MainActivity.testHook(i: Intent?) {
                 if (it0 != null && inf != null) showInStore(e, it0.name, inf, it0.pack) { render() }
                 return
             }
+            "device" -> { tab = MainActivity.Tab.HOME; render(); main.postDelayed({ menu() }, 600); return }
             null -> {}
             else -> {
                 tab = when (page) {

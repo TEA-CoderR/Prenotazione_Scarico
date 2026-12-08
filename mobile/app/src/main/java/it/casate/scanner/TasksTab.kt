@@ -38,34 +38,34 @@ internal fun MainActivity.tasksTab(): View {
     val items = toCount.all()
     if (items.isNotEmpty()) section("Da contare", items.size, C.AMBER_INK) { c ->
         for ((i, it) in items.withIndex()) {
-            if (i > 0) c.addView(ui.divider(52))
+            if (i > 0) c.addView(ui.divider(64))
             val sys = catalog?.info(it.ean)
             val trail = ui.row()
             trail.addView(ui.iconTap(Icons.CLOSE, C.FAINT, "Togli") { toCount.remove(it.ean); saveToCount(); render() })
             if (sys != null) trail.addView(ui.outline("Conta", C.AMBER_INK, C.AMBER) {
                 showCount(it.ean, it.name, sys, after = { counted -> render(); toast("Segnalato: $counted pz") }, back = { render() })
             })
-            c.addView(ui.listRow(ui.photo(it.ean, it.name, 40, C.AMBER_INK), it.name.ifEmpty { it.ean },
-                if (sys != null) "A sistema ${n(sys.stock)} pz" else "Dati del negozio non pubblicati", C.MUTED, trail))
+            c.addView(ui.listRow(ui.photo(it.ean, it.name, 52, C.AMBER_INK), it.name.ifEmpty { it.ean },
+                if (sys != null) "A sistema ${n(sys.stock)} pz" else "Dati del negozio non pubblicati", C.MUTED, trail, code = it.ean))
         }
     }
 
     val chk = checks()
     if (chk.isNotEmpty()) section("Da controllare prima di inviare", chk.size, C.AMBER_INK) { c ->
         for ((i, k) in chk.withIndex()) {
-            if (i > 0) c.addView(ui.divider(52))
+            if (i > 0) c.addView(ui.divider(64))
             val fg = when (k.level) { 1 -> C.BLUE_INK; 2 -> C.RED_INK; else -> C.AMBER_INK }
-            c.addView(ui.listRow(ui.photo(k.line.ean, k.line.name, 40, fg), k.line.name, k.text, fg,
-                ui.num("${k.line.boxes}", 15f)) { openItem(k.line.origEan ?: k.line.ean) })
+            c.addView(ui.listRow(ui.photo(k.line.ean, k.line.name, 52, fg), k.line.name, k.text, fg,
+                ui.num("${k.line.boxes}", 15f), code = k.line.ean) { openItem(k.line.origEan ?: k.line.ean) })
         }
     }
 
     val back = backInStock()
     if (back.isNotEmpty()) section("Di nuovo disponibili", back.size, C.GREEN_INK) { c ->
         for ((i, l) in back.withIndex()) {
-            if (i > 0) c.addView(ui.divider(52))
-            c.addView(ui.listRow(ui.photo(l.ean, l.name, 40, C.GREEN), l.name, "L'avevi chiesto: ora si può ordinare", C.GREEN_INK,
-                ui.icon(Icons.NEXT, C.FAINT, 18, 2.2f)) { openItem(l.ean) })
+            if (i > 0) c.addView(ui.divider(64))
+            c.addView(ui.listRow(ui.photo(l.ean, l.name, 52, C.GREEN), l.name, "L'avevi chiesto: ora si può ordinare", C.GREEN_INK,
+                ui.icon(Icons.NEXT, C.FAINT, 18, 2.2f), code = l.ean) { openItem(l.ean) })
         }
     }
 
@@ -75,12 +75,12 @@ internal fun MainActivity.tasksTab(): View {
     val nAll = Requests.counts(allReqs)[Requests.Filter.ALL] ?: 0
     if (nAll > 0) section("Richieste all'ufficio", reqs.size, C.BLUE_INK) { c ->
         for ((i, r) in reqs.withIndex()) {
-            if (i > 0) c.addView(ui.divider(52))
+            if (i > 0) c.addView(ui.divider(64))
             val fg = if (r.status == "info" || r.answerKind == "use") C.AMBER_INK else if (r.answerKind == "no") C.RED_INK else C.GREEN_INK
             val fill = if (fg == C.AMBER_INK) C.AMBER_SOFT else if (fg == C.RED_INK) C.RED_SOFT else C.GREEN_SOFT
             val sub = if (r.answer.isNotEmpty()) r.answer else Requests.title(r)
-            c.addView(ui.listRow(ui.photo(r.ean, r.name, 40, fg), "● " + r.name.ifEmpty { r.ean }, sub, C.INK,
-                ui.chip(Requests.chip(r), fg, fill, 10f)) { openItem(r.ean) })
+            c.addView(ui.listRow(ui.photo(r.ean, r.name, 52, fg), "● " + r.name.ifEmpty { r.ean }, sub, C.INK,
+                ui.chip(Requests.chip(r), fg, fill, 10f), code = r.ean) { openItem(r.ean) })
         }
         if (reqs.isNotEmpty()) c.addView(ui.divider())
         val waiting = Requests.counts(allReqs)[Requests.Filter.WAITING] ?: 0
@@ -92,15 +92,15 @@ internal fun MainActivity.tasksTab(): View {
     val reps = list.server?.stockReports.orEmpty().sortedByDescending { it.createdAt }.take(12)
     if (reps.isNotEmpty()) section("Giacenze segnalate", reps.count { it.status == "open" }, C.BLUE_INK) { c ->
         for ((i, r) in reps.withIndex()) {
-            if (i > 0) c.addView(ui.divider(52))
+            if (i > 0) c.addView(ui.divider(64))
             val (lbl, fg, fill) = when (r.status) {
                 "fixed" -> Triple("CORRETTA", C.GREEN_INK, C.GREEN_SOFT)
                 "rejected" -> Triple("RESPINTA", C.RED_INK, C.RED_SOFT)
                 else -> Triple("IN ATTESA", C.BLUE_INK, C.BLUE_SOFT)
             }
-            c.addView(ui.listRow(ui.photo(r.ean, r.name, 40, fg), r.name.ifEmpty { r.ean },
+            c.addView(ui.listRow(ui.photo(r.ean, r.name, 52, fg), r.name.ifEmpty { r.ean },
                 "${n(r.systemQty)} → ${r.counted} pz · " + dayTime(r.createdAt) + (if (r.answer.isNotEmpty()) " · ${r.answer}" else ""),
-                C.MUTED, ui.chip(lbl, fg, fill, 10f)) { openItem(r.ean) })
+                C.MUTED, ui.chip(lbl, fg, fill, 10f), code = r.ean) { openItem(r.ean) })
         }
     }
 
@@ -125,11 +125,11 @@ internal fun MainActivity.tasksTab(): View {
             val fb = prev.feedback!!
             val changed = prev.lines.filter { it.boxes > 0 }.filter { l -> (fb.boxes[l.ean] ?: l.boxes) < l.boxes || fb.notes.containsKey(l.ean) }.take(15)
             for (l in changed) {
-                c.addView(ui.divider(52))
+                c.addView(ui.divider(64))
                 val got = fb.boxes[l.ean]
                 val fg = if (got != null && got <= 0) C.RED_INK else C.AMBER_INK
-                c.addView(ui.listRow(ui.photo(l.ean, l.name, 40, fg), l.name, fb.notes[l.ean] ?: "Chiesti ${l.boxes}", C.MUTED,
-                    ui.num("${l.boxes} → ${got ?: l.boxes}", 14f, fg)) { openItem(l.ean) })
+                c.addView(ui.listRow(ui.photo(l.ean, l.name, 52, fg), l.name, fb.notes[l.ean] ?: "Chiesti ${l.boxes}", C.MUTED,
+                    ui.num("${l.boxes} → ${got ?: l.boxes}", 14f, fg), code = l.ean) { openItem(l.ean) })
             }
             for (d in fb.deliveries) {
                 c.addView(ui.divider())

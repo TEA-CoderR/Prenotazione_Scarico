@@ -1,6 +1,5 @@
 package it.casate.scanner
 
-import android.app.AlertDialog
 import android.graphics.Color
 import android.text.InputType
 import android.view.Gravity
@@ -141,9 +140,7 @@ private fun MainActivity.sendCount(ean: String, name: String, sys: StoreInfo, co
                     after(counted)
                 }
                 e is ApiError && e.status == 401 -> unpaired()
-                else -> AlertDialog.Builder(this).setTitle("Non inviata")
-                    .setMessage(if (e is ApiError) (e.message ?: e.code) else "Serve la connessione: riprova con il Wi-Fi.")
-                    .setPositiveButton("OK") { _, _ -> back() }.show()
+                else -> ui.notice("Non inviata", if (e is ApiError) (e.message ?: e.code) else "Serve la connessione: riprova con il Wi-Fi.") { back() }
             }
         }
     }

@@ -26,7 +26,7 @@ object Guide {
             Page("guide_transfer_pick", "Preparare un trasferimento", listOf(
                 "Gli articoli sono in ordine di reparto. Premi il tasto giallo su ogni articolo: ogni lettura è un pezzo nel collo. " +
                     "Non si può metterne più di quelli richiesti.",
-                "Se ne trovi meno, tocca l'articolo e scegli perché (non c'è sullo scaffale, rotto).",
+                "Se ne trovi meno, tocca l'articolo: dal basso si apre una finestra con foto e codice; scegli quanti ne hai messi e perché (non c'è sullo scaffale, rotto).",
                 "Quando tutti gli articoli sono a posto: «Pronto», quanti colli e chi ha preparato. Poi fai il DDT nel gestionale.")),
             Page("guide_transfer_receive", "Ricevere un trasferimento", listOf(
                 "Se è arrivato tutto: «Tutto arrivato» e chi ha ricevuto.",

@@ -1,6 +1,5 @@
 package it.casate.scanner
 
-import android.app.AlertDialog
 import android.graphics.Color
 import android.text.InputType
 import android.view.Gravity
@@ -117,10 +116,11 @@ private fun MainActivity.workRow(l: TLine, state: String, chip: View?, sub: Stri
     val r = ui.row()
     r.background = ui.bg(fill, 16, line, 2)
     r.setPadding(ui.dp(10), ui.dp(8), ui.dp(12), ui.dp(8))
-    r.minimumHeight = ui.dp(60)
-    r.addView(ui.photo(l.ean, l.name, 42, C.MUTED), ui.fixed(42, 42))
+    r.minimumHeight = ui.dp(76)
+    r.addView(ui.photo(l.ean, l.name, 60, C.MUTED), ui.fixed(60, 60))
     val c = ui.col()
-    c.addView(ui.text(l.name.ifEmpty { l.ean }, 14f, C.INK, ui.bold).oneLine())
+    c.addView(ui.text(l.name.ifEmpty { l.ean }, 15f, C.INK, ui.bold).lines(2))
+    codeEan(l.code, l.ean).takeIf { it.isNotEmpty() }?.let { c.addView(ui.codeText(it), ui.lp(top = 2)) }
     if (chip != null) c.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(4) })
     else if (sub.isNotEmpty()) c.addView(ui.text(sub, 12f, C.MUTED).oneLine(), ui.lp(top = 2))
     r.addView(c, ui.lp(w = 0, weight = 1f, start = 12))
@@ -257,12 +257,13 @@ private fun MainActivity.pickCard(t: Transfer): View {
     val order = Transfers.route(t.lines).filter { d == null || !d.ok(t, it) }.take(3)
     for ((k, i) in order.withIndex()) {
         val l = t.lines[i]
-        if (k > 0) c.addView(ui.divider(54))
+        if (k > 0) c.addView(ui.divider(64))
         val lr = ui.row()
         lr.setPadding(0, ui.dp(10), 0, ui.dp(10))
-        lr.addView(ui.photo(l.ean, l.name, 40, C.MUTED), ui.fixed(40, 40))
+        lr.addView(ui.photo(l.ean, l.name, 52, C.MUTED), ui.fixed(52, 52))
         val lc = ui.col()
         lc.addView(ui.text(l.name.ifEmpty { l.ean }, 14f, C.INK, ui.bold).oneLine())
+        codeEan(l.code, l.ean).takeIf { it.isNotEmpty() }?.let { lc.addView(ui.codeText(it), ui.lp(top = 2)) }
         if (l.dept.isNotEmpty()) lc.addView(ui.text(l.dept.lowercase().replaceFirstChar { it.uppercase() }, 12f, C.MUTED).oneLine(), ui.lp(top = 2))
         lr.addView(lc, ui.lp(w = 0, weight = 1f, start = 12))
         lr.addView(ui.text("${l.qty} pz", 16f, C.INK, ui.bold))
@@ -347,8 +348,7 @@ internal fun MainActivity.showPick(t: Transfer) {
         val state = when { done -> "done"; short -> "short"; i == cur -> "now"; else -> "todo" }
         val fg = when { done -> C.GREEN_INK; short -> C.AMBER_INK; d.qty[i] > 0 -> C.BLUE; else -> C.FAINT }
         val chip = if (short) ui.chip((Transfers.REASONS[d.reason[i]] ?: "Manca") + if (d.qty[i] > 0) " · trovati ${d.qty[i]}" else "", C.AMBER_INK, 0xFFFDEFC8.toInt(), 11f) else null
-        val sub = if (done) "fatto" else listOfNotNull(l.code.ifEmpty { null }, l.ean.ifEmpty { null }).joinToString(" · ")
-        f.addView(workRow(l, state, chip, sub, ofText(d.qty[i], l.qty, fg), fg) { lineMenu(t, d, i) { save(); paint(i); summary() } })
+        f.addView(workRow(l, state, chip, "", ofText(d.qty[i], l.qty, fg), fg) { lineMenu(t, d, i) { save(); paint(i); summary() } })
     }
     for (i in t.lines.indices) paint(i)
     summary()
@@ -378,41 +378,36 @@ internal fun MainActivity.showPick(t: Transfer) {
 /** Tap on a line: all of it · type how many · not on the shelf · broken. */
 private fun MainActivity.lineMenu(t: Transfer, d: PickDraft, i: Int, after: () -> Unit) {
     val l = t.lines[i]
-    val opts = arrayOf("Tutti · ${l.qty} pz", "Scrivi quanti ne hai messi", "Non c'è sullo scaffale", "Rotto / non vendibile")
-    AlertDialog.Builder(this).setTitle(l.name.ifEmpty { l.ean }).setItems(opts) { _, w ->
-        when (w) {
-            0 -> { d.all(t, i); after() }
-            1 -> askNumber("Quanti pezzi (su ${l.qty})?", d.qty[i]) { n ->
+    val sub = listOf(codeEan(l.code, l.ean), "da mettere ${l.qty} pz").filter { it.isNotEmpty() }.joinToString(" · ")
+    ui.choose(l.name.ifEmpty { l.ean }, sub, ui.leadPhoto(l.ean, l.name), listOf(
+        Opt("Tutti · ${l.qty} pz", "Li hai messi tutti nella scatola", Icons.CHECK, C.GREEN, C.GREEN_SOFT) { d.all(t, i); after() },
+        Opt("Scrivi quanti ne hai messi", "Se ne hai trovati solo una parte", Icons.HASH, C.BLUE, C.BLUE_SOFT) {
+            askQty(l, "Quanti ne hai messi?", d.qty[i], l.qty) { n ->
                 d.set(t, i, n)
                 if (!d.complete(t, i)) askReason(t, d, i, after) else after()
             }
-            2 -> { d.short(t, i, "not_found"); after() }
-            else -> { d.short(t, i, "damaged"); after() }
-        }
-    }.setNegativeButton("Annulla", null).show()
+        },
+        Opt("Non c'è sullo scaffale", "Non va nel DDT · l'ufficio acquisti lo vede", Icons.SEARCH, C.AMBER_INK, C.AMBER_SOFT) { d.short(t, i, "not_found"); after() },
+        Opt("Rotto / non vendibile", "Non va nel DDT · resta nel negozio", Icons.ALERT, danger = true) { d.short(t, i, "damaged"); after() },
+    ))
 }
+
+private val REASON_ICON = mapOf("not_found" to Icons.SEARCH, "damaged" to Icons.ALERT)
 
 private fun MainActivity.askReason(t: Transfer, d: PickDraft, i: Int, after: () -> Unit) {
-    val keys = Transfers.REASONS.keys.toList()
-    AlertDialog.Builder(this).setTitle("Perché ne mancano ${t.lines[i].qty - d.qty[i]}?")
-        .setItems(Transfers.REASONS.values.toTypedArray()) { _, w -> d.reason[i] = keys[w]; d.checked[i] = true; after() }
-        .setOnCancelListener { after() }.show()
+    val l = t.lines[i]
+    ui.choose("Perché ne mancano ${l.qty - d.qty[i]}?", "${l.name.ifEmpty { l.ean }} · trovati ${d.qty[i]} su ${l.qty}", ui.leadPhoto(l.ean, l.name),
+        Transfers.REASONS.map { (k, v) ->
+            Opt(v, null, REASON_ICON[k] ?: Icons.INFO, if (k == "damaged") C.RED else C.AMBER_INK, if (k == "damaged") C.RED_SOFT else C.AMBER_SOFT) {
+                d.reason[i] = k; d.checked[i] = true; after()
+            }
+        }, onCancel = after)
 }
 
-private fun MainActivity.askNumber(title: String, start: Int, then: (Int) -> Unit) {
-    val e = EditText(this).apply {
-        inputType = InputType.TYPE_CLASS_NUMBER
-        setText(if (start > 0) "$start" else "")
-        selectAll()
-        textSize = 24f
-        gravity = Gravity.CENTER
-    }
-    val dlg = AlertDialog.Builder(this).setTitle(title).setView(e)
-        .setPositiveButton("OK") { _, _ -> e.text.toString().toIntOrNull()?.let(then) }
-        .setNegativeButton("Annulla", null).create()
-    dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
-    dlg.show()
-    e.requestFocus()
+/** How many pieces of one line: photo + name + code on top, «Tutti · n» as a quick button. */
+private fun MainActivity.askQty(l: TLine, title: String, start: Int, all: Int, max: Int = all, then: (Int) -> Unit) {
+    ui.askNumber(title, listOf(l.name.ifEmpty { l.ean }, codeEan(l.code, l.ean)).filter { it.isNotEmpty() }.joinToString("\n"), start, 0, max,
+        ui.leadPhoto(l.ean, l.name), listOf("Nessuno · 0" to 0, "Tutti · $all" to all), then = then)
 }
 
 /** A text field of the new look (name of who prepared / received). */
@@ -456,10 +451,10 @@ private fun MainActivity.showReady(t: Transfer, d: PickDraft) {
         val c = ui.card(18)
         c.setPadding(ui.dp(12), ui.dp(2), ui.dp(12), ui.dp(2))
         for ((k, i) in shorts.withIndex()) {
-            if (k > 0) c.addView(ui.divider(52))
+            if (k > 0) c.addView(ui.divider(64))
             val l = t.lines[i]
-            c.addView(ui.listRow(ui.photo(l.ean, l.name, 40, C.MUTED), l.name.ifEmpty { l.ean },
-                (Transfers.REASONS[d.reason[i]] ?: "Manca") + " · trovati ${d.qty[i]} su ${l.qty}", C.AMBER_INK, null))
+            c.addView(ui.listRow(ui.photo(l.ean, l.name, 52, C.MUTED), l.name.ifEmpty { l.ean },
+                (Transfers.REASONS[d.reason[i]] ?: "Manca") + " · trovati ${d.qty[i]} su ${l.qty}", C.AMBER_INK, null, code = codeEan(l.code, l.ean)))
         }
         body.addView(c, ui.lp(top = 8))
     }
@@ -494,9 +489,7 @@ private fun MainActivity.showReady(t: Transfer, d: PickDraft) {
                         if (sent != null && sent.pickedPieces > 0) showDdt(sent) else showTransfers()
                     }
                     e is ApiError && e.status == 401 -> unpaired()
-                    else -> AlertDialog.Builder(this).setTitle("Non inviato")
-                        .setMessage(if (e is ApiError) (e.message ?: e.code) else "Serve la connessione: quello che hai preparato resta salvato, riprova con il Wi-Fi.")
-                        .setPositiveButton("OK", null).show()
+                    else -> ui.notice("Non inviato", if (e is ApiError) (e.message ?: e.code) else "Serve la connessione: quello che hai preparato resta salvato, riprova con il Wi-Fi.")
                 }
             }
         }
@@ -505,6 +498,12 @@ private fun MainActivity.showReady(t: Transfer, d: PickDraft) {
     countBack = { showPick(t) }
     showFull(root, dark = false)
     countBack = { showPick(t) }
+    // automatic screenshots: open the window of the first line
+    val first = order.firstOrNull()
+    when (TestHook.open.also { TestHook.open = null }) {
+        "menu" -> if (first != null) main.postDelayed({ lineMenu(t, d, first) { save(); paint(first); summary() } }, 600)
+        "qty" -> if (first != null) main.postDelayed({ askQty(t.lines[first], "Quanti ne hai messi?", d.qty[first], t.lines[first].qty) {} }, 600)
+    }
 }
 
 // ---------------------------------------------------------------- what to type in the ERP DDT
@@ -524,10 +523,9 @@ internal fun MainActivity.showDdt(t: Transfer) {
     body.addView(sectionHead("Da scrivere nel DDT", rows.size, C.MUTED), ui.lp(top = 18))
     val card = ui.card(18).apply { setPadding(ui.dp(12), ui.dp(2), ui.dp(12), ui.dp(2)) }
     for ((k, x) in rows.withIndex()) {
-        if (k > 0) card.addView(ui.divider(52))
-        card.addView(ui.listRow(ui.photo(x.first.ean, x.first.name, 40, C.MUTED), x.first.name.ifEmpty { x.first.ean },
-            listOfNotNull(x.first.code.ifEmpty { null }, x.first.ean.ifEmpty { null }).joinToString(" · "), C.MUTED,
-            ui.num("${x.second} pz", 16f, C.INK)))
+        if (k > 0) card.addView(ui.divider(64))
+        card.addView(ui.listRow(ui.photo(x.first.ean, x.first.name, 52, C.MUTED), x.first.name.ifEmpty { x.first.ean },
+            null, C.MUTED, ui.num("${x.second} pz", 16f, C.INK), code = codeEan(x.first.code, x.first.ean)))
     }
     body.addView(card, ui.lp(top = 8))
     root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
@@ -612,13 +610,14 @@ internal fun MainActivity.showReceive(t: Transfer) {
     fun edit(i: Int) {
         val l = t.lines[i]
         val sent = t.picked?.getOrNull(i)?.qty ?: 0
-        askNumber("${l.name.ifEmpty { l.ean }} · arrivati (spediti $sent)", d.gotOf(t, i)) { got ->
+        askQty(l, "Quanti ne sono arrivati? (spediti $sent)", d.gotOf(t, i), sent, 9999) { got ->
             d.got[i] = got
-            if (got > 0) AlertDialog.Builder(this).setTitle("Ce ne sono di rotti?")
-                .setItems(arrayOf("No", "Sì, scrivo quanti")) { _, w ->
-                    if (w == 1) askNumber("Quanti rotti (su $got)?", d.damagedOf(i)) { x -> d.damaged[i] = x.coerceIn(0, got); paint(i); summary() }
-                    else { d.damaged.remove(i); paint(i); summary() }
-                }.setOnCancelListener { paint(i); summary() }.show()
+            if (got > 0) ui.choose("Ce ne sono di rotti?", "${l.name.ifEmpty { l.ean }} · arrivati $got", ui.leadPhoto(l.ean, l.name), listOf(
+                Opt("No, tutti buoni", null, Icons.CHECK, C.GREEN, C.GREEN_SOFT) { d.damaged.remove(i); paint(i); summary() },
+                Opt("Sì, scrivo quanti", "Rotti o non vendibili", Icons.ALERT, danger = true) {
+                    askQty(l, "Quanti rotti? (arrivati $got)", d.damagedOf(i), got) { x -> d.damaged[i] = x.coerceIn(0, got); paint(i); summary() }
+                },
+            ), onCancel = { paint(i); summary() })
             else { d.damaged.remove(i); paint(i); summary() }
         }
     }
@@ -637,7 +636,7 @@ internal fun MainActivity.showReceive(t: Transfer) {
         val fg = when (state) { "bad" -> C.RED_INK; "short" -> C.AMBER_INK; else -> C.INK }
         rows[i]?.let { f ->
             f.removeAllViews()
-            f.addView(workRow(l, state, chip, listOfNotNull(l.code.ifEmpty { null }, l.ean.ifEmpty { null }).joinToString(" · "), ofText(got, sent, fg), fg) { edit(i) })
+            f.addView(workRow(l, state, chip, "", ofText(got, sent, fg), fg) { edit(i) })
         }
     }
     for (p in t.shipped) paint(p.i)
@@ -656,15 +655,15 @@ internal fun MainActivity.showReceive(t: Transfer) {
 
 private fun MainActivity.askReceived(t: Transfer, d: ReceiveDraft) {
     val who = field(api.counter, "Chi ha ricevuto")
-    val box = ui.col(20)
+    val box = ui.col()
     val n = d.differs(t)
     box.addView(ui.text(if (n == 0) "Tutti i ${t.pickedPieces} pz sono arrivati." else "$n articoli diversi da quelli spediti: l'ufficio acquisti sistema il gestionale.", 14f, C.INK))
     box.addView(ui.text("Chi ha ricevuto", 13f, C.MUTED), ui.lp(top = 14))
     box.addView(who, ui.lp(top = 6))
-    AlertDialog.Builder(this).setTitle("Ricevuto da ${Transfers.store(t.from)}?").setView(box)
-        .setPositiveButton("Conferma ricevimento") { _, _ ->
+    ui.form("Ricevuto da ${Transfers.store(t.from)}?", t.ddt?.let { "DDT $it" }, null, box, "Conferma ricevimento",
+        if (n == 0) C.GREEN else C.AMBER_INK, Icons.CHECK, "Indietro") {
             val by = who.text.toString().trim()
-            if (by.length < 2) { toast("Scrivi chi ha ricevuto"); return@setPositiveButton }
+            if (by.length < 2) { toast("Scrivi chi ha ricevuto"); return@form false }
             api.counter = by
             val body = d.body(t, by)
             io.execute {
@@ -674,11 +673,10 @@ private fun MainActivity.askReceived(t: Transfer, d: ReceiveDraft) {
                     when {
                         e == null -> { beep(Kind.ORDER); toast("Ricevuto"); sync(quiet = true); showTransfers() }
                         e is ApiError && e.status == 401 -> unpaired()
-                        else -> AlertDialog.Builder(this).setTitle("Non inviato")
-                            .setMessage(if (e is ApiError) (e.message ?: e.code) else "Serve la connessione: riprova con il Wi-Fi.")
-                            .setPositiveButton("OK", null).show()
+                        else -> ui.notice("Non inviato", if (e is ApiError) (e.message ?: e.code) else "Serve la connessione: riprova con il Wi-Fi.")
                     }
                 }
             }
-        }.setNegativeButton("Indietro", null).show()
+            true
+        }
 }

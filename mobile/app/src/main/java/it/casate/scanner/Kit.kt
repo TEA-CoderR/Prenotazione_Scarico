@@ -143,13 +143,15 @@ fun Ui.stats(items: List<Stat>): View {
 }
 
 /** List row: leading view, title (1 line), subtitle (1 line), trailing view. Tap = onClick. */
-fun Ui.listRow(lead: View?, title: CharSequence, sub: CharSequence?, subColor: Int = C.MUTED, trail: View? = null, onClick: (() -> Unit)? = null): LinearLayout {
+fun Ui.listRow(lead: View?, title: CharSequence, sub: CharSequence?, subColor: Int = C.MUTED, trail: View? = null,
+               code: CharSequence? = null, onClick: (() -> Unit)? = null): LinearLayout {
     val r = row()
     r.setPadding(dp(4), dp(10), dp(4), dp(10))
     r.minimumHeight = dp(60)
     if (lead != null) r.addView(lead)
     val c = col()
-    c.addView(text(title, 15f, C.INK, medium).oneLine())
+    c.addView(text(title, 15f, C.INK, medium).lines(if (code != null) 2 else 1))
+    if (!code.isNullOrEmpty()) c.addView(codeText(code), lp(top = 2))
     if (!sub.isNullOrEmpty()) c.addView(text(sub, 12f, subColor).oneLine(), lp(top = 3))
     r.addView(c, lp(w = 0, weight = 1f, start = if (lead != null) 12 else 0))
     if (trail != null) r.addView(trail, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
@@ -266,20 +268,7 @@ class Stepper(private val ui: Ui, private val get: () -> Int, private val set: (
     }
 
     private fun type() {
-        val ctx = view.context
-        val e = EditText(ctx).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setText("${get()}")
-            selectAll()
-            textSize = 24f
-            gravity = Gravity.CENTER
-        }
-        val d = android.app.AlertDialog.Builder(ctx).setTitle(title).setView(e)
-            .setPositiveButton("OK") { _, _ -> e.text.toString().toIntOrNull()?.let { set(it.coerceIn(min, 9999)); refresh(); onChange(); main.post { onDone() } } }
-            .setNegativeButton("Annulla", null).create()
-        d.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
-        d.show()
-        e.requestFocus()
+        ui.askNumber(title, null, get(), min, 9999) { n -> set(n); refresh(); onChange(); main.post { onDone() } }
     }
 }
 
@@ -326,3 +315,9 @@ fun Ui.holdButton(label: String, color: Int, dark: Int, onDone: () -> Unit): Fra
 
 /** Gradient helper (header glow). */
 fun vertical(top: Int, bottom: Int) = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bottom))
+
+/** The item's code · barcode under its name, in every list (no need to open the photo to read it). */
+fun Ui.codeText(s: CharSequence): TextView = text(s, 12f, C.MUTED, mono).oneLine().apply { letterSpacing = 0.02f; typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.NORMAL) }
+
+/** «12345 · 8001234567890» (empty parts left out). */
+fun codeEan(code: String?, ean: String?): String = listOfNotNull(code?.ifEmpty { null }, ean?.ifEmpty { null }).joinToString(" · ")

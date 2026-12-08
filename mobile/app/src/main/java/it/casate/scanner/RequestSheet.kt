@@ -1,6 +1,5 @@
 package it.casate.scanner
 
-import android.app.AlertDialog
 import android.app.Dialog
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -263,9 +262,9 @@ private fun MainActivity.officeThread(target: String, name: String, v: Verdict, 
         if (status == "open" && r != null) {
             val w = ui.text("Non serve più · ritira la richiesta", 13f, C.RED_INK, ui.medium).apply { gravity = Gravity.CENTER; setPadding(0, ui.dp(10), 0, ui.dp(2)) }
             ui.tap(w, 8) {
-                AlertDialog.Builder(this).setTitle("Ritirare la richiesta?").setMessage("L'ufficio non la vedrà più.")
-                    .setPositiveButton("Ritira") { _, _ -> d.dismiss(); sendRequest({ api.requestAction(r.id, "cancel") }, "Richiesta ritirata") }
-                    .setNegativeButton("No", null).show()
+                ui.ask("Ritirare la richiesta?", "L'ufficio non la vedrà più.", "Ritira", C.RED, Icons.CLOSE, "No") {
+                    d.dismiss(); sendRequest({ api.requestAction(r.id, "cancel") }, "Richiesta ritirata")
+                }
             }
             bar.addView(w, ui.lp(top = 4))
         }
@@ -320,11 +319,9 @@ private fun MainActivity.bubble(m: RequestMessage): View {
 /** «Colli»: small window with − n + (0 = just asking). */
 private fun MainActivity.askBoxes(now: Int, done: (Int) -> Unit) {
     var n = now
-    val c = ui.col(20)
-    c.addView(ui.text("Quanti colli ti servirebbero?", 17f, C.INK, ui.bold))
-    c.addView(ui.text("0 = chiedi solo un'informazione · se l'ufficio dice sì, vanno in lista da soli", 12f, C.MUTED).lines(3), ui.lp(top = 4))
-    c.addView(Stepper(ui, { n }, { n = it }, 0, 52, 30f, "Quanti colli?", onChange = {}, onDone = {}).view, ui.lp(top = 14))
-    AlertDialog.Builder(this).setView(c).setPositiveButton("OK") { _, _ -> done(n) }.setNegativeButton("Annulla", null).show()
+    val st = Stepper(ui, { n }, { n = it }, 0, 56, 30f, "Quanti colli?", onChange = {}, onDone = {})
+    ui.form("Quanti colli ti servirebbero?", "0 = chiedi solo un'informazione · se l'ufficio dice sì, vanno in lista da soli", null,
+        st.view, "OK", C.NAVY, Icons.CHECK) { done(n); true }
 }
 
 /** Sends, then reloads the list (the requests come with it) and redraws the card. */
@@ -342,9 +339,7 @@ private fun MainActivity.sendRequest(call: () -> ProductRequest, ok: String) {
                     toast(ok)
                 }
                 e is ApiError && e.status == 401 -> unpaired()
-                else -> AlertDialog.Builder(this).setTitle("Non inviata")
-                    .setMessage(if (e is ApiError) (e.message ?: e.code) else "Serve la connessione: riprova con il Wi-Fi.")
-                    .setPositiveButton("OK", null).show()
+                else -> ui.notice("Non inviata", if (e is ApiError) (e.message ?: e.code) else "Serve la connessione: riprova con il Wi-Fi.")
             }
         }
     }
