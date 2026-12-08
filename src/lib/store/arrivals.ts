@@ -168,6 +168,19 @@ function lateOf(o: { expected: string | null; isOpen: boolean; status: StoreOrde
 /** The store's open deliveries and what it received in the last RECENT_DAYS days. */
 export async function storeArrivals(db: Db, user: SessionUser, code: number, now = new Date()) {
   assertCanAccessStore(user, code);
+  return arrivalsOf(db, code, now);
+}
+
+/**
+ * The same view for a store's scanner (read only: the scanner app shows «Ordini e arrivi»). A scanner sees
+ * only the store it is paired to; one not tied to a store sees nothing.
+ */
+export async function scannerArrivals(db: Db, device: { entityCode: number | null }, now = new Date()) {
+  if (device.entityCode == null) throw new BookingError("FORBIDDEN", "Questo scanner non è collegato a un negozio");
+  return arrivalsOf(db, device.entityCode, now);
+}
+
+async function arrivalsOf(db: Db, code: number, now: Date) {
   const since = new Date(now.getTime() - RECENT_DAYS * 86_400_000);
   const recentIds = db.selectDistinct({ id: storeReceipt.orderId }).from(storeReceipt).where(and(eq(storeReceipt.entityCode, code), gte(storeReceipt.createdAt, since)));
   const orders = await db

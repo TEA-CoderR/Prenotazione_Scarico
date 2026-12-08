@@ -439,3 +439,59 @@ export const storeReceipt = pgTable("store_receipt", {
   idemKey: text("idem_key").notNull().unique(),
   createdAt: tstz("created_at").notNull().defaultNow(),
 });
+
+// ------------------------------------------------------------------ transfers between stores (0013)
+/** A line the program asks to move, in pieces. `dept` orders the picking route on the scanner. */
+export type TransferLine = { ean: string; code: string; name: string; dept: string; qty: number };
+/** What the sending store picked: `qty` pieces of line `i`; less than asked carries a reason. */
+export type TransferPickLine = { i: number; qty: number; reason: TransferShortReason | null };
+export type TransferShortReason = "not_found" | "damaged";
+/** What the receiving store got of line `i` (`damaged` of them broken). */
+export type TransferGotLine = { i: number; got: number; damaged: number };
+export type TransferState = "open" | "closed" | "cancelled";
+export type TransferStatus = "approved" | "picked" | "shipped" | "received" | "closed" | "cancelled";
+
+export const storeTransfer = pgTable("store_transfer", {
+  id: serial("id").primaryKey(),
+  extId: text("ext_id").notNull().unique(),
+  fromCode: smallint("from_code")
+    .notNull()
+    .references(() => entity.code),
+  toCode: smallint("to_code")
+    .notNull()
+    .references(() => entity.code),
+  due: date("due", { mode: "string" }),
+  note: text("note"),
+  lines: jsonb("lines").$type<TransferLine[]>().notNull().default([]),
+  ddt: text("ddt"),
+  ddtOn: date("ddt_on", { mode: "string" }),
+  state: text("state").$type<TransferState>().notNull().default("open"),
+  status: text("status").$type<TransferStatus>().notNull().default("approved"),
+  picked: jsonb("picked").$type<TransferPickLine[] | null>(),
+  colli: integer("colli"),
+  pickedBy: text("picked_by"),
+  pickedAt: tstz("picked_at"),
+  received: jsonb("received").$type<TransferGotLine[] | null>(),
+  receivedBy: text("received_by"),
+  receivedAt: tstz("received_at"),
+  publishedAt: tstz("published_at").notNull().defaultNow(),
+  createdAt: tstz("created_at").notNull().defaultNow(),
+  updatedAt: tstz("updated_at").notNull().defaultNow(),
+});
+
+export const storeTransferEvent = pgTable("store_transfer_event", {
+  id: serial("id").primaryKey(),
+  transferId: integer("transfer_id")
+    .notNull()
+    .references(() => storeTransfer.id),
+  kind: text("kind").$type<"picked" | "received">().notNull(),
+  entityCode: smallint("entity_code")
+    .notNull()
+    .references(() => entity.code),
+  lines: jsonb("lines").$type<TransferPickLine[] | TransferGotLine[]>().notNull().default([]),
+  colli: integer("colli"),
+  byName: text("by_name").notNull(),
+  device: text("device"),
+  idemKey: text("idem_key").notNull().unique(),
+  createdAt: tstz("created_at").notNull().defaultNow(),
+});
