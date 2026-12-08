@@ -101,7 +101,7 @@ private fun MainActivity.requestRow(r: ProductRequest): View {
     val (fg, fill) = requestTone(r)
     val row = ui.row(Gravity.TOP)
     row.setPadding(ui.dp(2), ui.dp(12), ui.dp(2), ui.dp(12))
-    row.addView(ui.photo(r.ean, r.name, 56, fg))
+    row.addView(ui.photo(r.ean, r.name, 44, fg))
     val c = ui.col()
     val top = ui.row()
     if (r.unseen) top.addView(ui.dot(C.AMBER, 8), LinearLayout.LayoutParams(ui.dp(8), ui.dp(8)).apply { marginEnd = ui.dp(6) })

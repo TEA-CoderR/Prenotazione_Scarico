@@ -384,73 +384,57 @@ private fun MainActivity.stockRow(p: Pending, ean: String, name: String, sys: St
  */
 private fun MainActivity.askReason(title: String, why: String, sub: String, accent: Int, soft: Int, ink: Int,
                                    reasons: List<String>, onStock: (() -> Unit)?, onPick: (String) -> Unit) {
-    val d = android.app.Dialog(this)
-    d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-    val box = ui.col(20)
-    box.background = ui.bg(C.CARD, 24)
-    val bar = View(this).apply { background = ui.bg(C.LINE2, 3) }
-    box.addView(bar, LinearLayout.LayoutParams(ui.dp(40), ui.dp(5)).apply { gravity = Gravity.CENTER_HORIZONTAL })
-    box.addView(ui.text(title, 21f, C.INK, ui.bold), ui.lp(top = 14))
-    val info = ui.row()
+    val s = Sheet(ui, title)
+    // why the system would not order it: one short line, the detail under it
+    val info = ui.row(Gravity.TOP)
     info.background = ui.bg(soft, 14)
-    info.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12))
-    info.addView(ui.icon(Icons.ALERT, ink, 20, 2.2f))
+    info.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
+    info.addView(ui.icon(Icons.ALERT, ink, 18, 2.2f))
     val t = ui.col()
-    t.addView(ui.text(why, 15f, ink, ui.bold).lines(2))
-    if (sub.isNotEmpty()) t.addView(ui.text(sub, 13f, ink).lines(3), ui.lp(top = 2))
+    t.addView(ui.text(why, 14f, ink, ui.bold).lines(2))
+    if (sub.isNotEmpty()) t.addView(ui.text(sub, 12f, ink).lines(3), ui.lp(top = 1))
     info.addView(t, ui.lp(w = 0, weight = 1f, start = 10))
-    box.addView(info, ui.lp(top = 12))
-    box.addView(ui.text("Scegli il motivo · lo vede l'ufficio acquisti", 12f, C.MUTED), ui.lp(top = 14))
-    val list = ui.col()
-    fun row(label: String, icon: Icons.Spec, onClick: () -> Unit): View {
-        val r = ui.row()
-        r.minimumHeight = ui.dp(54)
-        r.background = ui.bg(C.CARD, 14, C.LINE)
-        r.setPadding(ui.dp(14), 0, ui.dp(12), 0)
-        r.addView(ui.icon(icon, accent, 18, 2.2f))
-        r.addView(ui.text(label, 16f, C.INK, ui.bold).oneLine(), ui.lp(w = 0, weight = 1f, start = 12))
-        r.addView(ui.icon(Icons.NEXT, C.MUTED, 16, 2.2f))
-        ui.tap(r, 14) { r.haptic(); onClick() }
-        return r
+    s.body.addView(info)
+    val grid = ui.col()
+    fun other() {
+        grid.removeAllViews()
+        val e = EditText(this).apply {
+            hint = "Scrivi il motivo"
+            setSingleLine(); textSize = 16f
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            background = ui.bg(C.CARD, 14, C.LINE2)
+            setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(14))
+        }
+        grid.addView(e)
+        val ok = ui.primary("Aggiungi", C.GREEN, true, Icons.CHECK) {
+            val txt = e.text.toString().trim()
+            if (txt.length < 3) toast("Scrivi almeno 3 lettere") else { s.close(); onPick(txt) }
+        }
+        grid.addView(ok, ui.lp(top = 10, h = ui.dp(56)))
+        e.requestFocus()
+        s.dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
-    for (r in reasons) {
+    val tiles = reasons.mapNotNull { r ->
         when {
-            r == "Giacenza sbagliata" && onStock != null -> list.addView(row("La giacenza è sbagliata", Icons.BOX) { d.dismiss(); onStock() }, ui.lp(top = 8))
-            r == "Giacenza sbagliata" -> {}
-            r == "Altro" -> list.addView(row("Altro · scrivo io", Icons.MORE) {
-                list.removeAllViews()
-                val e = EditText(this).apply {
-                    hint = "Scrivi il motivo"
-                    setSingleLine(); textSize = 16f
-                    imeOptions = EditorInfo.IME_ACTION_DONE
-                    background = ui.bg(C.CARD, 12, C.LINE2)
-                    setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(14))
-                }
-                list.addView(e, ui.lp(top = 8))
-                val ok = ui.primary("Aggiungi", C.GREEN, true, Icons.CHECK) {
-                    val txt = e.text.toString().trim()
-                    if (txt.length < 3) toast("Scrivi almeno 3 lettere") else { d.dismiss(); onPick(txt) }
-                }
-                list.addView(ok, ui.lp(top = 10, h = ui.dp(52)))
-                e.requestFocus()
-                d.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
-            }, ui.lp(top = 8))
-            else -> list.addView(row(r, Icons.CHECK) { d.dismiss(); onPick(r) }, ui.lp(top = 8))
+            r == "Giacenza sbagliata" && onStock != null -> ui.tile("La giacenza è sbagliata", Icons.HASH, C.SLATE, C.SLATE_SOFT) { s.close(); onStock() }
+            r == "Giacenza sbagliata" -> null
+            r == "Altro" -> ui.tile("Altro · scrivo io", Icons.CHAT, C.SLATE, C.SLATE_SOFT) { other() }
+            else -> ui.tile(r, REASON_ICONS[r] ?: Icons.CHECK, ink, soft) { s.close(); onPick(r) }
         }
     }
-    box.addView(list)
-    box.addView(ui.button("Annulla", 0, C.INK, size = 15f) { d.dismiss() }, ui.lp(top = 12, h = ui.dp(48)))
-    val sc = android.widget.ScrollView(this).apply { addView(box) }
-    d.setContentView(sc)
-    d.window?.apply {
-        setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-        setGravity(Gravity.BOTTOM)
-        setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
-        attributes = attributes.apply { y = ui.dp(8); horizontalMargin = 0f }
-        decorView.setPadding(ui.dp(8), 0, ui.dp(8), 0)
-    }
-    d.show()
+    grid.addView(ui.tileGrid(tiles))
+    s.body.addView(ui.text("Scegli il motivo · lo vede l'ufficio acquisti", 12f, C.MUTED), ui.lp(top = 14))
+    s.body.addView(grid, ui.lp(top = 8))
+    s.foot.addView(ui.spacer(6))
+    s.show()
 }
+
+/** One picture per reason: they are told apart without reading. */
+private val REASON_ICONS = mapOf(
+    "Scaffale vuoto" to Icons.BOX, "Cliente in attesa" to Icons.STORE, "Promozione in corso" to Icons.TAG,
+    "Il diretto arriva tardi" to Icons.TRUCK, "Promozione o volantino" to Icons.LEAFLET, "Più spazio a scaffale" to Icons.PLUS,
+    "Richiesto da un cliente" to Icons.STORE,
+)
 
 /** A reason is needed when the system would not order it, or far fewer boxes (stock being corrected: no). */
 internal fun MainActivity.needsWhy(p: Pending, info: StoreInfo?, adv: Advice): Boolean {

@@ -106,31 +106,149 @@ class Sheet(val ui: Ui, title: String, sub: CharSequence? = null, lead: View? = 
 /** The product photo for the left of a window's title. */
 fun Ui.leadPhoto(ean: String, name: String): View = photo(ean, name, 56).apply { layoutParams = LinearLayout.LayoutParams(dp(56), dp(56)) }
 
-/** One row of a list of choices: coloured round icon, label, a line of explanation, arrow. */
-private fun Ui.optRow(o: Opt, onTap: () -> Unit): View {
-    val r = row()
-    r.background = bg(C.CARD, 16, C.LINE)
-    r.setPadding(dp(12), dp(10), dp(12), dp(10))
-    r.minimumHeight = dp(64)
-    val tone = if (o.danger) C.RED else o.tone
-    val soft = if (o.danger) C.RED_SOFT else o.soft
-    if (o.icon != null) r.addView(iconBadge(o.icon, soft, tone, 40, 22, 2.2f))
-    val words = col()
-    words.addView(text(o.label, 16f, if (o.danger) C.RED_INK else C.INK, bold).lines(2))
-    o.sub?.let { words.addView(text(it, 13f, C.MUTED).lines(2), lp(top = 2)) }
-    r.addView(words, lp(w = 0, weight = 1f, start = if (o.icon != null) 12 else 4))
-    r.addView(icon(Icons.NEXT, C.FAINT, 18, 2f), LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginStart = dp(8) })
-    r.contentDescription = o.label
-    return tap(r, 16) { r.haptic(); onTap() }
+/** One choice: a big tile with a round coloured icon and a short name (no reading needed). */
+fun Ui.tile(label: String, icon: Icons.Spec?, tone: Int, soft: Int, danger: Boolean = false, onTap: () -> Unit): View {
+    val t = col()
+    t.gravity = Gravity.CENTER
+    t.background = bg(C.CARD, 18, C.LINE2, 1)
+    t.setPadding(dp(10), dp(14), dp(10), dp(12))
+    t.minimumHeight = dp(104)
+    val tn = if (danger) C.RED else tone
+    val sf = if (danger) C.RED_SOFT else soft
+    if (icon != null) t.addView(iconBadge(icon, sf, tn, 46, 24, 2.3f), LinearLayout.LayoutParams(dp(46), dp(46)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+    t.addView(text(label, 15f, if (danger) C.RED_INK else C.INK, bold).lines(2).apply { gravity = Gravity.CENTER }, lp(top = 8))
+    t.contentDescription = label
+    return tap(t, 18) { t.haptic(); onTap() }
 }
 
-/** A list of choices. Back / outside / ✕ = `onCancel`. */
+/** Tiles two by two (an odd last one takes the whole row). */
+fun Ui.tileGrid(tiles: List<View>): LinearLayout {
+    val g = col()
+    var k = 0
+    while (k < tiles.size) {
+        val r = row(Gravity.TOP)
+        r.addView(tiles[k], lp(w = 0, weight = 1f))
+        if (k + 1 < tiles.size) r.addView(tiles[k + 1], lp(w = 0, weight = 1f, start = 10))
+        g.addView(r, lp(top = if (k == 0) 0 else 10))
+        k += 2
+    }
+    // tiles of one row as tall as each other
+    g.post {
+        for (i in 0 until g.childCount) {
+            val r = g.getChildAt(i) as LinearLayout
+            val h = (0 until r.childCount).maxOf { r.getChildAt(it).height }
+            for (j in 0 until r.childCount) r.getChildAt(j).minimumHeight = h
+        }
+    }
+    return g
+}
+
+/** A choice: big tiles, one tap = done. Back / outside / ✕ = `onCancel`. */
 fun Ui.choose(title: String, sub: CharSequence? = null, lead: View? = null, opts: List<Opt>, onCancel: (() -> Unit)? = null): Sheet {
     val s = Sheet(this, title, sub, lead)
     s.onCancel = onCancel
-    for ((k, o) in opts.withIndex()) s.body.addView(optRow(o) { s.close(); o.go() }, lp(top = if (k == 0) 0 else 8))
-    s.foot.addView(ghost("Annulla", C.MUTED) { s.dialog.cancel() }, lp(top = 6))
+    s.body.addView(tileGrid(opts.map { o -> tile(o.label, o.icon, o.tone, o.soft, o.danger) { s.close(); o.go() } }), lp(top = 4))
+    s.foot.addView(spacer(6))
     return s.show()
+}
+
+/**
+ * − big number + : the number can also be typed (tap it). `total` = «/ 12» after it.
+ * The number is always between `min` and `max`.
+ */
+class Counter(private val ui: Ui, start: Int, private val min: Int, private val max: Int, total: Int? = null,
+              private val onChange: (Int) -> Unit = {}) {
+    var value = start.coerceIn(min, max)
+        private set
+    val field = EditText(ui.ctx()).apply {
+        inputType = InputType.TYPE_CLASS_NUMBER
+        setText("$value")
+        textSize = 34f
+        typeface = ui.bold
+        setTextColor(C.INK)
+        gravity = Gravity.CENTER
+        background = null
+        imeOptions = EditorInfo.IME_ACTION_DONE
+        setSingleLine()
+        setSelectAllOnFocus(true)
+        setPadding(0, 0, 0, 0)
+    }
+    val view: LinearLayout = ui.row()
+    private var quiet = false
+
+    init {
+        val box = ui.row(Gravity.CENTER)
+        box.background = ui.bg(C.CANVAS, 18, C.LINE2)
+        box.addView(field, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { })
+        field.minWidth = ui.dp(48)
+        if (total != null) box.addView(ui.text("/ $total", 20f, C.FAINT, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 4))
+        ui.tap(box, 18) { field.requestFocus(); field.selectAll(); keyboard(true) }
+        view.addView(key(Icons.MINUS, -1), ui.fixed(68, 68))
+        view.addView(box, ui.lp(w = 0, h = ui.dp(68), weight = 1f, start = 10))
+        view.addView(key(Icons.PLUS, 1), ui.fixed(68, 68, 10))
+        field.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                if (quiet) return
+                val n = s?.toString()?.toIntOrNull() ?: return
+                val v = n.coerceIn(min, max)
+                if (v != n) put(v) else if (v != value) { value = v; onChange(v) }
+            }
+        })
+        field.setOnEditorActionListener { _, _, _ -> keyboard(false); field.clearFocus(); true }
+    }
+
+    fun put(n: Int) {
+        value = n.coerceIn(min, max)
+        quiet = true
+        field.setText("$value")
+        field.setSelection(field.text.length)
+        quiet = false
+        onChange(value)
+    }
+
+    private fun keyboard(show: Boolean) {
+        val im = ui.ctx().getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        if (show) im.showSoftInput(field, 0) else im.hideSoftInputFromWindow(field.windowToken, 0)
+    }
+
+    private fun key(spec: Icons.Spec, d: Int): View {
+        val k = FrameLayout(ui.ctx()).apply { background = ui.bg(C.CARD, 18, C.LINE2) }
+        k.addView(ui.icon(spec, C.INK, 26, 2.6f), FrameLayout.LayoutParams(ui.dp(26), ui.dp(26), Gravity.CENTER))
+        k.contentDescription = if (d < 0) "Meno" else "Più"
+        // held down: keeps counting
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val again = object : Runnable { override fun run() { put(value + d); k.haptic(); main.postDelayed(this, 90) } }
+        k.setOnLongClickListener { main.post(again); true }
+        k.setOnTouchListener { _, e -> if (e.actionMasked == android.view.MotionEvent.ACTION_UP || e.actionMasked == android.view.MotionEvent.ACTION_CANCEL) main.removeCallbacks(again); false }
+        return ui.tap(k, 18) { k.haptic(); put(value + d) }
+    }
+}
+
+/** Small choice of the windows (two or three side by side): outlined, filled when chosen. */
+fun Ui.seg(labels: List<Pair<String, Icons.Spec?>>, chosen: Int, color: Int, onPick: (Int) -> Unit): LinearLayout {
+    val r = row()
+    val views = ArrayList<LinearLayout>()
+    fun paint(on: Int) {
+        for ((k, v) in views.withIndex()) {
+            val sel = k == on
+            v.background = if (sel) bg(color, 14) else bg(C.CARD, 14, C.LINE2, 1)
+            (v.getChildAt(0) as? android.widget.ImageView)?.setImageDrawable(IconDrawable(labels[k].second ?: Icons.CHECK, if (sel) Color.WHITE else color, 2.2f))
+            (v.getChildAt(v.childCount - 1) as android.widget.TextView).setTextColor(if (sel) Color.WHITE else C.INK)
+        }
+    }
+    for ((k, l) in labels.withIndex()) {
+        val c = row(Gravity.CENTER)
+        c.minimumHeight = dp(52)
+        c.setPadding(dp(10), dp(6), dp(10), dp(6))
+        if (l.second != null) c.addView(icon(l.second!!, color, 18, 2.2f), LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(6) })
+        c.addView(text(l.first, 14f, C.INK, bold).lines(2).apply { gravity = Gravity.CENTER })
+        views += c
+        r.addView(tap(c, 14) { c.haptic(); paint(k); onPick(k) }, lp(w = 0, weight = 1f, start = if (k == 0) 0 else 8))
+    }
+    paint(chosen)
+    return r
 }
 
 /** Yes / no before something that changes data. */
@@ -169,57 +287,20 @@ fun Ui.busy(title: String, content: View? = null): Sheet {
     return s.show()
 }
 
-/**
- * How many: − big number + (keyboard open), quick buttons under it (`quick` = label to value),
- * OK. `then` gets the number between `min` and `max`.
- */
+/** How many: − big number + (the number can be typed), quick buttons under it (`quick` = label to value), OK. */
 fun Ui.askNumber(title: String, sub: CharSequence? = null, start: Int, min: Int = 0, max: Int = 9999, lead: View? = null,
                  quick: List<Pair<String, Int>> = emptyList(), ok: String = "OK", onCancel: (() -> Unit)? = null, then: (Int) -> Unit): Sheet {
     val s = Sheet(this, title, sub, lead)
     s.onCancel = onCancel
-    val e = EditText(ctx()).apply {
-        inputType = InputType.TYPE_CLASS_NUMBER
-        setText(if (start > 0) "$start" else "")
-        hint = "0"
-        setHintTextColor(C.FAINT)
-        selectAll()
-        textSize = 32f
-        typeface = bold
-        setTextColor(C.INK)
-        gravity = Gravity.CENTER
-        background = null
-        imeOptions = EditorInfo.IME_ACTION_DONE
-        setSingleLine()
-    }
-    val box = FrameLayout(ctx()).apply { background = bg(C.CANVAS, 16, C.LINE2) }
-    box.addView(e, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-    fun value() = e.text.toString().toIntOrNull()
-    fun put(n: Int) { e.setText("${n.coerceIn(min, max)}"); e.setSelection(e.text.length) }
-    fun key(spec: Icons.Spec, d: Int): View {
-        val k = FrameLayout(ctx()).apply { background = bg(C.CARD, 16, C.LINE2) }
-        k.addView(icon(spec, C.INK, 24, 2.4f), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
-        k.contentDescription = if (d < 0) "Meno" else "Più"
-        return tap(k, 16) { k.haptic(); put((value() ?: 0) + d) }
-    }
-    val r = row()
-    r.addView(key(Icons.MINUS, -1), fixed(64, 64))
-    r.addView(box, lp(w = 0, h = dp(64), weight = 1f, start = 10))
-    r.addView(key(Icons.PLUS, 1), fixed(64, 64, 10))
-    s.body.addView(r)
+    val c = Counter(this, start, min, max)
+    s.body.addView(c.view)
     if (quick.isNotEmpty()) {
         val f = FlowLayout(ctx(), dp(8), dp(8))
-        for ((label, v) in quick) f.addView(choice(label, false) { put(v) })
+        for ((label, v) in quick) f.addView(choice(label, false) { c.put(v) })
         s.body.addView(f, lp(top = 12))
     }
-    fun done() {
-        val n = value() ?: return
-        s.close()
-        then(n.coerceIn(min, max))
-    }
-    e.setOnEditorActionListener { _, _, _ -> done(); true }
-    s.buttons(ok, C.NAVY, Icons.CHECK) { done() }
-    s.dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-    s.show()
-    e.requestFocus()
-    return s
+    c.field.setOnEditorActionListener { _, _, _ -> s.close(); then(c.value); true }
+    s.buttons(ok, C.NAVY, Icons.CHECK) { s.close(); then(c.value) }
+    s.dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+    return s.show()
 }

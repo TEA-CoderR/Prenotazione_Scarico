@@ -28,6 +28,8 @@ start --es page det --es scan 8000000000123; shot 08-scan-non-in-griglia 6
 start --es page det --es scan 8051234567890; shot 09-scan-sconosciuto 6
 start --es page instore --es scan 8000000000017; shot 04b-in-negozio 4
 start --es page list;       shot 10-lista
+adb shell input swipe 540 1700 540 1100 400; shot 10d-lista-scorre 2
+adb shell input swipe 540 1100 540 1500 400; shot 10e-lista-risale 2
 start --es page send;       shot 10b-invia
 start --es page sent;       shot 10c-inviata
 start --es page tasks;      shot 11-da-fare
@@ -36,7 +38,8 @@ start --es page thread;     shot 12b-richiesta
 start --es page transfers;  shot 13-trasferimenti
 start --es page pick --es scan 8000000000017,8000000000017,8000000000055;  shot 13b-prepara 6
 start --es page pick --es open menu; shot 13e-scelta 6
-start --es page pick --es open qty;  shot 13f-quanti 6
+start --es page pick --es open short; shot 13f-ne-mancano 6
+start --es page treceive --es open got; shot 13g-ricevi-riga 6
 start --es page device;     shot 17-menu-scanner 5
 start --es page tddt;       shot 13c-ddt 5
 start --es page treceive;   shot 13d-ricevi 5

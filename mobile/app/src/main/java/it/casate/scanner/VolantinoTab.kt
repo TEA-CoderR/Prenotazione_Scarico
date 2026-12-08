@@ -174,10 +174,9 @@ private fun MainActivity.volRow(v: VolantinoInfo, r: Volantino.Row): View {
     val row = ui.row()
     row.setBackgroundColor(C.CARD)
     row.setPadding(ui.dp(14), ui.dp(9), ui.dp(10), ui.dp(9))
-    row.addView(ui.photo(r.ean, name, 56, if (r.vol.basis == 0) C.GREEN else C.ORANGE))
+    row.addView(ui.photo(r.ean, name, 42, if (r.vol.basis == 0) C.GREEN else C.ORANGE))
     val c = ui.col()
     c.addView(ui.text(name, 14f, C.INK, ui.medium).lines(2))
-    c.addView(ui.codeText(r.ean), ui.lp(top = 1))
     val past = when (r.vol.basis) {
         0 -> (r.vol.lastName.ifEmpty { "ultimo volantino" }) + (r.vol.lastSold?.let { ": $it pz venduti" } ?: "")
         1 -> "Mai in volantino · stima"

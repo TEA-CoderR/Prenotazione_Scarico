@@ -318,7 +318,7 @@ private fun MainActivity.historyRow(item: History.Item): View {
     val fg = outcomeColor(item.outcome)
     val row = ui.row(Gravity.TOP)
     row.setPadding(ui.dp(2), ui.dp(12), ui.dp(2), ui.dp(12))
-    row.addView(ui.photo(item.ean, item.name, 56, fg))
+    row.addView(ui.photo(item.ean, item.name, 44, fg))
     val c = ui.col()
     c.addView(ui.text(item.name.ifEmpty { item.ean }, 15f, C.INK, ui.medium).oneLine())
     if (item.ean.isNotEmpty()) c.addView(ui.codeText(item.ean), ui.lp(top = 2))

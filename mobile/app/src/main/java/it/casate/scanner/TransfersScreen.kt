@@ -377,43 +377,77 @@ internal fun MainActivity.showPick(t: Transfer) {
     val first = order.firstOrNull()
     when (TestHook.open.also { TestHook.open = null }) {
         "menu" -> if (first != null) main.postDelayed({ lineMenu(t, d, first) { save(); paint(first); summary() } }, 600)
-        "qty" -> if (first != null) main.postDelayed({ askQty(t.lines[first], "Quanti ne hai messi?", d.qty[first], t.lines[first].qty) {} }, 600)
+        "short" -> if (first != null) { d.set(t, first, 2); main.postDelayed({ lineMenu(t, d, first) {} }, 600) }
     }
 }
 
-/** Tap on a line: all of it · type how many · not on the shelf · broken. */
+/**
+ * Tap on a line: one window with everything (2026-12-08, the store: the list of choices was not direct).
+ * − n + already on «all» (the usual case) · fewer → «why are they missing?» appears under it · Conferma.
+ */
 private fun MainActivity.lineMenu(t: Transfer, d: PickDraft, i: Int, after: () -> Unit) {
     val l = t.lines[i]
-    val sub = listOf(codeEan(l.code, l.ean), "Da mettere ${l.qty} pz").filter { it.isNotEmpty() }.joinToString("\n")
-    ui.choose(l.name.ifEmpty { l.ean }, sub, ui.leadPhoto(l.ean, l.name), listOf(
-        Opt("Tutti · ${l.qty} pz", "Li hai messi tutti nella scatola", Icons.CHECK, C.GREEN, C.GREEN_SOFT) { d.all(t, i); after() },
-        Opt("Scrivi quanti ne hai messi", "Se ne hai trovati solo una parte", Icons.HASH, C.BLUE, C.BLUE_SOFT) {
-            askQty(l, "Quanti ne hai messi?", d.qty[i], l.qty) { n ->
-                d.set(t, i, n)
-                if (!d.complete(t, i)) askReason(t, d, i, after) else after()
-            }
-        },
-        Opt("Non c'è sullo scaffale", "Non va nel DDT · l'ufficio acquisti lo vede", Icons.SEARCH, C.AMBER_INK, C.AMBER_SOFT) { d.short(t, i, "not_found"); after() },
-        Opt("Rotto / non vendibile", "Non va nel DDT · resta nel negozio", Icons.ALERT, danger = true) { d.short(t, i, "damaged"); after() },
-    ))
+    val s = Sheet(ui, l.name.ifEmpty { l.ean }, codeEan(l.code, l.ean), ui.leadPhoto(l.ean, l.name))
+    val keys = Transfers.REASONS.keys.toList()
+    var why: String? = d.reason[i]
+    val whyBox = ui.col()
+    val btn = ui.col()
+    lateinit var c: Counter
+    fun paint() {
+        val n = c.value
+        val short = n < l.qty
+        whyBox.visibility = if (short) View.VISIBLE else View.GONE
+        btn.removeAllViews()
+        val ok = !short || why != null
+        val label = when {
+            !short -> "Conferma · tutti ${l.qty} pz"
+            n == 0 -> "Conferma · nessuno"
+            else -> "Conferma · $n su ${l.qty}"
+        }
+        btn.addView(ui.primary(label, if (short) C.AMBER_INK else C.VIOLET, ok, Icons.CHECK,
+            whyDisabled = { toast("Scegli perché ne mancano") }) {
+            s.close()
+            if (short) { d.set(t, i, n); d.reason[i] = why; d.checked[i] = true } else d.all(t, i)
+            after()
+        }, ui.lp(h = ui.dp(56)))
+    }
+    c = Counter(ui, if (d.checked[i] || d.qty[i] > 0) d.qty[i] else l.qty, 0, l.qty, l.qty) { paint() }
+    s.body.addView(ui.text("Quanti ne hai messi nella scatola?", 13f, C.MUTED, ui.medium))
+    s.body.addView(c.view, ui.lp(top = 8))
+    val quick = ui.row()
+    quick.addView(ui.choice("Nessuno", false) { c.put(0) }, ui.lp(w = 0, weight = 1f))
+    quick.addView(ui.choice("Tutti · ${l.qty}", false) { c.put(l.qty) }, ui.lp(w = 0, weight = 1f, start = 8))
+    s.body.addView(quick, ui.lp(top = 10))
+    whyBox.addView(ui.text("Perché ne mancano?", 13f, C.AMBER_INK, ui.bold))
+    whyBox.addView(ui.seg(keys.map { (Transfers.REASONS[it] ?: it) to (if (it == "damaged") Icons.ALERT else Icons.SEARCH) },
+        keys.indexOf(why), C.AMBER_INK) { k -> why = keys[k]; paint() }, ui.lp(top = 8))
+    s.body.addView(whyBox, ui.lp(top = 16))
+    s.foot.addView(btn, ui.lp(top = 14))
+    paint()
+    s.dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+    s.show()
 }
 
-private val REASON_ICON = mapOf("not_found" to Icons.SEARCH, "damaged" to Icons.ALERT)
-
-private fun MainActivity.askReason(t: Transfer, d: PickDraft, i: Int, after: () -> Unit) {
+/** Receiving one line: how many arrived and how many of them are broken, in one window. */
+private fun MainActivity.receiveEdit(t: Transfer, d: ReceiveDraft, i: Int, after: () -> Unit) {
     val l = t.lines[i]
-    ui.choose("Perché ne mancano ${l.qty - d.qty[i]}?", "${l.name.ifEmpty { l.ean }} · trovati ${d.qty[i]} su ${l.qty}", ui.leadPhoto(l.ean, l.name),
-        Transfers.REASONS.map { (k, v) ->
-            Opt(v, null, REASON_ICON[k] ?: Icons.INFO, if (k == "damaged") C.RED else C.AMBER_INK, if (k == "damaged") C.RED_SOFT else C.AMBER_SOFT) {
-                d.reason[i] = k; d.checked[i] = true; after()
-            }
-        }, onCancel = after)
-}
-
-/** How many pieces of one line: photo + name + code on top, «Tutti · n» as a quick button. */
-private fun MainActivity.askQty(l: TLine, title: String, start: Int, all: Int, max: Int = all, then: (Int) -> Unit) {
-    ui.askNumber(title, listOf(l.name.ifEmpty { l.ean }, codeEan(l.code, l.ean)).filter { it.isNotEmpty() }.joinToString("\n"), start, 0, max,
-        ui.leadPhoto(l.ean, l.name), listOf("Nessuno · 0" to 0, "Tutti · $all" to all), then = then)
+    val sent = t.picked?.getOrNull(i)?.qty ?: 0
+    val s = Sheet(ui, l.name.ifEmpty { l.ean }, codeEan(l.code, l.ean) + " · spediti $sent pz", ui.leadPhoto(l.ean, l.name))
+    lateinit var bad: Counter
+    val got = Counter(ui, d.gotOf(t, i), 0, 9999, sent) { n -> if (bad.value > n) bad.put(n) }
+    bad = Counter(ui, d.damagedOf(i), 0, 9999) { n -> if (n > got.value) bad.put(got.value) }
+    s.body.addView(ui.text("Arrivati", 13f, C.MUTED, ui.medium))
+    s.body.addView(got.view, ui.lp(top = 8))
+    s.body.addView(ui.text("Di cui rotti / non vendibili", 13f, C.MUTED, ui.medium), ui.lp(top = 16))
+    s.body.addView(bad.view, ui.lp(top = 8))
+    s.buttons("Conferma", C.NAVY, Icons.CHECK) {
+        s.close()
+        d.got[i] = got.value
+        if (bad.value > 0) d.damaged[i] = bad.value.coerceAtMost(got.value) else d.damaged.remove(i)
+        after()
+    }
+    s.dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+    s.show()
 }
 
 /** A text field of the new look (name of who prepared / received). */
@@ -607,20 +641,7 @@ internal fun MainActivity.showReceive(t: Transfer) {
         btn.addView(ui.primary(if (n == 0) "Tutto arrivato" else "Conferma · $n " + (if (n == 1) "differenza" else "differenze"),
             if (n == 0) C.GREEN else C.AMBER_INK, icon = Icons.CHECK) { askReceived(t, d) })
     }
-    fun edit(i: Int) {
-        val l = t.lines[i]
-        val sent = t.picked?.getOrNull(i)?.qty ?: 0
-        askQty(l, "Quanti ne sono arrivati? (spediti $sent)", d.gotOf(t, i), sent, 9999) { got ->
-            d.got[i] = got
-            if (got > 0) ui.choose("Ce ne sono di rotti?", "${l.name.ifEmpty { l.ean }} · arrivati $got", ui.leadPhoto(l.ean, l.name), listOf(
-                Opt("No, tutti buoni", null, Icons.CHECK, C.GREEN, C.GREEN_SOFT) { d.damaged.remove(i); paint(i); summary() },
-                Opt("Sì, scrivo quanti", "Rotti o non vendibili", Icons.ALERT, danger = true) {
-                    askQty(l, "Quanti rotti? (arrivati $got)", d.damagedOf(i), got) { x -> d.damaged[i] = x.coerceIn(0, got); paint(i); summary() }
-                },
-            ), onCancel = { paint(i); summary() })
-            else { d.damaged.remove(i); paint(i); summary() }
-        }
-    }
+    fun edit(i: Int) = receiveEdit(t, d, i) { paint(i); summary() }
     paint = { i ->
         val l = t.lines[i]
         val sent = t.picked?.getOrNull(i)?.qty ?: 0
@@ -651,6 +672,7 @@ internal fun MainActivity.showReceive(t: Transfer) {
         edit(i)
         true
     }
+    if (TestHook.open.also { TestHook.open = null } == "got") t.shipped.firstOrNull()?.let { x -> main.postDelayed({ edit(x.i) }, 600) }
 }
 
 private fun MainActivity.askReceived(t: Transfer, d: ReceiveDraft) {

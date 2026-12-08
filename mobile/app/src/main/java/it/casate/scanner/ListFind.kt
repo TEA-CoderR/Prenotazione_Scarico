@@ -86,6 +86,10 @@ internal class Finder(private val a: MainActivity, private val key: String) {
     private val ui get() = a.ui
 
     val query get() = Lists.query[key].orEmpty()
+    /** The list moved: (new position, how much). */
+    var onScroll: ((Int, Int) -> Unit)? = null
+    /** Room under the floating button (something else floats at the bottom of the page). */
+    var lift = 0
     /** Called after the lines shown change (the search typed). */
     var onFilter: (() -> Unit)? = null
     /** This line is on screen now (found by the search, or no search). */
@@ -121,9 +125,9 @@ internal class Finder(private val a: MainActivity, private val key: String) {
             body.addView(View(a), ViewGroup.LayoutParams(1, ui.dp(64)))
         }
         frame.addView(makePill(), FrameLayout.LayoutParams(ui.dp(SIZE), ui.dp(SIZE), Gravity.BOTTOM or Gravity.END).apply {
-            setMargins(ui.dp(MARGIN), 0, ui.dp(MARGIN), ui.dp(MARGIN))
+            setMargins(ui.dp(MARGIN), 0, ui.dp(MARGIN), ui.dp(MARGIN) + lift)
         })
-        sv.setOnScrollChangeListener { _, _, y, _, oy -> if (y != oy) appear() }
+        sv.setOnScrollChangeListener { _, _, y, _, oy -> if (y != oy) { appear(); onScroll?.invoke(y, y - oy) } }
         refilter()
         if (query.isNotEmpty()) {
             // came back with a search on (from an item, after a sync): field already open, no animation

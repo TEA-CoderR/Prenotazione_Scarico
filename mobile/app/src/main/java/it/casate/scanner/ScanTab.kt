@@ -376,7 +376,7 @@ private fun MainActivity.searchRow(item: Item, onClick: () -> Unit): View {
     val r = ui.row()
     r.setPadding(ui.dp(2), ui.dp(10), ui.dp(2), ui.dp(10))
     r.minimumHeight = ui.dp(68)
-    r.addView(ui.photo(item.ean, item.name, 56, fg, zoomable = false))
+    r.addView(ui.photo(item.ean, item.name, 48, fg, zoomable = false))
     val c = ui.col()
     c.addView(ui.text(item.name.ifEmpty { item.ean }, 15f, C.INK, ui.medium).lines(2))
     val sub = ui.row()
