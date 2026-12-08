@@ -373,6 +373,12 @@ internal fun MainActivity.showPick(t: Transfer) {
         rows[i]?.let { v -> scroll.post { scroll.smoothScrollTo(0, maxOf(0, v.top - ui.dp(80))) } }
         true
     }
+    // automatic screenshots: open the window of the first line
+    val first = order.firstOrNull()
+    when (TestHook.open.also { TestHook.open = null }) {
+        "menu" -> if (first != null) main.postDelayed({ lineMenu(t, d, first) { save(); paint(first); summary() } }, 600)
+        "qty" -> if (first != null) main.postDelayed({ askQty(t.lines[first], "Quanti ne hai messi?", d.qty[first], t.lines[first].qty) {} }, 600)
+    }
 }
 
 /** Tap on a line: all of it · type how many · not on the shelf · broken. */
@@ -498,12 +504,6 @@ private fun MainActivity.showReady(t: Transfer, d: PickDraft) {
     countBack = { showPick(t) }
     showFull(root, dark = false)
     countBack = { showPick(t) }
-    // automatic screenshots: open the window of the first line
-    val first = order.firstOrNull()
-    when (TestHook.open.also { TestHook.open = null }) {
-        "menu" -> if (first != null) main.postDelayed({ lineMenu(t, d, first) { save(); paint(first); summary() } }, 600)
-        "qty" -> if (first != null) main.postDelayed({ askQty(t.lines[first], "Quanti ne hai messi?", d.qty[first], t.lines[first].qty) {} }, 600)
-    }
 }
 
 // ---------------------------------------------------------------- what to type in the ERP DDT
