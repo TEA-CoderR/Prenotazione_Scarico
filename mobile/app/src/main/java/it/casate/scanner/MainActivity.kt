@@ -650,11 +650,11 @@ class MainActivity : Activity() {
 
     internal fun menu() {
         ui.choose(api.deviceName.ifEmpty { "Scanner" }, "$store · app " + Updater.installedName(this), null, listOf(
-            Opt("Aggiorna catalogo e lista", "Scarica subito le ultime novità dall'ufficio", Icons.REFRESH, C.BLUE, C.BLUE_SOFT) { refreshCatalog(true); sync(false) },
-            Opt("Controlla aggiornamenti dell'app", "Installa la nuova versione se c'è", Icons.DOWN, C.GREEN, C.GREEN_SOFT) { checkUpdate(true) },
+            Opt("Aggiorna catalogo", "Scarica subito le ultime novità dall'ufficio", Icons.REFRESH, C.BLUE, C.BLUE_SOFT) { refreshCatalog(true); sync(false) },
+            Opt("Aggiorna l'app", "Installa la nuova versione se c'è", Icons.DOWN, C.GREEN, C.GREEN_SOFT) { checkUpdate(true) },
             Opt("Novità e guida", "Cosa c'è di nuovo e come si usa", Icons.SPARK, C.VIOLET, C.VIOLET_SOFT) { showGuide(Guide.latest) },
-            Opt("Stato dello scanner", "Se il lettore non legge i codici", Icons.SCAN, C.SLATE, C.SLATE_SOFT) { scannerStatus() },
-            Opt("Scollega questo scanner", "Servirà un nuovo codice dall'ufficio", Icons.CLOSE, danger = true) {
+            Opt("Stato scanner", "Se il lettore non legge i codici", Icons.SCAN, C.SLATE, C.SLATE_SOFT) { scannerStatus() },
+            Opt("Scollega scanner", "Servirà un nuovo codice dall'ufficio", Icons.CLOSE, danger = true) {
                 ui.ask("Scollegare lo scanner?", "Servirà un nuovo codice dall'ufficio acquisti." +
                     (if (list.pending.isNotEmpty()) "\n${list.pending.size} modifiche non ancora inviate andranno perse." else ""),
                     "Scollega", C.RED, Icons.CLOSE) { unpaired() }
