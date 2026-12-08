@@ -194,7 +194,7 @@ internal fun MainActivity.showBookArrival(o: AOrder) {
             w.addView(ui.text("Bancali", 16f, C.INK, ui.bold).oneLine())
             w.addView(ui.text("Se il fornitore lo dice (facoltativo)", 12f, C.MUTED).oneLine(), ui.lp(top = 1))
             pr.addView(w, ui.lp(w = 0, weight = 1f))
-            pr.addView(Stepper(ui, { pallets }, { pallets = it }, 0, 33, 24f, "Quanti bancali?", onChange = {}, onDone = {}, pill = true).view, ui.lp(w = ui.dp(170)))
+            pr.addView(Stepper(ui, { pallets }, { pallets = it }, 0, 44, 24f, "Quanti bancali?", onChange = {}, onDone = {}, pill = true).view, ui.lp(w = ui.dp(170)))
             card.addView(pr)
             body.addView(card, ui.lp(top = 8))
         }
@@ -421,19 +421,19 @@ internal fun MainActivity.showRegisterArrival(o: AOrder) {
     goods.addView(ui.caption("Cosa è arrivato"), ui.lp(top = 18))
     val card = ui.card(20)
     card.setPadding(ui.dp(16), ui.dp(6), ui.dp(12), ui.dp(6))
-    fun line(label: String, sub: String, get: () -> Int, set: (Int) -> Unit, max: Int, ask: String): View {
+    fun line(label: String, sub: String, get: () -> Int, set: (Int) -> Unit, ask: String): View {
         val r = ui.row()
         r.minimumHeight = ui.dp(64)
         val w = ui.col()
         w.addView(ui.text(label, 16f, C.INK, ui.bold).oneLine())
         w.addView(ui.text(sub, 12f, C.MUTED).oneLine(), ui.lp(top = 1))
         r.addView(w, ui.lp(w = 0, weight = 1f))
-        r.addView(Stepper(ui, get, set, 0, max, 24f, ask, onChange = {}, onDone = {}, pill = true).view, ui.lp(w = ui.dp(170)))
+        r.addView(Stepper(ui, get, set, 0, 44, 24f, ask, onChange = {}, onDone = {}, pill = true).view, ui.lp(w = ui.dp(170)))
         return r
     }
-    card.addView(line("Bancali", "Pedane", { pallets }, { pallets = it }, 60, "Quanti bancali?"))
+    card.addView(line("Bancali", "Pedane", { pallets }, { pallets = it }, "Quanti bancali?"))
     card.addView(ui.divider())
-    card.addView(line("Colli", if (o.boxes > 0) "Ordinati ${o.boxes}" else "Scatole", { colli }, { colli = it }, 5000, "Quanti colli?"))
+    card.addView(line("Colli", if (o.boxes > 0) "Ordinati ${o.boxes}" else "Scatole", { colli }, { colli = it }, "Quanti colli?"))
     goods.addView(card, ui.lp(top = 8))
     val amount = input("", "Importo € (facoltativo)", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
     goods.addView(amount, ui.lp(top = 10))
