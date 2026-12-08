@@ -42,13 +42,113 @@ internal fun MainActivity.transfersCard(): View? {
     return r
 }
 
+// ---------------------------------------------------------------- pieces of the new look
+private const val VIOLET_LINE = 0xFFD8C8F7.toInt()
+
+/** Compact rounded action (Ricevi, Fai il DDT). */
+private fun MainActivity.pillBtn(label: String, fill: Int, fg: Int = Color.WHITE, line: Int = 0, onClick: () -> Unit): View {
+    val t = ui.text(label, 14f, fg, ui.bold).apply {
+        gravity = Gravity.CENTER
+        minHeight = ui.dp(40)
+        setPadding(ui.dp(16), 0, ui.dp(16), 0)
+        background = ui.bg(fill, 999, line)
+    }
+    return ui.tap(t, 999) { t.haptic(); onClick() }
+}
+
+/** Thin bar: done of total (weights, no measuring). */
+private fun MainActivity.bar(done: Int, total: Int, fg: Int, track: Int): View {
+    val r = ui.row()
+    r.background = ui.bg(track, 4)
+    val k = done.coerceIn(0, maxOf(1, total))
+    if (k > 0) r.addView(View(this).apply { background = ui.bg(fg, 4) }, ui.lp(w = 0, h = ui.dp(8), weight = k.toFloat()))
+    if (total - k > 0) r.addView(View(this), ui.lp(w = 0, h = ui.dp(8), weight = (total - k).toFloat()))
+    return r
+}
+
+private fun MainActivity.sectionHead(title: String, count: Int, color: Int): View {
+    val h = ui.row()
+    h.addView(ui.caption(title, color), ui.lp(w = 0, weight = 1f))
+    if (count > 0) h.addView(ui.num("$count", 13f, color))
+    return h
+}
+
+/** The white bar at the bottom of the work pages: rounded top, a shadow. */
+private fun MainActivity.dock(): LinearLayout {
+    val d = ui.col()
+    d.background = android.graphics.drawable.GradientDrawable().apply {
+        setColor(Color.WHITE)
+        val r = ui.dpf(24f)
+        cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+    }
+    d.elevation = ui.dpf(12f)
+    d.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(16))
+    return d
+}
+
+/** Ring of the receive page: how much of what was sent is there. */
+private class Ring(ctx: android.content.Context, private val px: Float) : View(ctx) {
+    var frac = 1f
+    var color = C.GREEN
+    private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeCap = android.graphics.Paint.Cap.ROUND
+    }
+
+    override fun onDraw(c: android.graphics.Canvas) {
+        val w = 9 * px
+        p.strokeWidth = w
+        val r = android.graphics.RectF(w / 2, w / 2, width - w / 2, height - w / 2)
+        p.color = C.NAVY_LINE
+        c.drawArc(r, 0f, 360f, false, p)
+        p.color = color
+        if (frac > 0f) c.drawArc(r, -90f, 360f * frac.coerceIn(0f, 1f), false, p)
+    }
+}
+
+/** One line of a work page as its own rounded card: photo · name + state · number. */
+private fun MainActivity.workRow(l: TLine, state: String, chip: View?, sub: String, number: CharSequence, numColor: Int, onClick: () -> Unit): View {
+    val (fill, line) = when (state) {
+        "now" -> 0xFFEEF3FF.toInt() to 0xFFBFD0FF.toInt()
+        "short" -> 0xFFFFF8EB.toInt() to C.AMBER_LINE
+        "bad" -> C.RED_BG to 0xFFF7C1BB.toInt()
+        else -> C.CARD to C.LINE
+    }
+    val r = ui.row()
+    r.background = ui.bg(fill, 16, line, 2)
+    r.setPadding(ui.dp(10), ui.dp(8), ui.dp(12), ui.dp(8))
+    r.minimumHeight = ui.dp(60)
+    r.addView(ui.photo(l.ean, l.name, 42, C.MUTED), ui.fixed(42, 42))
+    val c = ui.col()
+    c.addView(ui.text(l.name.ifEmpty { l.ean }, 14f, C.INK, ui.bold).oneLine())
+    if (chip != null) c.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(4) })
+    else if (sub.isNotEmpty()) c.addView(ui.text(sub, 12f, C.MUTED).oneLine(), ui.lp(top = 2))
+    r.addView(c, ui.lp(w = 0, weight = 1f, start = 12))
+    if (state == "done") r.addView(ui.icon(Icons.CHECK, C.GREEN, 18, 2.6f), ui.fixed(18, 18, 8))
+    r.addView(ui.text(number, 17f, numColor, ui.bold), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(8) })
+    ui.tap(r, 16) { onClick() }
+    return r
+}
+
+/** «12 / 24»: the first number in colour, the second grey. */
+private fun MainActivity.ofText(a: Int, b: Int, color: Int): CharSequence {
+    val s = android.text.SpannableString("$a / $b")
+    s.setSpan(android.text.style.ForegroundColorSpan(color), 0, "$a".length, 0)
+    s.setSpan(android.text.style.ForegroundColorSpan(C.FAINT), "$a".length, s.length, 0)
+    return s
+}
+
+private fun dueText(t: Transfer) = t.due?.let {
+    runCatching { "entro " + java.time.LocalDate.parse(it).format(java.time.format.DateTimeFormatter.ofPattern("EEE d/M", java.util.Locale.ITALY)) }.getOrNull()
+}
+
 // ---------------------------------------------------------------- list
 internal fun MainActivity.showTransfers() {
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
-    root.addView(header("Trasferimenti", "Tra negozi · $store", C.ON_NAVY_MUTED) { render() })
+    root.addView(moduleHead(Module.TRA, "Trasferimenti", "Merce tra i negozi · $store") { render() })
     val body = ui.col()
-    body.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(20))
+    body.setPadding(ui.dp(16), ui.dp(6), ui.dp(16), ui.dp(24))
     body.addView(ui.text("Caricamento…", 14f, C.MUTED), ui.lp(top = 20))
     root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
     countBack = { render() }
@@ -71,65 +171,108 @@ internal fun MainActivity.showTransfers() {
 }
 
 private fun MainActivity.fillTransfers(body: LinearLayout, v: TransferView) {
-    fun section(title: String, count: Int, color: Int, items: List<Transfer>, row: (Transfer) -> View) {
-        if (items.isEmpty()) return
-        val h = ui.row()
-        h.addView(ui.caption(title, color), ui.lp(w = 0, weight = 1f))
-        if (count > 0) h.addView(ui.num("$count", 13f, color))
-        body.addView(h, ui.lp(top = if (body.childCount == 0) 4 else 20))
-        val card = ui.card(20)
-        card.setPadding(ui.dp(12), ui.dp(2), ui.dp(10), ui.dp(2))
-        for ((i, t) in items.withIndex()) {
-            if (i > 0) card.addView(ui.divider(52))
-            card.addView(row(t))
-        }
-        body.addView(card, ui.lp(top = 8))
-    }
-    fun due(t: Transfer) = t.due?.let { runCatching { "entro " + java.time.LocalDate.parse(it).format(java.time.format.DateTimeFormatter.ofPattern("EEE d/M", java.util.Locale.ITALY)) }.getOrNull() }
+    fun head(title: String, n: Int, color: Int) = body.addView(sectionHead(title, n, color), ui.lp(top = if (body.childCount == 0) 12 else 22))
 
     val toPick = v.out.filter { it.status == "approved" }
     val ready = v.out.filter { it.status == "picked" }
-    section("Da preparare", toPick.size, C.BLUE_INK, toPick) { t ->
-        val draft = PickDraft.load(api.pickDraft(t.id), t)
-        val started = draft != null && draft.checked.any { it }
-        ui.listRow(ui.iconBadge(Icons.BOX, C.BLUE_SOFT, C.BLUE_INK, 40, 20, 2.2f), "Per ${Transfers.store(t.to)}",
-            listOfNotNull("${t.lines.size} articoli · ${t.pieces} pz", due(t), if (started) "iniziato" else null).joinToString(" · "),
-            if (started) C.AMBER_INK else C.MUTED, ui.outline(if (started) "Continua" else "Prepara", C.BLUE_INK) { showPick(t) }) { showPick(t) }
+    if (toPick.isNotEmpty()) head("Da preparare", toPick.size, C.VIOLET_INK)
+    for (t in toPick) body.addView(pickCard(t), ui.lp(top = 8))
+
+    fun small(lead: View, title: String, sub: String, trail: View, onClick: () -> Unit): View {
+        val c = ui.card(22)
+        c.setPadding(ui.dp(14), ui.dp(12), ui.dp(12), ui.dp(12))
+        val r = ui.row()
+        r.addView(lead, ui.fixed(46, 46))
+        val tc = ui.col()
+        tc.addView(ui.text(title, 16f, C.INK, ui.bold).oneLine())
+        tc.addView(ui.text(sub, 13f, C.MUTED).lines(2), ui.lp(top = 2))
+        r.addView(tc, ui.lp(w = 0, weight = 1f, start = 12))
+        r.addView(trail, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(8) })
+        c.addView(r)
+        ui.tap(c, 22) { onClick() }
+        return c
     }
-    section("Pronti · fai il DDT", ready.size, C.AMBER_INK, ready) { t ->
-        ui.listRow(ui.iconBadge(Icons.LIST, C.AMBER_SOFT, C.AMBER_INK, 40, 20, 2.2f), "Per ${Transfers.store(t.to)}",
-            "${t.shipped.size} articoli · ${t.colli ?: 0} ${colli(t.colli ?: 0)} · DDT non ancora visto dall'ufficio", C.AMBER_INK,
-            ui.icon(Icons.NEXT, C.FAINT, 18, 2.2f)) { showDdt(t) }
-    }
-    section("In arrivo", v.inc.size, C.GREEN_INK, v.inc) { t ->
-        ui.listRow(ui.iconBadge(Icons.TRUCK, C.GREEN_SOFT, C.GREEN_INK, 40, 20, 2.2f), "Da ${Transfers.store(t.from)}",
-            listOfNotNull("${t.shipped.size} articoli", "${t.colli ?: 0} ${colli(t.colli ?: 0)}", t.ddt?.let { "DDT $it" }).joinToString(" · "),
-            C.MUTED, ui.outline("Ricevi", C.GREEN_INK) { showReceive(t) }) { showReceive(t) }
-    }
-    section("Ultimi 7 giorni", 0, C.MUTED, v.done) { t ->
-        val out = t.from == v.store
-        val (lbl, fg, fill) = when (t.status) {
-            "received", "closed" -> Triple("RICEVUTO", C.GREEN_INK, C.GREEN_SOFT)
-            "cancelled" -> Triple("ANNULLATO", C.MUTED, 0xFFF1F4F8.toInt())
-            "shipped" -> Triple("IN VIAGGIO", C.BLUE_INK, C.BLUE_SOFT)
-            else -> Triple("PREPARATO", C.AMBER_INK, C.AMBER_SOFT)
+    if (ready.isNotEmpty()) head("Pronti · manca il DDT", ready.size, C.AMBER_INK)
+    for (t in ready) body.addView(small(ui.initials(Transfers.store(t.to), C.AMBER_INK, C.AMBER_SOFT, 46), "Per ${Transfers.store(t.to)}",
+        listOfNotNull("${t.shipped.size} articoli", "${t.colli ?: 0} ${colli(t.colli ?: 0)}", t.pickedBy?.let { "preparato da $it" }).joinToString(" · "),
+        pillBtn("Fai il DDT", C.CARD, C.INK, C.LINE2) { showDdt(t) }) { showDdt(t) }, ui.lp(top = 8))
+
+    if (v.inc.isNotEmpty()) head("In arrivo", v.inc.size, C.GREEN_INK)
+    for (t in v.inc) body.addView(small(ui.initials(Transfers.store(t.from), C.GREEN_INK, C.GREEN_SOFT, 46), "Da ${Transfers.store(t.from)}",
+        listOfNotNull("${t.shipped.size} articoli", "${t.colli ?: 0} ${colli(t.colli ?: 0)}", t.ddt?.let { "DDT $it" }).joinToString(" · "),
+        pillBtn("Ricevi", C.BLUE) { showReceive(t) }) { showReceive(t) }, ui.lp(top = 8))
+
+    if (v.done.isNotEmpty()) {
+        head("Ultimi 7 giorni", 0, C.MUTED)
+        val card = ui.card(20)
+        card.setPadding(ui.dp(12), ui.dp(2), ui.dp(10), ui.dp(2))
+        for ((k, t) in v.done.withIndex()) {
+            if (k > 0) card.addView(ui.divider())
+            val out = t.from == v.store
+            val (lbl, fg, fill) = when (t.status) {
+                "received", "closed" -> Triple("Ricevuto", C.GREEN_INK, C.GREEN_SOFT)
+                "cancelled" -> Triple("Annullato", C.MUTED, 0xFFF1F4F8.toInt())
+                "shipped" -> Triple("In viaggio", C.BLUE_INK, C.BLUE_SOFT)
+                else -> Triple("Preparato", C.AMBER_INK, C.AMBER_SOFT)
+            }
+            val who = if (out) "Per ${Transfers.store(t.to)}" else "Da ${Transfers.store(t.from)}"
+            val sub = listOfNotNull(
+                if (t.picked != null) "${t.pickedPieces} pz" else "${t.pieces} pz",
+                t.ddt?.let { "DDT $it" },
+                t.received?.let { g -> val d = g.count { x -> x.damaged > 0 || x.got != (t.picked?.getOrNull(x.i)?.qty ?: 0) }; if (d > 0) "$d differenze" else null },
+            ).joinToString(" · ")
+            card.addView(ui.listRow(null, who, sub, C.MUTED, ui.chip(lbl, fg, fill, 11f)) { if (out && t.picked != null) showDdt(t) })
         }
-        val who = if (out) "Per ${Transfers.store(t.to)}" else "Da ${Transfers.store(t.from)}"
-        val sub = listOfNotNull(
-            if (t.picked != null) "${t.pickedPieces} pz" else "${t.pieces} pz",
-            t.ddt?.let { "DDT $it" },
-            t.received?.let { g -> val d = g.count { x -> x.damaged > 0 || x.got != (t.picked?.getOrNull(x.i)?.qty ?: 0) }; if (d > 0) "$d differenze" else null },
-        ).joinToString(" · ")
-        ui.listRow(null, who, sub, C.MUTED, ui.chip(lbl, fg, fill, 10f)) { if (out && t.picked != null) showDdt(t) }
+        body.addView(card, ui.lp(top = 8))
     }
     if (body.childCount == 0) {
         val e = ui.col(32)
         e.gravity = Gravity.CENTER_HORIZONTAL
         e.addView(ui.iconBadge(Icons.CHECK, C.GREEN_SOFT, C.GREEN_INK, 72, 36, 2.6f), LinearLayout.LayoutParams(ui.dp(72), ui.dp(72)).apply { gravity = Gravity.CENTER_HORIZONTAL })
         e.addView(ui.text("Nessun trasferimento", 20f, C.INK, ui.bold).apply { gravity = Gravity.CENTER }, ui.lp(top = 14))
-        e.addView(ui.text("Qui compaiono quelli approvati dall'ufficio acquisti", 13f, C.MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 4))
+        e.addView(ui.text("Qui compaiono quelli decisi dall'ufficio acquisti", 13f, C.MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 4))
         body.addView(e, ui.lp(top = 40))
     }
+}
+
+/** «Da preparare»: the big card — where, how much, how far, the first articles, the button. */
+private fun MainActivity.pickCard(t: Transfer): View {
+    val d = PickDraft.load(api.pickDraft(t.id), t)
+    val done = d?.let { x -> t.lines.indices.count { x.ok(t, it) } } ?: 0
+    val c = ui.card(22, line = VIOLET_LINE)
+    c.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16))
+    val r = ui.row()
+    r.addView(ui.iconBadge(Icons.SWAP, C.VIOLET_SOFT, C.VIOLET_INK, 46, 22, 2.2f).also {
+        (it.background as? android.graphics.drawable.GradientDrawable)?.apply { shape = android.graphics.drawable.GradientDrawable.RECTANGLE; cornerRadius = ui.dpf(14f) }
+    }, ui.fixed(46, 46))
+    val tc = ui.col()
+    tc.addView(ui.text("Per ${Transfers.store(t.to)}", 17f, C.INK, ui.bold).oneLine())
+    tc.addView(ui.text(listOfNotNull("${t.lines.size} articoli", "${t.pieces} pz", dueText(t)).joinToString(" · "), 13f, C.MUTED).oneLine(), ui.lp(top = 2))
+    r.addView(tc, ui.lp(w = 0, weight = 1f, start = 12))
+    c.addView(r)
+    val pr = ui.row()
+    pr.addView(bar(done, t.lines.size, C.VIOLET, C.VIOLET_SOFT), ui.lp(w = 0, weight = 1f))
+    pr.addView(ui.text("$done / ${t.lines.size}", 13f, C.INK, ui.bold), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(10) })
+    c.addView(pr, ui.lp(top = 14))
+    val order = Transfers.route(t.lines).filter { d == null || !d.ok(t, it) }.take(3)
+    for ((k, i) in order.withIndex()) {
+        val l = t.lines[i]
+        if (k > 0) c.addView(ui.divider(54))
+        val lr = ui.row()
+        lr.setPadding(0, ui.dp(10), 0, ui.dp(10))
+        lr.addView(ui.photo(l.ean, l.name, 40, C.MUTED), ui.fixed(40, 40))
+        val lc = ui.col()
+        lc.addView(ui.text(l.name.ifEmpty { l.ean }, 14f, C.INK, ui.bold).oneLine())
+        if (l.dept.isNotEmpty()) lc.addView(ui.text(l.dept.lowercase().replaceFirstChar { it.uppercase() }, 12f, C.MUTED).oneLine(), ui.lp(top = 2))
+        lr.addView(lc, ui.lp(w = 0, weight = 1f, start = 12))
+        lr.addView(ui.text("${l.qty} pz", 16f, C.INK, ui.bold))
+        c.addView(lr, ui.lp(top = if (k == 0) 8 else 0))
+    }
+    val left = t.lines.size - done - order.size
+    if (left > 0) c.addView(ui.text("e altri $left articoli", 13f, C.MUTED), ui.lp(top = 2, bottom = 4))
+    c.addView(ui.primary(if (done > 0) "Continua a preparare" else "Inizia a preparare", C.VIOLET) { showPick(t) }, ui.lp(top = 12))
+    ui.tap(c, 22) { showPick(t) }
+    return c
 }
 
 // ---------------------------------------------------------------- prepare (sending store)
@@ -137,58 +280,63 @@ internal fun MainActivity.showPick(t: Transfer) {
     val d = PickDraft.load(api.pickDraft(t.id), t) ?: PickDraft(t, UUID.randomUUID().toString())
     fun save() = api.savePickDraft(t.id, d.save())
     val order = Transfers.route(t.lines)
+    var cur = -1
 
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
-    val head = header("Per ${Transfers.store(t.to)}", "", C.ON_NAVY_MUTED) { showTransfers() }
+    val head = ui.col()
+    head.setBackgroundColor(Color.WHITE)
+    head.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(14))
+    val hr = ui.row()
+    hr.addView(roundBack { showTransfers() }, ui.fixed(40, 40))
+    val hc = ui.col()
+    hc.addView(ui.text("Prepara per ${Transfers.store(t.to)}", 18f, C.INK, ui.bold).oneLine())
+    hc.addView(ui.text(listOfNotNull(dueText(t), "${t.lines.size} articoli", "${t.pieces} pz").joinToString(" · "), 12f, C.MUTED).oneLine(), ui.lp(top = 1))
+    hr.addView(hc, ui.lp(w = 0, weight = 1f, start = 12))
+    head.addView(hr)
+    val prog = FrameLayout(this)
+    head.addView(prog, ui.lp(top = 12))
     root.addView(head)
-    val sub = (head.getChildAt(0) as LinearLayout).let { (it.getChildAt(1) as LinearLayout) }
-    val subText = ui.text("", 13f, C.MUTED, ui.medium).oneLine()
-    sub.addView(subText, ui.lp(top = 2))
-    val bar = View(this).apply { background = ui.bg(C.GREEN, 3) }
-    val track = FrameLayout(this).apply { background = ui.bg(C.LINE, 3) }
-    track.addView(bar, FrameLayout.LayoutParams(0, ui.dp(6)))
-    head.addView(track, ui.lp(h = ui.dp(6), top = 10))
+    root.addView(View(this).apply { setBackgroundColor(C.LINE) }, ui.lp(h = 1))
 
     val body = ui.col()
-    body.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(16))
-    body.addView(ui.text("Premi il tasto giallo su ogni articolo: ogni lettura è un pezzo nel collo", 13f, C.MUTED), ui.lp(bottom = 6))
-    if (!t.note.isNullOrEmpty()) body.addView(ui.text("Nota dell'ufficio: ${t.note}", 13f, C.AMBER_INK), ui.lp(bottom = 6))
+    body.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(16))
+    body.addView(ui.text("Leggi un pezzo = 1 pz nella scatola. Tocca la riga per «tutti», un numero o «non c'è».", 13f, C.MUTED))
+    if (!t.note.isNullOrEmpty()) body.addView(ui.text("Nota dell'ufficio: ${t.note}", 13f, C.AMBER_INK), ui.lp(top = 6))
     val rows = HashMap<Int, FrameLayout>()
     var dept: String? = null
-    var card: LinearLayout? = null
     for (i in order) {
         val l = t.lines[i]
-        if (card == null || l.dept != dept) {
+        if (dept == null || l.dept != dept) {
             dept = l.dept
-            body.addView(ui.caption(l.dept.ifEmpty { "Altro" }), ui.lp(top = 14))
-            card = ui.card(18).apply { setPadding(ui.dp(10), ui.dp(2), ui.dp(8), ui.dp(2)) }
-            body.addView(card, ui.lp(top = 6))
-        } else card.addView(ui.divider(52))
+            val n = t.lines.count { it.dept == l.dept }
+            body.addView(ui.caption(l.dept.ifEmpty { "Altro" } + " · $n"), ui.lp(top = 14, bottom = 2))
+        }
         val f = FrameLayout(this)
         rows[i] = f
-        card.addView(f)
+        body.addView(f, ui.lp(top = 6))
     }
     val scroll = ScrollView(this).apply { addView(body) }
     root.addView(scroll, ui.lp(h = 0, weight = 1f))
 
-    val bottom = ui.col()
-    bottom.setBackgroundColor(Color.WHITE)
-    bottom.elevation = ui.dpf(8f)
-    bottom.setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(14))
+    val bottom = dock()
     val btn = FrameLayout(this)
     bottom.addView(btn)
+    bottom.addView(ui.text("Si può finire anche più tardi: resta salvato", 12f, C.MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 8))
     root.addView(bottom)
 
     lateinit var paint: (Int) -> Unit
     fun summary() {
         val ok = t.lines.indices.count { d.ok(t, it) }
-        subText.text = "$ok / ${t.lines.size} articoli · ${d.pieces()} / ${t.pieces} pz"
-        bar.layoutParams = FrameLayout.LayoutParams(((track.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) * ok / maxOf(1, t.lines.size)), ui.dp(6))
+        prog.removeAllViews()
+        val pr = ui.row()
+        pr.addView(bar(ok, t.lines.size, C.VIOLET, C.VIOLET_SOFT), ui.lp(w = 0, weight = 1f))
+        pr.addView(ui.text("$ok / ${t.lines.size} articoli", 13f, C.INK, ui.bold), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(10) })
+        prog.addView(pr)
         btn.removeAllViews()
         val left = d.left(t)
-        btn.addView(ui.primary(if (left > 0) "Ancora $left articoli" else "Pronto · ${d.pieces()} pz", C.BLUE, left == 0,
-            whyDisabled = { toast("Prepara tutti gli articoli o scegli perché mancano") }) { askPicked(t, d) })
+        btn.addView(ui.primary(if (left > 0) "Ancora $left articoli" else "Pronto · chiudi le scatole", C.VIOLET, left == 0,
+            whyDisabled = { toast("Prepara tutti gli articoli o scegli perché mancano") }) { showReady(t, d) })
     }
     paint = { i ->
         val l = t.lines[i]
@@ -196,18 +344,11 @@ internal fun MainActivity.showPick(t: Transfer) {
         f.removeAllViews()
         val done = d.complete(t, i)
         val short = !done && d.ok(t, i)
-        val fg = when { done -> C.GREEN_INK; short -> C.AMBER_INK; d.qty[i] > 0 -> C.BLUE_INK; else -> C.MUTED }
-        val trail = ui.num("${d.qty[i]} / ${l.qty}", 16f, fg)
-        val why = when {
-            done -> "Completo"
-            short -> (Transfers.REASONS[d.reason[i]] ?: "") + if (d.qty[i] > 0) " · trovati ${d.qty[i]}" else ""
-            else -> listOfNotNull(l.code.ifEmpty { null }, l.ean.ifEmpty { null }).joinToString(" · ")
-        }
-        val r = ui.listRow(ui.photo(l.ean, l.name, 40, fg), (if (done) "✓ " else "") + l.name.ifEmpty { l.ean }, why, fg, trail) {
-            lineMenu(t, d, i) { save(); paint(i); summary() }
-        }
-        if (done) r.alpha = 0.75f
-        f.addView(r)
+        val state = when { done -> "done"; short -> "short"; i == cur -> "now"; else -> "todo" }
+        val fg = when { done -> C.GREEN_INK; short -> C.AMBER_INK; d.qty[i] > 0 -> C.BLUE; else -> C.FAINT }
+        val chip = if (short) ui.chip((Transfers.REASONS[d.reason[i]] ?: "Manca") + if (d.qty[i] > 0) " · trovati ${d.qty[i]}" else "", C.AMBER_INK, 0xFFFDEFC8.toInt(), 11f) else null
+        val sub = if (done) "fatto" else listOfNotNull(l.code.ifEmpty { null }, l.ean.ifEmpty { null }).joinToString(" · ")
+        f.addView(workRow(l, state, chip, sub, ofText(d.qty[i], l.qty, fg), fg) { lineMenu(t, d, i) { save(); paint(i); summary() } })
     }
     for (i in t.lines.indices) paint(i)
     summary()
@@ -215,7 +356,6 @@ internal fun MainActivity.showPick(t: Transfer) {
     countBack = { showTransfers() }
     showFull(root, dark = false)
     countBack = { showTransfers() }
-    track.post { summary() }
     scanHook = hook@{ raw ->
         val i = Transfers.lineOf(t.lines, raw)
         if (i < 0) {
@@ -225,9 +365,12 @@ internal fun MainActivity.showPick(t: Transfer) {
         }
         if (d.add(t, i)) beep(Kind.ORDER) else { beep(Kind.NOT_AVAILABLE); toast("${t.lines[i].name}: già tutti i ${t.lines[i].qty} pz. Rimetti a posto quello in più") }
         save()
+        val was = cur
+        cur = i
+        if (was >= 0 && was != i) paint(was)
         paint(i)
         summary()
-        rows[i]?.let { v -> scroll.post { scroll.smoothScrollTo(0, maxOf(0, (v.parent as View).top + v.top - ui.dp(80))) } }
+        rows[i]?.let { v -> scroll.post { scroll.smoothScrollTo(0, maxOf(0, v.top - ui.dp(80))) } }
         true
     }
 }
@@ -272,78 +415,121 @@ private fun MainActivity.askNumber(title: String, start: Int, then: (Int) -> Uni
     e.requestFocus()
 }
 
-/** «Pronto»: boxes and who, then send. */
-private fun MainActivity.askPicked(t: Transfer, d: PickDraft) {
-    val box = ui.col(20)
-    val colliIn = EditText(this).apply {
-        inputType = InputType.TYPE_CLASS_NUMBER
-        hint = "Colli"
-        textSize = 20f
-        gravity = Gravity.CENTER
-    }
-    val who = EditText(this).apply {
-        setText(api.counter)
-        hint = "Chi ha preparato"
-        setSingleLine()
-        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
-    }
+/** A text field of the new look (name of who prepared / received). */
+private fun MainActivity.field(value: String, hint: String): EditText = EditText(this).apply {
+    setText(value)
+    this.hint = hint
+    setSingleLine()
+    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+    textSize = 16f
+    setTextColor(C.INK)
+    background = ui.bg(C.CARD, 14, C.LINE2)
+    setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
+}
+
+/** «Pronto da spedire»: how many boxes, who, what goes in the DDT; then send. */
+private fun MainActivity.showReady(t: Transfer, d: PickDraft) {
+    var colli = if (d.pieces() > 0) maxOf(1, t.colli ?: 1) else 0
+    val root = ui.col()
+    root.setBackgroundColor(C.CANVAS)
+    val shorts = t.lines.indices.filter { !d.complete(t, it) }
+    val found = t.lines.indices.count { d.qty[it] > 0 }
+    root.addView(header("Pronto da spedire", "Per ${Transfers.store(t.to)} · $found articoli · ${d.pieces()} pz" +
+        (if (shorts.isNotEmpty()) " · ${shorts.size} non trovati" else ""), C.MUTED) { showPick(t) })
+    val body = ui.col()
+    body.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(20))
+    val who = field(api.counter, "Nome")
     if (d.pieces() > 0) {
-        box.addView(ui.text("Quanti colli (scatole, buste) hai preparato?", 14f, C.INK))
-        box.addView(colliIn, ui.lp(top = 6))
-    } else box.addView(ui.text("Non hai trovato niente: l'ufficio acquisti lo vedrà e annullerà il trasferimento.", 14f, C.AMBER_INK))
-    box.addView(ui.text("Chi ha preparato", 14f, C.INK), ui.lp(top = 14))
-    box.addView(who, ui.lp(top = 6))
-    AlertDialog.Builder(this).setTitle("Per ${Transfers.store(t.to)} · ${d.pieces()} pz").setView(box)
-        .setPositiveButton("Invia") { _, _ ->
-            val colli = colliIn.text.toString().toIntOrNull() ?: 0
-            val by = who.text.toString()
-            val miss = d.missing(t, colli, by)
-            if (miss != null) { toast(miss); return@setPositiveButton }
-            api.counter = by.trim()
-            val body = d.body(by, colli)
-            io.execute {
-                val r = runCatching { api.pickTransfer(t.id, body); api.fetchTransfers() }
-                main.post {
-                    val e = r.exceptionOrNull()
-                    when {
-                        e == null -> {
-                            api.savePickDraft(t.id, null)
-                            beep(Kind.ORDER)
-                            sync(quiet = true)
-                            val sent = r.getOrThrow().out.firstOrNull { it.id == t.id } ?: r.getOrThrow().done.firstOrNull { it.id == t.id }
-                            if (sent != null && sent.pickedPieces > 0) showDdt(sent) else showTransfers()
-                        }
-                        e is ApiError && e.status == 401 -> unpaired()
-                        else -> AlertDialog.Builder(this).setTitle("Non inviato")
-                            .setMessage(if (e is ApiError) (e.message ?: e.code) else "Serve la connessione: quello che hai preparato resta salvato, riprova con il Wi-Fi.")
-                            .setPositiveButton("OK", null).show()
+        body.addView(ui.caption("Quante scatole?"), ui.lp(top = 10))
+        val c = ui.card(20)
+        c.setPadding(ui.dp(16), ui.dp(12), ui.dp(12), ui.dp(12))
+        val r = ui.row()
+        r.addView(ui.text("Colli", 16f, C.INK, ui.bold), ui.lp(w = 0, weight = 1f))
+        r.addView(Stepper(ui, { colli }, { colli = it }, 0, 52, 24f, "Quanti colli?", onChange = {}, onDone = {}, pill = true).view, ui.lp(w = ui.dp(170)))
+        c.addView(r)
+        body.addView(c, ui.lp(top = 8))
+    } else body.addView(ui.text("Non hai trovato niente: l'ufficio acquisti lo vedrà e annullerà il trasferimento.", 14f, C.AMBER_INK), ui.lp(top = 12))
+    body.addView(ui.caption("Chi ha preparato"), ui.lp(top = 18))
+    body.addView(who, ui.lp(top = 8))
+    if (shorts.isNotEmpty()) {
+        body.addView(ui.caption("Non trovati · non vanno nel DDT", C.AMBER_INK), ui.lp(top = 18))
+        val c = ui.card(18)
+        c.setPadding(ui.dp(12), ui.dp(2), ui.dp(12), ui.dp(2))
+        for ((k, i) in shorts.withIndex()) {
+            if (k > 0) c.addView(ui.divider(52))
+            val l = t.lines[i]
+            c.addView(ui.listRow(ui.photo(l.ean, l.name, 40, C.MUTED), l.name.ifEmpty { l.ean },
+                (Transfers.REASONS[d.reason[i]] ?: "Manca") + " · trovati ${d.qty[i]} su ${l.qty}", C.AMBER_INK, null))
+        }
+        body.addView(c, ui.lp(top = 8))
+    }
+    val info = ui.card(18)
+    info.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
+    val ir = ui.row()
+    ir.addView(ui.iconBadge(Icons.LIST, C.BLUE_SOFT, C.BLUE_INK, 40, 20, 2.2f), ui.fixed(40, 40))
+    val ic = ui.col()
+    ic.addView(ui.text("Dopo: il DDT nel gestionale", 15f, C.INK, ui.bold).oneLine())
+    ic.addView(ui.text("Ti mostriamo codice, nome e pezzi da scrivere. L'ufficio collega il DDT da solo.", 12f, C.MUTED).lines(3), ui.lp(top = 2))
+    ir.addView(ic, ui.lp(w = 0, weight = 1f, start = 12))
+    info.addView(ir)
+    body.addView(info, ui.lp(top = 18))
+    root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
+    val bottom = dock()
+    bottom.addView(ui.primary(if (d.pieces() > 0) "Spedisci" else "Invia all'ufficio", C.VIOLET) {
+        val by = who.text.toString()
+        val miss = d.missing(t, colli, by)
+        if (miss != null) return@primary toast(miss)
+        api.counter = by.trim()
+        val body2 = d.body(by, colli)
+        io.execute {
+            val r = runCatching { api.pickTransfer(t.id, body2); api.fetchTransfers() }
+            main.post {
+                val e = r.exceptionOrNull()
+                when {
+                    e == null -> {
+                        api.savePickDraft(t.id, null)
+                        beep(Kind.ORDER)
+                        sync(quiet = true)
+                        val sent = r.getOrThrow().out.firstOrNull { it.id == t.id } ?: r.getOrThrow().done.firstOrNull { it.id == t.id }
+                        if (sent != null && sent.pickedPieces > 0) showDdt(sent) else showTransfers()
                     }
+                    e is ApiError && e.status == 401 -> unpaired()
+                    else -> AlertDialog.Builder(this).setTitle("Non inviato")
+                        .setMessage(if (e is ApiError) (e.message ?: e.code) else "Serve la connessione: quello che hai preparato resta salvato, riprova con il Wi-Fi.")
+                        .setPositiveButton("OK", null).show()
                 }
             }
-        }.setNegativeButton("Annulla", null).show()
+        }
+    })
+    root.addView(bottom)
+    countBack = { showPick(t) }
+    showFull(root, dark = false)
+    countBack = { showPick(t) }
 }
 
 // ---------------------------------------------------------------- what to type in the ERP DDT
 internal fun MainActivity.showDdt(t: Transfer) {
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
-    root.addView(header("DDT per ${Transfers.store(t.to)}", "${t.shipped.size} articoli · ${t.pickedPieces} pz · ${t.colli ?: 0} ${colli(t.colli ?: 0)}", C.ON_NAVY_MUTED) { showTransfers() })
+    root.addView(header("DDT per ${Transfers.store(t.to)}", "${t.shipped.size} articoli · ${t.pickedPieces} pz · ${t.colli ?: 0} ${colli(t.colli ?: 0)}", C.MUTED) { showTransfers() })
     val body = ui.col()
-    body.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(20))
-    body.addView(ui.text(if (t.ddt != null) "L'ufficio ha visto il DDT ${t.ddt}" else
-        "Nel gestionale: trasferimento da ${Transfers.store(t.from)} a ${Transfers.store(t.to)}, con questi articoli e pezzi. L'ufficio vede il DDT da solo il giorno dopo.",
+    body.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(20))
+    val st = ui.card(18, fill = if (t.ddt != null) C.GREEN_SOFT else C.CARD, line = if (t.ddt != null) 0 else C.LINE)
+    st.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
+    st.addView(ui.text(if (t.ddt != null) "L'ufficio ha visto il DDT ${t.ddt}" else
+        "Nel gestionale: trasferimento da ${Transfers.store(t.from)} a ${Transfers.store(t.to)}, con questi codici e pezzi. L'ufficio vede il DDT da solo.",
         14f, if (t.ddt != null) C.GREEN_INK else C.INK))
-    val card = ui.card(18).apply { setPadding(ui.dp(12), ui.dp(2), ui.dp(10), ui.dp(2)) }
-    for ((k, x) in Transfers.ddtRows(t).withIndex()) {
-        if (k > 0) card.addView(ui.divider())
-        val r = ui.row()
-        r.setPadding(0, ui.dp(10), 0, ui.dp(10))
-        r.addView(ui.num(x.first.code.ifEmpty { x.first.ean }, 15f, C.INK), ui.lp(w = ui.dp(96)))
-        r.addView(ui.text(x.first.name, 13f, C.MUTED).lines(2), ui.lp(w = 0, weight = 1f, start = 8))
-        r.addView(ui.num("${x.second}", 17f, C.BLUE_INK), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
-        card.addView(r)
+    body.addView(st, ui.lp(top = 8))
+    val rows = Transfers.ddtRows(t)
+    body.addView(sectionHead("Da scrivere nel DDT", rows.size, C.MUTED), ui.lp(top = 18))
+    val card = ui.card(18).apply { setPadding(ui.dp(12), ui.dp(2), ui.dp(12), ui.dp(2)) }
+    for ((k, x) in rows.withIndex()) {
+        if (k > 0) card.addView(ui.divider(52))
+        card.addView(ui.listRow(ui.photo(x.first.ean, x.first.name, 40, C.MUTED), x.first.name.ifEmpty { x.first.ean },
+            listOfNotNull(x.first.code.ifEmpty { null }, x.first.ean.ifEmpty { null }).joinToString(" · "), C.MUTED,
+            ui.num("${x.second} pz", 16f, C.INK)))
     }
-    body.addView(card, ui.lp(top = 12))
+    body.addView(card, ui.lp(top = 8))
     root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
     countBack = { showTransfers() }
     showFull(root, dark = false)
@@ -353,36 +539,75 @@ internal fun MainActivity.showDdt(t: Transfer) {
 // ---------------------------------------------------------------- receive (receiving store)
 internal fun MainActivity.showReceive(t: Transfer) {
     val d = ReceiveDraft(t.id, UUID.randomUUID().toString())
+    val sentAll = t.pickedPieces
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
-    root.addView(header("Da ${Transfers.store(t.from)}",
-        listOfNotNull("${t.shipped.size} articoli", "${t.colli ?: 0} ${colli(t.colli ?: 0)}", t.ddt?.let { "DDT $it" }).joinToString(" · "), C.ON_NAVY_MUTED) { showTransfers() })
+    statusBar(true)
+    val hero = ui.col()
+    hero.background = android.graphics.drawable.GradientDrawable().apply {
+        setColor(C.NAVY)
+        val r = ui.dpf(26f)
+        cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r)
+    }
+    hero.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(20))
+    val hr = ui.row()
+    val back = FrameLayout(this)
+    back.background = ui.bg(0xFF1B2740.toInt(), 999)
+    back.addView(ui.icon(Icons.BACK, Color.WHITE, 20, 2.4f), FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER))
+    back.contentDescription = "Indietro"
+    ui.tap(back, 999, true) { showTransfers() }
+    hr.addView(back, ui.fixed(40, 40))
+    val hc = ui.col()
+    hc.addView(ui.text("Ricevi da ${Transfers.store(t.from)}", 17f, Color.WHITE, ui.bold).oneLine())
+    hc.addView(ui.text(listOfNotNull(t.ddt?.let { "DDT $it" }, "${t.shipped.size} articoli", "${t.colli ?: 0} ${colli(t.colli ?: 0)}").joinToString(" · "), 12f, C.ON_NAVY_MUTED).oneLine(), ui.lp(top = 1))
+    hr.addView(hc, ui.lp(w = 0, weight = 1f, start = 12))
+    hero.addView(hr)
+    val mid = ui.row()
+    val ringBox = FrameLayout(this)
+    val ring = Ring(this, ui.dpf(1f))
+    ringBox.addView(ring, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+    val rc = ui.col()
+    rc.gravity = Gravity.CENTER
+    val big = ui.text("$sentAll", 32f, Color.WHITE, ui.bold).apply { gravity = Gravity.CENTER; includeFontPadding = false }
+    rc.addView(big, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+    rc.addView(ui.text("di $sentAll pz", 11f, C.ON_NAVY_MUTED).apply { gravity = Gravity.CENTER }, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 2))
+    ringBox.addView(rc, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+    mid.addView(ringBox, ui.fixed(112, 112))
+    val mc = ui.col()
+    val headline = ui.text("", 17f, Color.WHITE, ui.bold).lines(2)
+    mc.addView(headline)
+    mc.addView(ui.text("Se il collo è giusto basta «Tutto arrivato». Se qualcosa manca o è rotto, tocca o leggi l'articolo.", 13f, C.ON_NAVY_MUTED).lines(4), ui.lp(top = 6))
+    mid.addView(mc, ui.lp(w = 0, weight = 1f, start = 16))
+    hero.addView(mid, ui.lp(top = 16))
+    root.addView(hero)
+
     val body = ui.col()
-    body.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(16))
-    body.addView(ui.text("Se è tutto a posto basta un tocco. Se qualcosa manca o è rotto, tocca (o leggi) quell'articolo.", 13f, C.MUTED), ui.lp(bottom = 8))
-    val card = ui.card(18).apply { setPadding(ui.dp(10), ui.dp(2), ui.dp(8), ui.dp(2)) }
+    body.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(16))
     val rows = HashMap<Int, FrameLayout>()
-    for ((k, p) in t.shipped.withIndex()) {
-        if (k > 0) card.addView(ui.divider(52))
+    for (p in t.shipped) {
         val f = FrameLayout(this)
         rows[p.i] = f
-        card.addView(f)
+        body.addView(f, ui.lp(top = if (rows.size == 1) 0 else 8))
     }
-    body.addView(card)
     root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
-    val bottom = ui.col()
-    bottom.setBackgroundColor(Color.WHITE)
-    bottom.elevation = ui.dpf(8f)
-    bottom.setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(14))
+    val bottom = dock()
     val btn = FrameLayout(this)
     bottom.addView(btn)
+    bottom.addView(ui.text("Tocca un articolo per scrivere quanti ne sono arrivati e se ce ne sono di rotti", 12f, C.MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 8))
     root.addView(bottom)
 
     lateinit var paint: (Int) -> Unit
     fun summary() {
         btn.removeAllViews()
         val n = d.differs(t)
-        btn.addView(ui.primary(if (n == 0) "Tutto arrivato" else "Conferma · $n differenze", if (n == 0) C.GREEN else C.AMBER_INK, icon = Icons.CHECK) { askReceived(t, d) })
+        val got = t.shipped.sumOf { d.gotOf(t, it.i) - d.damagedOf(it.i) }
+        big.text = "$got"
+        ring.frac = if (sentAll > 0) got.toFloat() / sentAll else 1f
+        ring.color = if (n == 0) C.GREEN else C.AMBER
+        ring.invalidate()
+        headline.text = if (n == 0) "Tutto come spedito" else "$n " + (if (n == 1) "differenza" else "differenze")
+        btn.addView(ui.primary(if (n == 0) "Tutto arrivato" else "Conferma · $n " + (if (n == 1) "differenza" else "differenze"),
+            if (n == 0) C.GREEN else C.AMBER_INK, icon = Icons.CHECK) { askReceived(t, d) })
     }
     fun edit(i: Int) {
         val l = t.lines[i]
@@ -402,18 +627,23 @@ internal fun MainActivity.showReceive(t: Transfer) {
         val sent = t.picked?.getOrNull(i)?.qty ?: 0
         val got = d.gotOf(t, i)
         val dmg = d.damagedOf(i)
-        val diff = got != sent || dmg > 0
-        val fg = if (diff) C.AMBER_INK else C.INK
-        val sub = if (diff) "Arrivati $got su $sent" + (if (dmg > 0) " · $dmg rotti" else "") else listOfNotNull(l.code.ifEmpty { null }, l.ean.ifEmpty { null }).joinToString(" · ")
+        val chip = when {
+            dmg > 0 -> ui.chip("$dmg rotti" + if (got != sent) " · arrivati $got" else "", C.RED_INK, C.RED_SOFT, 11f)
+            got < sent -> ui.chip("Mancano ${sent - got}", C.AMBER_INK, 0xFFFDEFC8.toInt(), 11f)
+            got > sent -> ui.chip("${got - sent} in più", C.VIOLET_INK, C.VIOLET_SOFT, 11f)
+            else -> null
+        }
+        val state = when { dmg > 0 -> "bad"; got != sent -> "short"; else -> "todo" }
+        val fg = when (state) { "bad" -> C.RED_INK; "short" -> C.AMBER_INK; else -> C.INK }
         rows[i]?.let { f ->
             f.removeAllViews()
-            f.addView(ui.listRow(ui.photo(l.ean, l.name, 40, fg), l.name.ifEmpty { l.ean }, sub, if (diff) C.AMBER_INK else C.MUTED, ui.num("$got", 16f, fg)) { edit(i) })
+            f.addView(workRow(l, state, chip, listOfNotNull(l.code.ifEmpty { null }, l.ean.ifEmpty { null }).joinToString(" · "), ofText(got, sent, fg), fg) { edit(i) })
         }
     }
     for (p in t.shipped) paint(p.i)
     summary()
     countBack = { showTransfers() }
-    showFull(root, dark = false)
+    showFull(root, dark = true)
     countBack = { showTransfers() }
     scanHook = hook@{ raw ->
         val i = Transfers.lineOf(t.lines, raw)
@@ -425,18 +655,14 @@ internal fun MainActivity.showReceive(t: Transfer) {
 }
 
 private fun MainActivity.askReceived(t: Transfer, d: ReceiveDraft) {
-    val who = EditText(this).apply {
-        setText(api.counter)
-        hint = "Chi ha ricevuto"
-        setSingleLine()
-        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
-    }
+    val who = field(api.counter, "Chi ha ricevuto")
     val box = ui.col(20)
     val n = d.differs(t)
     box.addView(ui.text(if (n == 0) "Tutti i ${t.pickedPieces} pz sono arrivati." else "$n articoli diversi da quelli spediti: l'ufficio acquisti sistema il gestionale.", 14f, C.INK))
-    box.addView(who, ui.lp(top = 12))
-    AlertDialog.Builder(this).setTitle("Ricevuto da ${Transfers.store(t.from)}").setView(box)
-        .setPositiveButton("Conferma") { _, _ ->
+    box.addView(ui.text("Chi ha ricevuto", 13f, C.MUTED), ui.lp(top = 14))
+    box.addView(who, ui.lp(top = 6))
+    AlertDialog.Builder(this).setTitle("Ricevuto da ${Transfers.store(t.from)}?").setView(box)
+        .setPositiveButton("Conferma ricevimento") { _, _ ->
             val by = who.text.toString().trim()
             if (by.length < 2) { toast("Scrivi chi ha ricevuto"); return@setPositiveButton }
             api.counter = by
@@ -454,5 +680,5 @@ private fun MainActivity.askReceived(t: Transfer, d: ReceiveDraft) {
                     }
                 }
             }
-        }.setNegativeButton("Annulla", null).show()
+        }.setNegativeButton("Indietro", null).show()
 }

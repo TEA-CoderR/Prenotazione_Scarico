@@ -107,13 +107,24 @@ def list_view():
 
 
 def transfers():
-    tl = [{"ean": e, "code": e[-6:], "name": NAMES[e], "dept": "DETERSIVI", "qty": q} for e, q in
-          [("8000000000017", 6), ("8000000000086", 12), ("8000000000048", 4)]]
+    def L(pairs):
+        dept = {e: d for (e, _n, _g, _s, _sb, _sn, _d, _p, d, *_r) in ITEMS}
+        return [{"ean": e, "code": e[-6:], "name": NAMES[e], "dept": dept.get(e, ""), "qty": q} for e, q in pairs]
+    big = L([("8000000000017", 12), ("8000000000024", 8), ("8000000000048", 6), ("8000000000055", 24), ("8000000000062", 6),
+             ("8000000000086", 12), ("8000000000093", 6), ("8000000000109", 8)])
+    small = L([("8000000000031", 6), ("8000000000086", 12), ("8000000000048", 4)])
+    inc = L([("8000000000017", 6), ("8000000000086", 12), ("8000000000048", 4), ("8000000000055", 12)])
     return {"store": 3,
-            "out": [{"id": 11, "from": 3, "to": 5, "status": "open", "due": day(2), "note": None, "ddt": None, "lines": tl, "picked": None, "colli": None}],
-            "in": [{"id": 12, "from": 2, "to": 3, "status": "picked", "due": day(0), "note": None, "ddt": "T-12", "lines": tl,
-                    "picked": [{"i": i, "qty": l["qty"], "reason": None} for i, l in enumerate(tl)], "colli": 2, "pickedBy": "Marco", "pickedAt": iso(NOW - timedelta(hours=20))}],
-            "done": []}
+            "out": [{"id": 11, "from": 3, "to": 5, "status": "approved", "due": day(1), "note": None, "ddt": None, "lines": big, "picked": None, "colli": None},
+                    {"id": 13, "from": 3, "to": 4, "status": "picked", "due": day(0), "note": None, "ddt": None, "lines": small,
+                     "picked": [{"i": 0, "qty": 6, "reason": None}, {"i": 1, "qty": 12, "reason": None}, {"i": 2, "qty": 0, "reason": "not_found"}],
+                     "colli": 2, "pickedBy": "Marco", "pickedAt": iso(NOW - timedelta(hours=3))}],
+            "in": [{"id": 12, "from": 2, "to": 3, "status": "shipped", "due": day(0), "note": None, "ddt": "2602/325", "lines": inc,
+                    "picked": [{"i": i, "qty": l["qty"], "reason": None} for i, l in enumerate(inc)], "colli": 1, "pickedBy": "Marco", "pickedAt": iso(NOW - timedelta(hours=20))}],
+            "done": [{"id": 9, "from": 1, "to": 3, "status": "received", "due": day(-3), "note": None, "ddt": "2601/118", "lines": small,
+                      "picked": [{"i": i, "qty": l["qty"], "reason": None} for i, l in enumerate(small)], "colli": 1, "pickedBy": "Anna",
+                      "pickedAt": iso(NOW - timedelta(days=4)), "received": [{"i": i, "got": l["qty"], "damaged": 0} for i, l in enumerate(small)],
+                      "receivedBy": "Giulia", "receivedAt": iso(NOW - timedelta(days=3))}]}
 
 
 def arrivals():

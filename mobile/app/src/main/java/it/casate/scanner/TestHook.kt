@@ -7,7 +7,7 @@ import android.content.Intent
  *   adb shell am start -S -n it.casate.scanner.test/it.casate.scanner.MainActivity \
  *     --es pairUrl http://127.0.0.1:8080 --es page home [--es scan 8000000000017]
  * pairUrl: the platform to pair with (the fake one of mobile/shots/server.py), once.
-  * page: send · sent · thread · instore (+scan) · home · orders · suppliers · det · scan · list · tasks · requests · history · volantino · transfers
+  * page: send · sent · thread · instore (+scan) · pick / treceive (+scan = EANs, comma) · tddt · home · orders · suppliers · det · scan · list · tasks · requests · history · volantino · transfers
  * scan: a barcode, as if scanned (opens the item card) once the catalog is there.
  * In the real app (isTest = false) this does nothing.
  */
@@ -25,6 +25,22 @@ internal fun MainActivity.testHook(i: Intent?) {
             "send" -> { tab = MainActivity.Tab.LIST; render(); showSend() }
             "thread" -> { tab = MainActivity.Tab.REQUESTS; render(); list.server?.requests?.firstOrNull()?.let { openThread(it) } }
             "sent" -> { tab = MainActivity.Tab.LIST; render(); showSent() }
+            "pick", "tddt", "treceive", "ready" -> {
+                tab = MainActivity.Tab.HOME; render()
+                io.execute {
+                    val v = runCatching { api.fetchTransfers() }.getOrNull()
+                    main.post {
+                        when (page) {
+                            "tddt" -> v?.out?.firstOrNull { it.status == "picked" }?.let { showDdt(it) }
+                            "treceive" -> v?.inc?.firstOrNull()?.let { showReceive(it) }
+                            else -> v?.out?.firstOrNull { it.status == "approved" }?.let { showPick(it) }
+                        }
+                        // scan = EANs (comma separated) read on the page, one after the other
+                        scan?.split(',')?.forEachIndexed { k, e -> main.postDelayed({ onScan(e.trim()) }, 300L + 150L * k) }
+                    }
+                }
+                return
+            }
             "instore" -> {
                 tab = MainActivity.Tab.SCAN; render()
                 val c = catalog; val e = scan ?: ""
