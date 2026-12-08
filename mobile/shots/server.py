@@ -118,7 +118,7 @@ def transfers():
             "out": [{"id": 11, "from": 3, "to": 5, "status": "approved", "due": day(1), "note": None, "ddt": None, "lines": big, "picked": None, "colli": None},
                     {"id": 13, "from": 3, "to": 4, "status": "picked", "due": day(0), "note": None, "ddt": None, "lines": small,
                      "picked": [{"i": 0, "qty": 6, "reason": None}, {"i": 1, "qty": 12, "reason": None}, {"i": 2, "qty": 0, "reason": "not_found"}],
-                     "colli": 2, "pickedBy": "Marco", "pickedAt": iso(NOW - timedelta(hours=3))}],
+                     "colli": 2, "pallets": 1, "pickedBy": "Marco", "pickedAt": iso(NOW - timedelta(hours=3))}],
             "in": [{"id": 12, "from": 2, "to": 3, "status": "shipped", "due": day(0), "note": None, "ddt": "2602/325", "lines": inc,
                     "picked": [{"i": i, "qty": l["qty"], "reason": None} for i, l in enumerate(inc)], "colli": 1, "pickedBy": "Marco", "pickedAt": iso(NOW - timedelta(hours=20))}],
             "done": [{"id": 9, "from": 1, "to": 3, "status": "received", "due": day(-3), "note": None, "ddt": "2601/118", "lines": small,

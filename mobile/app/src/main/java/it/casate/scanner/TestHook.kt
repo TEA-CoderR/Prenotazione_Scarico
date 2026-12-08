@@ -37,6 +37,13 @@ internal fun MainActivity.testHook(i: Intent?) {
                         when (page) {
                             "tddt" -> v?.out?.firstOrNull { it.status == "picked" }?.let { showDdt(it) }
                             "treceive" -> v?.inc?.firstOrNull()?.let { showReceive(it) }
+                            "ready" -> v?.out?.firstOrNull { it.status == "approved" }?.let { t ->
+                                // two lines short, the rest all there: the «Pronto da spedire» page
+                                val d = PickDraft(t, "test-ready")
+                                for (i in t.lines.indices) if (i < 2) { d.short(t, i, "not_found"); d.qty[i] = i * 3 } else d.all(t, i)
+                                api.savePickDraft(t.id, d.save())
+                                showReadyTest(t, d)
+                            }
                             else -> v?.out?.firstOrNull { it.status == "approved" }?.let { showPick(it) }
                         }
                         // scan = EANs (comma separated) read on the page, one after the other

@@ -18,6 +18,7 @@ data class TGot(val i: Int, val got: Int, val damaged: Int)
 data class Transfer(
     val id: Int, val from: Int, val to: Int, val status: String, val due: String?, val note: String?, val ddt: String?,
     val lines: List<TLine>, val picked: List<TPicked>?, val colli: Int?, val pickedBy: String?, val pickedAt: Long,
+    val pallets: Int? = null,
     val received: List<TGot>?, val receivedBy: String?, val receivedAt: Long,
 ) {
     val pieces get() = lines.sumOf { it.qty }
@@ -54,6 +55,7 @@ object Transfers {
             id = o.optInt("id"), from = o.optInt("from"), to = o.optInt("to"), status = o.optString("status"), due = str(o, "due"),
             note = str(o, "note"), ddt = str(o, "ddt"), lines = lines, picked = picked,
             colli = if (o.isNull("colli") || !o.has("colli")) null else o.optInt("colli"), pickedBy = str(o, "pickedBy"),
+            pallets = if (o.isNull("pallets") || !o.has("pallets")) null else o.optInt("pallets"),
             pickedAt = time(str(o, "pickedAt")), received = got, receivedBy = str(o, "receivedBy"), receivedAt = time(str(o, "receivedAt")),
         )
     }
@@ -112,17 +114,18 @@ class PickDraft(val id: Int, val key: String, val qty: IntArray, val reason: Arr
     fun pieces() = qty.sum()
 
     /** The first thing missing before sending, or null. */
-    fun missing(t: Transfer, colli: Int, by: String): String? = when {
+    fun missing(t: Transfer, colli: Int, by: String, pallets: Int = 0): String? = when {
         left(t) > 0 -> "Mancano ${left(t)} articoli: preparali o scegli il motivo"
-        pieces() > 0 && colli < 1 -> "Quanti colli?"
+        pieces() > 0 && colli < 1 && pallets < 1 -> "Quanti colli o bancali?"
         by.trim().length < 2 -> "Scrivi chi ha preparato"
         else -> null
     }
 
-    fun body(by: String, colli: Int): JSONObject {
+    fun body(by: String, colli: Int, pallets: Int = 0): JSONObject {
         val a = JSONArray()
         for (i in qty.indices) a.put(JSONObject().put("i", i).put("qty", qty[i]).put("reason", reason[i] ?: JSONObject.NULL))
-        return JSONObject().put("key", key).put("by", by.trim()).put("colli", if (pieces() > 0) colli else 0).put("lines", a)
+        return JSONObject().put("key", key).put("by", by.trim()).put("colli", if (pieces() > 0) colli else 0)
+            .put("pallets", if (pieces() > 0) pallets else 0).put("lines", a)
     }
 
     fun save(): String = JSONObject().put("id", id).put("key", key)

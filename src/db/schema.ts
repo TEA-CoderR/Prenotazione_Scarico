@@ -441,8 +441,21 @@ export const storeReceipt = pgTable("store_receipt", {
 });
 
 // ------------------------------------------------------------------ transfers between stores (0013)
-/** A line the program asks to move, in pieces. `dept` orders the picking route on the scanner. */
-export type TransferLine = { ean: string; code: string; name: string; dept: string; qty: number };
+/**
+ * A line the program asks to move, in pieces. `dept` (department name) orders the picking route on the scanner.
+ * `sup` / `supCode` / `stock` (supplier id and code, stock of the sending store) only fill the DDT list the
+ * store downloads for the ERP import.
+ */
+export type TransferLine = {
+  ean: string;
+  code: string;
+  name: string;
+  dept: string;
+  qty: number;
+  sup?: string;
+  supCode?: string;
+  stock?: number | null;
+};
 /** What the sending store picked: `qty` pieces of line `i`; less than asked carries a reason. */
 export type TransferPickLine = { i: number; qty: number; reason: TransferShortReason | null };
 export type TransferShortReason = "not_found" | "damaged";
@@ -469,6 +482,7 @@ export const storeTransfer = pgTable("store_transfer", {
   status: text("status").$type<TransferStatus>().notNull().default("approved"),
   picked: jsonb("picked").$type<TransferPickLine[] | null>(),
   colli: integer("colli"),
+  pallets: integer("pallets"),
   pickedBy: text("picked_by"),
   pickedAt: tstz("picked_at"),
   received: jsonb("received").$type<TransferGotLine[] | null>(),
@@ -490,6 +504,7 @@ export const storeTransferEvent = pgTable("store_transfer_event", {
     .references(() => entity.code),
   lines: jsonb("lines").$type<TransferPickLine[] | TransferGotLine[]>().notNull().default([]),
   colli: integer("colli"),
+  pallets: integer("pallets"),
   byName: text("by_name").notNull(),
   device: text("device"),
   idemKey: text("idem_key").notNull().unique(),

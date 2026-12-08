@@ -120,7 +120,7 @@ private fun MainActivity.workRow(l: TLine, state: String, chip: View?, sub: Stri
     r.addView(ui.photo(l.ean, l.name, 60, C.MUTED), ui.fixed(60, 60))
     val c = ui.col()
     c.addView(ui.text(l.name.ifEmpty { l.ean }, 15f, C.INK, ui.bold).lines(2))
-    codeEan(l.code, l.ean).takeIf { it.isNotEmpty() }?.let { c.addView(ui.codeText(it), ui.lp(top = 2)) }
+    l.ean.takeIf { it.isNotEmpty() }?.let { c.addView(ui.codeText(it), ui.lp(top = 2)) }
     if (chip != null) c.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(4) })
     else if (sub.isNotEmpty()) c.addView(ui.text(sub, 12f, C.MUTED).oneLine(), ui.lp(top = 2))
     r.addView(c, ui.lp(w = 0, weight = 1f, start = 12))
@@ -129,6 +129,12 @@ private fun MainActivity.workRow(l: TLine, state: String, chip: View?, sub: Stri
     ui.tap(r, 16) { onClick() }
     return r
 }
+
+/** «2 colli · 1 bancale» (what the sending store said). */
+private fun MainActivity.shipText(t: Transfer): String = listOfNotNull(
+    t.colli?.takeIf { it > 0 }?.let { "$it ${colli(it)}" },
+    t.pallets?.takeIf { it > 0 }?.let { "$it " + if (it == 1) "bancale" else "bancali" },
+).joinToString(" · ").ifEmpty { "0 colli" }
 
 /** «12 / 24»: the first number in colour, the second grey. */
 private fun MainActivity.ofText(a: Int, b: Int, color: Int): CharSequence {
@@ -194,12 +200,12 @@ private fun MainActivity.fillTransfers(body: LinearLayout, v: TransferView) {
     }
     if (ready.isNotEmpty()) head("Pronti · manca il DDT", ready.size, C.AMBER_INK)
     for (t in ready) body.addView(small(ui.initials(Transfers.store(t.to), C.AMBER_INK, C.AMBER_SOFT, 46), "Per ${Transfers.store(t.to)}",
-        listOfNotNull("${t.shipped.size} articoli", "${t.colli ?: 0} ${colli(t.colli ?: 0)}", t.pickedBy?.let { "preparato da $it" }).joinToString(" · "),
+        listOfNotNull("${t.shipped.size} articoli", shipText(t), t.pickedBy?.let { "preparato da $it" }).joinToString(" · "),
         pillBtn("Fai il DDT", C.CARD, C.INK, C.LINE2) { showDdt(t) }) { showDdt(t) }, ui.lp(top = 8))
 
     if (v.inc.isNotEmpty()) head("In arrivo", v.inc.size, C.GREEN_INK)
     for (t in v.inc) body.addView(small(ui.initials(Transfers.store(t.from), C.GREEN_INK, C.GREEN_SOFT, 46), "Da ${Transfers.store(t.from)}",
-        listOfNotNull("${t.shipped.size} articoli", "${t.colli ?: 0} ${colli(t.colli ?: 0)}", t.ddt?.let { "DDT $it" }).joinToString(" · "),
+        listOfNotNull("${t.shipped.size} articoli", shipText(t), t.ddt?.let { "DDT $it" }).joinToString(" · "),
         pillBtn("Ricevi", C.BLUE) { showReceive(t) }) { showReceive(t) }, ui.lp(top = 8))
 
     if (v.done.isNotEmpty()) {
@@ -263,7 +269,7 @@ private fun MainActivity.pickCard(t: Transfer): View {
         lr.addView(ui.photo(l.ean, l.name, 52, C.MUTED), ui.fixed(52, 52))
         val lc = ui.col()
         lc.addView(ui.text(l.name.ifEmpty { l.ean }, 14f, C.INK, ui.bold).oneLine())
-        codeEan(l.code, l.ean).takeIf { it.isNotEmpty() }?.let { lc.addView(ui.codeText(it), ui.lp(top = 2)) }
+        l.ean.takeIf { it.isNotEmpty() }?.let { lc.addView(ui.codeText(it), ui.lp(top = 2)) }
         if (l.dept.isNotEmpty()) lc.addView(ui.text(l.dept.lowercase().replaceFirstChar { it.uppercase() }, 12f, C.MUTED).oneLine(), ui.lp(top = 2))
         lr.addView(lc, ui.lp(w = 0, weight = 1f, start = 12))
         lr.addView(ui.text("${l.qty} pz", 16f, C.INK, ui.bold))
@@ -387,7 +393,7 @@ internal fun MainActivity.showPick(t: Transfer) {
  */
 private fun MainActivity.lineMenu(t: Transfer, d: PickDraft, i: Int, after: () -> Unit) {
     val l = t.lines[i]
-    val s = Sheet(ui, l.name.ifEmpty { l.ean }, codeEan(l.code, l.ean), ui.leadPhoto(l.ean, l.name))
+    val s = Sheet(ui, l.name.ifEmpty { l.ean }, l.ean, ui.leadPhoto(l.ean, l.name))
     val keys = Transfers.REASONS.keys.toList()
     var why: String? = d.reason[i]
     val whyBox = ui.col()
@@ -432,7 +438,7 @@ private fun MainActivity.lineMenu(t: Transfer, d: PickDraft, i: Int, after: () -
 private fun MainActivity.receiveEdit(t: Transfer, d: ReceiveDraft, i: Int, after: () -> Unit) {
     val l = t.lines[i]
     val sent = t.picked?.getOrNull(i)?.qty ?: 0
-    val s = Sheet(ui, l.name.ifEmpty { l.ean }, codeEan(l.code, l.ean) + " · spediti $sent pz", ui.leadPhoto(l.ean, l.name))
+    val s = Sheet(ui, l.name.ifEmpty { l.ean }, l.ean + " · spediti $sent pz", ui.leadPhoto(l.ean, l.name))
     lateinit var bad: Counter
     val got = Counter(ui, d.gotOf(t, i), 0, 9999, sent) { n -> if (bad.value > n) bad.put(n) }
     bad = Counter(ui, d.damagedOf(i), 0, 9999) { n -> if (n > got.value) bad.put(got.value) }
@@ -463,8 +469,11 @@ private fun MainActivity.field(value: String, hint: String): EditText = EditText
 }
 
 /** «Pronto da spedire»: how many boxes, who, what goes in the DDT; then send. */
+internal fun MainActivity.showReadyTest(t: Transfer, d: PickDraft) = showReady(t, d)
+
 private fun MainActivity.showReady(t: Transfer, d: PickDraft) {
-    var colli = if (d.pieces() > 0) maxOf(1, t.colli ?: 1) else 0
+    var colli = if (d.pieces() > 0) maxOf(if ((t.pallets ?: 0) > 0) 0 else 1, t.colli ?: 1) else 0
+    var pallets = t.pallets ?: 0
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
     val shorts = t.lines.indices.filter { !d.complete(t, it) }
@@ -475,26 +484,36 @@ private fun MainActivity.showReady(t: Transfer, d: PickDraft) {
     body.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(20))
     val who = field(api.counter, "Nome")
     if (d.pieces() > 0) {
-        body.addView(ui.caption("Quante scatole?"), ui.lp(top = 10))
+        body.addView(ui.caption("Come lo spedisci?"), ui.lp(top = 10))
         val c = ui.card(20)
-        c.setPadding(ui.dp(16), ui.dp(12), ui.dp(12), ui.dp(12))
-        val r = ui.row()
-        r.addView(ui.text("Colli", 16f, C.INK, ui.bold), ui.lp(w = 0, weight = 1f))
-        r.addView(Stepper(ui, { colli }, { colli = it }, 0, 52, 24f, "Quanti colli?", onChange = {}, onDone = {}, pill = true).view, ui.lp(w = ui.dp(170)))
-        c.addView(r)
+        c.setPadding(ui.dp(16), ui.dp(6), ui.dp(12), ui.dp(6))
+        fun line(label: String, sub: String, get: () -> Int, set: (Int) -> Unit, title: String): View {
+            val r = ui.row()
+            r.minimumHeight = ui.dp(64)
+            val w = ui.col()
+            w.addView(ui.text(label, 16f, C.INK, ui.bold).oneLine())
+            w.addView(ui.text(sub, 12f, C.MUTED).oneLine(), ui.lp(top = 1))
+            r.addView(w, ui.lp(w = 0, weight = 1f))
+            r.addView(Stepper(ui, get, set, 0, 52, 24f, title, onChange = {}, onDone = {}, pill = true).view, ui.lp(w = ui.dp(170)))
+            return r
+        }
+        c.addView(line("Colli", "Scatole", { colli }, { colli = it }, "Quanti colli?"))
+        c.addView(ui.divider())
+        c.addView(line("Bancali", "Se va su bancale", { pallets }, { pallets = it }, "Quanti bancali?"))
         body.addView(c, ui.lp(top = 8))
     } else body.addView(ui.text("Non hai trovato niente: l'ufficio acquisti lo vedrà e annullerà il trasferimento.", 14f, C.AMBER_INK), ui.lp(top = 12))
     body.addView(ui.caption("Chi ha preparato"), ui.lp(top = 18))
     body.addView(who, ui.lp(top = 8))
     if (shorts.isNotEmpty()) {
-        body.addView(ui.caption("Non trovati · non vanno nel DDT", C.AMBER_INK), ui.lp(top = 18))
+        body.addView(ui.caption("Mancano · l'ufficio acquisti lo vede", C.AMBER_INK), ui.lp(top = 18))
         val c = ui.card(18)
         c.setPadding(ui.dp(12), ui.dp(2), ui.dp(12), ui.dp(2))
         for ((k, i) in shorts.withIndex()) {
             if (k > 0) c.addView(ui.divider(64))
             val l = t.lines[i]
             c.addView(ui.listRow(ui.photo(l.ean, l.name, 52, C.MUTED), l.name.ifEmpty { l.ean },
-                (Transfers.REASONS[d.reason[i]] ?: "Manca") + " · trovati ${d.qty[i]} su ${l.qty}", C.AMBER_INK, null, code = codeEan(l.code, l.ean)))
+                (Transfers.REASONS[d.reason[i]] ?: "Manca") + " · " + (if (d.qty[i] > 0) "nel DDT ${d.qty[i]} su ${l.qty}" else "nessuno nel DDT"),
+                C.AMBER_INK, null, code = l.ean))
         }
         body.addView(c, ui.lp(top = 8))
     }
@@ -504,7 +523,7 @@ private fun MainActivity.showReady(t: Transfer, d: PickDraft) {
     ir.addView(ui.iconBadge(Icons.LIST, C.BLUE_SOFT, C.BLUE_INK, 40, 20, 2.2f), ui.fixed(40, 40))
     val ic = ui.col()
     ic.addView(ui.text("Dopo: il DDT nel gestionale", 15f, C.INK, ui.bold).oneLine())
-    ic.addView(ui.text("Ti mostriamo codice, nome e pezzi da scrivere. L'ufficio collega il DDT da solo.", 12f, C.MUTED).lines(3), ui.lp(top = 2))
+    ic.addView(ui.text("Sul sito del negozio, «Trasferimenti»: scarica la lista e importala nel gestionale. Il DDT va con la merce.", 12f, C.MUTED).lines(3), ui.lp(top = 2))
     ir.addView(ic, ui.lp(w = 0, weight = 1f, start = 12))
     info.addView(ir)
     body.addView(info, ui.lp(top = 18))
@@ -512,10 +531,10 @@ private fun MainActivity.showReady(t: Transfer, d: PickDraft) {
     val bottom = dock()
     bottom.addView(ui.primary(if (d.pieces() > 0) "Spedisci" else "Invia all'ufficio", C.VIOLET) {
         val by = who.text.toString()
-        val miss = d.missing(t, colli, by)
+        val miss = d.missing(t, colli, by, pallets)
         if (miss != null) return@primary toast(miss)
         api.counter = by.trim()
-        val body2 = d.body(by, colli)
+        val body2 = d.body(by, colli, pallets)
         io.execute {
             val r = runCatching { api.pickTransfer(t.id, body2); api.fetchTransfers() }
             main.post {
@@ -550,7 +569,7 @@ internal fun MainActivity.showDdt(t: Transfer) {
     val st = ui.card(18, fill = if (t.ddt != null) C.GREEN_SOFT else C.CARD, line = if (t.ddt != null) 0 else C.LINE)
     st.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
     st.addView(ui.text(if (t.ddt != null) "L'ufficio ha visto il DDT ${t.ddt}" else
-        "Nel gestionale: trasferimento da ${Transfers.store(t.from)} a ${Transfers.store(t.to)}, con questi codici e pezzi. L'ufficio vede il DDT da solo.",
+        "Sul sito del negozio, «Trasferimenti»: scarica la lista e importala nel gestionale per fare il DDT da ${Transfers.store(t.from)} a ${Transfers.store(t.to)}. Il DDT va con la merce.",
         14f, if (t.ddt != null) C.GREEN_INK else C.INK))
     body.addView(st, ui.lp(top = 8))
     val rows = Transfers.ddtRows(t)
@@ -559,7 +578,7 @@ internal fun MainActivity.showDdt(t: Transfer) {
     for ((k, x) in rows.withIndex()) {
         if (k > 0) card.addView(ui.divider(64))
         card.addView(ui.listRow(ui.photo(x.first.ean, x.first.name, 52, C.MUTED), x.first.name.ifEmpty { x.first.ean },
-            null, C.MUTED, ui.num("${x.second} pz", 16f, C.INK), code = codeEan(x.first.code, x.first.ean)))
+            null, C.MUTED, ui.num("${x.second} pz", 16f, C.INK), code = x.first.ean))
     }
     body.addView(card, ui.lp(top = 8))
     root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
@@ -591,7 +610,7 @@ internal fun MainActivity.showReceive(t: Transfer) {
     hr.addView(back, ui.fixed(40, 40))
     val hc = ui.col()
     hc.addView(ui.text("Ricevi da ${Transfers.store(t.from)}", 17f, Color.WHITE, ui.bold).oneLine())
-    hc.addView(ui.text(listOfNotNull(t.ddt?.let { "DDT $it" }, "${t.shipped.size} articoli", "${t.colli ?: 0} ${colli(t.colli ?: 0)}").joinToString(" · "), 12f, C.ON_NAVY_MUTED).oneLine(), ui.lp(top = 1))
+    hc.addView(ui.text(listOfNotNull(t.ddt?.let { "DDT $it" }, "${t.shipped.size} articoli", shipText(t)).joinToString(" · "), 12f, C.ON_NAVY_MUTED).oneLine(), ui.lp(top = 1))
     hr.addView(hc, ui.lp(w = 0, weight = 1f, start = 12))
     hero.addView(hr)
     val mid = ui.row()

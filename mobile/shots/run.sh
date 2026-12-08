@@ -41,6 +41,7 @@ start --es page pick --es open menu; shot 13e-scelta 6
 start --es page pick --es open short; shot 13f-ne-mancano 6
 start --es page treceive --es open got; shot 13g-ricevi-riga 6
 start --es page device;     shot 17-menu-scanner 5
+start --es page ready;      shot 13h-pronto 6
 start --es page tddt;       shot 13c-ddt 5
 start --es page treceive;   shot 13d-ricevi 5
 start --es page suppliers;  shot 14-altri-fornitori

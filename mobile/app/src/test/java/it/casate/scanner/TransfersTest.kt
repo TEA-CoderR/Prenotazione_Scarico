@@ -40,7 +40,8 @@ class TransfersTest {
         assertEquals(1, d.qty[1])                       // the one found stays
         assertEquals("Mancano 1 articoli: preparali o scegli il motivo", d.missing(t, 1, "Marco"))
         d.all(t, 2)
-        assertEquals("Quanti colli?", d.missing(t, 0, "Marco"))
+        assertEquals("Quanti colli o bancali?", d.missing(t, 0, "Marco"))
+        assertNull(d.missing(t, 0, "Marco", pallets = 1))
         assertEquals("Scrivi chi ha preparato", d.missing(t, 1, " "))
         assertNull(d.missing(t, 1, "Marco"))
         val b = d.body("Marco ", 1)

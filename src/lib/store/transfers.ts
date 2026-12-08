@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gt, gte, inArray, or } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
 import {
+  entity,
   storeTransfer,
   storeTransferEvent,
   type TransferGotLine,
@@ -11,6 +12,7 @@ import {
   type TransferStatus,
 } from "@/db/schema";
 import { BookingError, PG_UNIQUE_VIOLATION, pgErrorCode } from "@/lib/booking/errors";
+import { xlsx } from "@/lib/xlsx";
 
 /**
  * «Trasferimenti» — transfers between stores, executed on the scanners.
@@ -36,6 +38,7 @@ export const MAX_LINE_QTY = 5000;
 export const MAX_LINES = 1000;
 export const MAX_TRANSFERS = 1000;
 export const MAX_COLLI = 200;
+export const MAX_PALLETS = 50;
 export const RECENT_DAYS = 7;
 export const SHORT_REASONS = ["not_found", "damaged"] as const;
 /** The most pieces a receiving store may count on a line that was picked `picked`. */
@@ -62,6 +65,9 @@ const lineSchema = z
     name: z.string().trim().max(200).default(""),
     dept: z.string().trim().max(80).default(""),
     qty: z.number().int().positive().max(MAX_LINE_QTY),
+    sup: z.string().trim().max(20).default(""),
+    supCode: z.string().trim().max(60).default(""),
+    stock: z.number().int().min(-99999).max(999999).nullable().default(null),
   })
   .refine((l) => l.ean || l.code, { message: "every line needs an EAN or a code" });
 const transferSchema = z
@@ -113,7 +119,16 @@ export async function publishTransfers(db: Db, raw: unknown, now = new Date()) {
     );
     let written = 0;
     for (const t of transfers) {
-      const lines: TransferLine[] = t.lines.map((l) => ({ ean: l.ean, code: l.code, name: l.name, dept: l.dept, qty: l.qty }));
+      const lines: TransferLine[] = t.lines.map((l) => ({
+        ean: l.ean,
+        code: l.code,
+        name: l.name,
+        dept: l.dept,
+        qty: l.qty,
+        sup: l.sup,
+        supCode: l.supCode,
+        stock: l.stock,
+      }));
       const old = known.get(t.extId);
       if (!old) {
         const v = { extId: t.extId, fromCode: t.from, toCode: t.to, due: t.due, note: t.note, lines, ddt: t.ddt, ddtOn: t.ddtOn, state: t.state };
@@ -129,7 +144,8 @@ export async function publishTransfers(db: Db, raw: unknown, now = new Date()) {
         ddt: t.ddt,
         ddtOn: t.ddtOn,
         state: keepState ? old.state : t.state,
-        lines: old.picked ? old.lines : lines,
+        // picked: the rows stay as the store saw them; only the DDT details (names, supplier, stock) may be filled in
+        lines: old.picked ? keepRows(old.lines, lines) : lines,
       };
       await tx
         .update(storeTransfer)
@@ -148,6 +164,15 @@ export async function publishTransfers(db: Db, raw: unknown, now = new Date()) {
   });
 }
 
+/** After picking the line indexes are fixed: a new snapshot may only add DDT details to the same rows. */
+function keepRows(old: TransferLine[], next: TransferLine[]): TransferLine[] {
+  return old.map((o, i) => {
+    const n = next[i];
+    if (!n || n.ean !== o.ean || n.code !== o.code) return o;
+    return { ...o, name: n.name || o.name, dept: n.dept || o.dept, sup: n.sup, supCode: n.supCode, stock: n.stock };
+  });
+}
+
 /** Store events after the cursor, oldest first, for the program. */
 export async function transferEventsAfter(db: Db, after: number, limit = 200) {
   const rows = await db
@@ -158,6 +183,7 @@ export async function transferEventsAfter(db: Db, after: number, limit = 200) {
       entityCode: storeTransferEvent.entityCode,
       lines: storeTransferEvent.lines,
       colli: storeTransferEvent.colli,
+      pallets: storeTransferEvent.pallets,
       byName: storeTransferEvent.byName,
       device: storeTransferEvent.device,
       at: storeTransferEvent.createdAt,
@@ -185,6 +211,7 @@ const view = (t: Row) => ({
   lines: t.lines,
   picked: t.picked,
   colli: t.colli,
+  pallets: t.pallets,
   pickedBy: t.pickedBy,
   pickedAt: t.pickedAt?.toISOString() ?? null,
   received: t.received,
@@ -240,6 +267,7 @@ const pickSchema = z.object({
   key,
   by: who,
   colli: z.number().int().min(0).max(MAX_COLLI),
+  pallets: z.number().int().min(0).max(MAX_PALLETS).default(0),
   lines: z
     .array(z.object({ i: z.number().int().min(0), qty: z.number().int().min(0).max(MAX_LINE_QTY), reason: z.enum(SHORT_REASONS).nullable().optional() }))
     .max(MAX_LINES),
@@ -270,7 +298,16 @@ async function load(db: Db, id: number) {
 async function addEvent(
   db: Db,
   t: Row,
-  ev: { kind: "picked" | "received"; code: number; lines: TransferPickLine[] | TransferGotLine[]; colli: number | null; by: string; device: string; key: string },
+  ev: {
+    kind: "picked" | "received";
+    code: number;
+    lines: TransferPickLine[] | TransferGotLine[];
+    colli: number | null;
+    pallets?: number | null;
+    by: string;
+    device: string;
+    key: string;
+  },
   set: Partial<typeof storeTransfer.$inferInsert>,
   now: Date,
 ) {
@@ -282,7 +319,18 @@ async function addEvent(
       if (ev.kind === "received" && cur.received) throw new BookingError("CONFLICT", `Già ricevuto da ${cur.receivedBy ?? "un altro scanner"}`);
       const [e] = await tx
         .insert(storeTransferEvent)
-        .values({ transferId: t.id, kind: ev.kind, entityCode: ev.code, lines: ev.lines, colli: ev.colli, byName: ev.by, device: ev.device, idemKey: ev.key, createdAt: now })
+        .values({
+          transferId: t.id,
+          kind: ev.kind,
+          entityCode: ev.code,
+          lines: ev.lines,
+          colli: ev.colli,
+          pallets: ev.pallets ?? null,
+          byName: ev.by,
+          device: ev.device,
+          idemKey: ev.key,
+          createdAt: now,
+        })
         .returning({ id: storeTransferEvent.id });
       const merged = { ...cur, ...set };
       await tx
@@ -302,7 +350,7 @@ async function addEvent(
 
 /**
  * The sending store confirms what it picked: every line, never more than asked; fewer needs a reason
- * (not on the shelf / broken). Boxes are required when anything was picked.
+ * (not on the shelf / broken). Boxes or pallets are required when anything was picked.
  */
 export async function pickTransfer(db: Db, device: Device, id: number, raw: unknown, now = new Date()) {
   const code = device.entityCode;
@@ -328,12 +376,14 @@ export async function pickTransfer(db: Db, device: Device, id: number, raw: unkn
   if (got.size !== t.lines.length) throw new BookingError("VALIDATION", `Mancano ${t.lines.length - got.size} articoli da controllare`);
   const lines: TransferPickLine[] = t.lines.map((_, i) => ({ i, ...got.get(i)! }));
   const any = lines.some((l) => l.qty > 0);
-  if (any && v.colli < 1) throw new BookingError("VALIDATION", "Quanti colli hai preparato?");
+  if (any && v.colli < 1 && v.pallets < 1) throw new BookingError("VALIDATION", "Quanti colli o bancali hai preparato?");
+  const colli = any ? v.colli : 0;
+  const pallets = any ? v.pallets : 0;
   return addEvent(
     db,
     t,
-    { kind: "picked", code, lines, colli: any ? v.colli : 0, by: v.by, device: device.name, key: v.key },
-    { picked: lines, colli: any ? v.colli : 0, pickedBy: v.by, pickedAt: now },
+    { kind: "picked", code, lines, colli, pallets, by: v.by, device: device.name, key: v.key },
+    { picked: lines, colli, pallets, pickedBy: v.by, pickedAt: now },
     now,
   );
 }
@@ -375,4 +425,70 @@ export async function receiveTransfer(db: Db, device: Device, id: number, raw: u
 export async function transferByExt(db: Db, extId: string) {
   const [t] = await db.select().from(storeTransfer).where(eq(storeTransfer.extId, extId)).orderBy(desc(storeTransfer.id));
   return t ? view(t) : null;
+}
+
+// ------------------------------------------------------------------ the store web app («Trasferimenti»)
+
+/**
+ * The store's transfers on the web: what it sends (to prepare on the scanner, or prepared and waiting for the DDT),
+ * what comes to it, and the last RECENT_DAYS days. The DDT itself is made in the ERP from the downloaded list.
+ */
+export async function storeTransfers(db: Db, store: number, now = new Date()) {
+  const since = new Date(now.getTime() - RECENT_DAYS * 86_400_000);
+  const rows = await db
+    .select()
+    .from(storeTransfer)
+    .where(
+      and(
+        or(eq(storeTransfer.fromCode, store), eq(storeTransfer.toCode, store)),
+        or(eq(storeTransfer.state, "open"), gte(storeTransfer.updatedAt, since)),
+      ),
+    )
+    .orderBy(asc(storeTransfer.due), asc(storeTransfer.id));
+  const names = new Map((await db.select({ code: entity.code, name: entity.name }).from(entity)).map((e) => [e.code, e.name]));
+  const open = (t: Row) => t.state === "open" && t.status !== "received";
+  const card = (t: Row) => ({ ...view(t), fromName: names.get(t.fromCode) ?? `Negozio ${t.fromCode}`, toName: names.get(t.toCode) ?? `Negozio ${t.toCode}`, ddtRows: ddtRows(t).length });
+  return {
+    store,
+    out: rows.filter((t) => t.fromCode === store && open(t)).map(card),
+    in: rows.filter((t) => t.toCode === store && open(t)).map(card),
+    done: rows
+      .filter((t) => !open(t))
+      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+      .map(card),
+  };
+}
+
+/** The columns of the ERP import (the same file the purchasing program exports: «导出 DDT»). */
+export const DDT_HEAD = ["商品编号", "商品条码", "商品名称", "商家编号", "商家编码", "数量", "库存"];
+
+/** The rows of the DDT: what was picked (not picked yet: what was asked), lines with 0 pieces left out. */
+export function ddtRows(t: Pick<Row, "lines" | "picked">): (string | number)[][] {
+  const out: (string | number)[][] = [];
+  t.lines.forEach((l, i) => {
+    const p = t.picked?.find((x) => x.i === i);
+    const q = p ? p.qty : l.qty;
+    if (q <= 0) return;
+    const sup = (l.sup ?? "").trim();
+    out.push([l.code, l.ean, " " + l.name.trim(), /^\d+$/.test(sup) ? Number(sup) : sup, l.supCode ?? "", q, l.stock ?? ""]);
+  });
+  return out;
+}
+
+/**
+ * The DDT list of one transfer, as the Excel file the ERP imports. Only the sending store (or the office)
+ * downloads it, and only once the scanner said what was picked: before that the pieces are not known.
+ */
+export async function transferDdtFile(db: Db, store: number, id: number) {
+  const t = await load(db, id);
+  if (t.fromCode !== store) throw new BookingError("FORBIDDEN", "Questo trasferimento parte da un altro negozio");
+  if (!t.picked) throw new BookingError("CONFLICT", "Prima va preparato con lo scanner: poi si sanno i pezzi del DDT");
+  const names = new Map((await db.select({ code: entity.code, name: entity.name }).from(entity)).map((e) => [e.code, e.name]));
+  const from = names.get(t.fromCode) ?? String(t.fromCode);
+  const to = names.get(t.toCode) ?? String(t.toCode);
+  const rows = ddtRows(t);
+  if (!rows.length) throw new BookingError("CONFLICT", "Non è stato preparato nessun pezzo: niente da mettere nel DDT");
+  const file = xlsx(`TR-${from}-${to}`, [DDT_HEAD, ...rows], { widths: [10, 16, 44, 10, 12, 8, 8], textCols: [0, 1, 4] });
+  const safe = (s: string) => s.replace(/[^A-Za-z0-9.]+/g, "_");
+  return { file, name: `DDT_${safe(from)}-${safe(to)}_${t.extId.replace(/[^A-Za-z0-9-]+/g, "")}.xlsx` };
 }

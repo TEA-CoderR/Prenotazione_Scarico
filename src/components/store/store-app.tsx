@@ -43,6 +43,7 @@ const STORE_KEY = "negozioStore";
 const NAV = [
   { href: "/negozio", label: "Oggi", icon: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" },
   { href: "/negozio/arrivi", label: "Arrivi", icon: "M3 7h11v9H3zM14 10h4l3 3v3h-7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4M17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4" },
+  { href: "/negozio/trasferimenti", label: "Trasferimenti", icon: "M4 8h13l-3-3M20 16H7l3 3" },
   { href: "/negozio/storico", label: "Ordini passati", icon: "M4 5h16M4 12h16M4 19h10" },
   { href: "/negozio/richieste", label: "Richieste", icon: "M4 5h16v11H8l-4 4z" },
   { href: "/negozio/personale", label: "Personale", icon: "M16 19v-1a4 4 0 0 0-8 0v1M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6", managerOnly: true },
