@@ -6,7 +6,7 @@ import { appUser, auditLog, userStore } from "@/db/schema";
 import { seed } from "@/db/seed";
 import type { SessionUser } from "@/lib/auth/site-access";
 import { BookingError } from "@/lib/booking/errors";
-import { addReceipt, arrivalsCount, publishOrders, receiptsAfter, storeArrivals } from "@/lib/store/arrivals";
+import { addReceipt, arrivalsCount, publishOrders, receiptsAfter, scannerArrivals, storeArrivals } from "@/lib/store/arrivals";
 import { storeOverview } from "@/lib/store/overview";
 import { zonedToUtc } from "@/lib/time";
 
@@ -68,6 +68,13 @@ describe.skipIf(!url)("store arrivals (PostgreSQL)", () => {
     await expectCode(storeArrivals(db, otherStore, 3, NOW), "FORBIDDEN");
     expect(await arrivalsCount(db, 3, NOW)).toEqual({ open: 2, late: 1, refused: 0 });
     expect((await storeOverview(db, 3, NOW)).arrivals).toMatchObject({ open: 2, late: 1 });
+  });
+
+  it("the store's scanner sees the same deliveries, and only its store's", async () => {
+    const a = await scannerArrivals(db, { entityCode: 3 }, NOW);
+    expect(a.open.map((o) => o.supplier)).toEqual(["MEGA CASH", "SOGEGROSS"]);
+    expect((await scannerArrivals(db, { entityCode: 2 }, NOW)).open.map((o) => o.supplier)).toEqual(["MEGA CASH"]);
+    await expectCode(scannerArrivals(db, { entityCode: null }, NOW), "FORBIDDEN");
   });
 
   it("stops wrong quantities and duplicate orders in the snapshot", async () => {

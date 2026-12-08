@@ -1,0 +1,133 @@
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createDb, type Db } from "@/db/client";
+import { runMigrations } from "@/db/migrate";
+import { seed } from "@/db/seed";
+import { BookingError } from "@/lib/booking/errors";
+import {
+  pickTransfer,
+  publishTransfers,
+  receiveTransfer,
+  scannerTransfers,
+  transferByExt,
+  transferEventsAfter,
+  transfersCount,
+} from "@/lib/store/transfers";
+
+const url = process.env.TEST_DATABASE_URL;
+const NOW = new Date("2026-12-08T09:00:00Z");
+const filippo = { name: "TC22 S.FILIPPO", entityCode: 3 };
+const concordio = { name: "TC22 S.CONCORDIO", entityCode: 5 };
+const marlia = { name: "TC22 MARLIA", entityCode: 2 };
+
+async function expectCode(p: Promise<unknown>, code: string) {
+  await expect(p).rejects.toSatisfy((e: unknown) => e instanceof BookingError && e.code === code);
+}
+
+const tr = (extId: string, extra: Record<string, unknown> = {}) => ({
+  extId,
+  from: 3,
+  to: 5,
+  due: "2026-12-10",
+  lines: [
+    { ean: "8001090213465", code: "198486", name: "VIT BOBINA", dept: "CARTA", qty: 24 },
+    { ean: "8001480000017", code: "59047", name: "DOTS BICCH.", dept: "CASA", qty: 6 },
+  ],
+  ...extra,
+});
+
+describe.skipIf(!url)("store transfers (PostgreSQL)", () => {
+  let db: Db;
+  let close: () => Promise<void>;
+
+  beforeAll(async () => {
+    const c = createDb(url!);
+    db = c.db;
+    close = () => c.pool.end();
+    await db.execute(sql`drop schema if exists public cascade`);
+    await db.execute(sql`drop schema if exists drizzle cascade`);
+    await db.execute(sql`create schema public`);
+    await runMigrations(db);
+    await seed(db, { holidayYears: [2026] });
+  });
+
+  beforeEach(async () => {
+    await db.execute(sql`truncate store_transfer_event, store_transfer restart identity cascade`);
+  });
+
+  afterAll(async () => close());
+
+  it("publishes a snapshot, refuses bad input and an accidental empty snapshot", async () => {
+    await expectCode(publishTransfers(db, { seen: 0, transfers: [tr("T1", { to: 3 })] }), "VALIDATION");
+    await expectCode(publishTransfers(db, { seen: 0, transfers: [tr("T1", { lines: [{ ean: "1", qty: 6000 }] })] }), "VALIDATION");
+    await expectCode(publishTransfers(db, { seen: 0, transfers: [tr("T1"), tr("T1")] }), "VALIDATION");
+    expect(await publishTransfers(db, { seen: 0, transfers: [tr("T1")] }, NOW)).toEqual({ written: 1, closed: 0 });
+    await expectCode(publishTransfers(db, { seen: 0, transfers: [] }), "VALIDATION");
+    const s = await scannerTransfers(db, filippo, NOW);
+    expect(s.out.map((t) => t.status)).toEqual(["approved"]);
+    expect((await scannerTransfers(db, concordio, NOW)).in).toEqual([]); // nothing picked yet
+    expect(await transfersCount(db, 3)).toEqual({ toPick: 1, toReceive: 0 });
+  });
+
+  it("pick → DDT → receive, with checks at each step, and events read back by cursor", async () => {
+    await publishTransfers(db, { seen: 0, transfers: [tr("T1")] }, NOW);
+    const id = (await transferByExt(db, "T1"))!.id;
+    const pick = { key: "pick-0001", by: "Marco", colli: 2, lines: [{ i: 0, qty: 24 }, { i: 1, qty: 4, reason: "not_found" }] };
+    await expectCode(pickTransfer(db, marlia, id, pick, NOW), "FORBIDDEN");
+    await expectCode(pickTransfer(db, filippo, id, { ...pick, lines: [{ i: 0, qty: 30 }, { i: 1, qty: 6 }] }, NOW), "VALIDATION"); // more than asked
+    await expectCode(pickTransfer(db, filippo, id, { ...pick, lines: [{ i: 0, qty: 24 }, { i: 1, qty: 4 }] }, NOW), "VALIDATION"); // short, no reason
+    await expectCode(pickTransfer(db, filippo, id, { ...pick, lines: [{ i: 0, qty: 24 }] }, NOW), "VALIDATION"); // a line not checked
+    await expectCode(pickTransfer(db, filippo, id, { ...pick, colli: 0 }, NOW), "VALIDATION");
+    await expectCode(receiveTransfer(db, concordio, id, { key: "recv-0001", by: "Anna" }, NOW), "CONFLICT"); // not picked yet
+    const p = await pickTransfer(db, filippo, id, pick, NOW);
+    expect(p.repeated).toBe(false);
+    expect((await pickTransfer(db, filippo, id, pick, NOW)).repeated).toBe(true); // retry, same key
+    await expectCode(pickTransfer(db, filippo, id, { ...pick, key: "pick-0002" }, NOW), "CONFLICT"); // second scanner
+    expect((await transferByExt(db, "T1"))!.status).toBe("picked");
+    expect(await transfersCount(db, 5)).toEqual({ toPick: 0, toReceive: 1 });
+
+    // the program read the pick, then matched the DDT in the ERP
+    const ev = await transferEventsAfter(db, 0);
+    expect(ev.events.map((e) => [e.extId, e.kind, e.colli])).toEqual([["T1", "picked", 2]]);
+    await publishTransfers(db, { seen: ev.next, transfers: [tr("T1", { ddt: "2603/548", ddtOn: "2026-12-08", lines: [{ ean: "9", qty: 1 }] })] }, NOW);
+    const shipped = (await transferByExt(db, "T1"))!;
+    expect(shipped.status).toBe("shipped");
+    expect(shipped.lines).toHaveLength(2); // lines are frozen once picked
+
+    await expectCode(receiveTransfer(db, concordio, id, { key: "recv-0001", by: "Anna", lines: [{ i: 0, got: 90 }] }, NOW), "VALIDATION"); // typo
+    await expectCode(receiveTransfer(db, concordio, id, { key: "recv-0001", by: "Anna", lines: [{ i: 1, got: 2, damaged: 3 }] }, NOW), "VALIDATION");
+    await receiveTransfer(db, concordio, id, { key: "recv-0001", by: "Anna", lines: [{ i: 1, got: 4, damaged: 1 }] }, NOW);
+    const r = (await transferByExt(db, "T1"))!;
+    expect(r.status).toBe("received");
+    expect(r.received).toEqual([
+      { i: 0, got: 24, damaged: 0 },
+      { i: 1, got: 4, damaged: 1 },
+    ]);
+    const ev2 = await transferEventsAfter(db, ev.next);
+    expect(ev2.events.map((e) => e.kind)).toEqual(["received"]);
+    expect((await scannerTransfers(db, concordio, NOW)).done.map((t) => t.status)).toEqual(["received"]);
+  });
+
+  it("a transfer with unread store events is not closed by the program; missing ones are cancelled", async () => {
+    await publishTransfers(db, { seen: 0, transfers: [tr("T1"), tr("T2", { from: 2 })] }, NOW);
+    const id = (await transferByExt(db, "T1"))!.id;
+    await pickTransfer(db, filippo, id, { key: "pick-0001", by: "Marco", colli: 1, lines: [{ i: 0, qty: 24 }, { i: 1, qty: 6 }] }, NOW);
+    // the program has not read the pick (seen 0) and leaves both out: T1 stays, T2 is cancelled
+    expect(await publishTransfers(db, { seen: 0, transfers: [], allowEmpty: true }, NOW)).toEqual({ written: 0, closed: 1 });
+    expect((await transferByExt(db, "T1"))!.status).toBe("picked");
+    expect((await transferByExt(db, "T2"))!.status).toBe("cancelled");
+    await expectCode(pickTransfer(db, marlia, (await transferByExt(db, "T2"))!.id, { key: "pick-0009", by: "Lia", colli: 1, lines: [] }, NOW), "CONFLICT");
+    // after reading it, the program can cancel it on purpose
+    await publishTransfers(db, { seen: 1, transfers: [tr("T1", { state: "cancelled" })] }, NOW);
+    expect((await transferByExt(db, "T1"))!.status).toBe("cancelled");
+  });
+
+  it("nothing found: picked with zero pieces and no boxes, the receiving store does not see it", async () => {
+    await publishTransfers(db, { seen: 0, transfers: [tr("T1")] }, NOW);
+    const id = (await transferByExt(db, "T1"))!.id;
+    await pickTransfer(db, filippo, id, { key: "pick-0001", by: "Marco", colli: 0, lines: [{ i: 0, qty: 0, reason: "not_found" }, { i: 1, qty: 0, reason: "damaged" }] }, NOW);
+    expect((await scannerTransfers(db, concordio, NOW)).in).toEqual([]);
+    expect(await transfersCount(db, 5)).toEqual({ toPick: 0, toReceive: 0 });
+    await expectCode(scannerTransfers(db, { name: "x", entityCode: null }, NOW), "FORBIDDEN");
+  });
+});
