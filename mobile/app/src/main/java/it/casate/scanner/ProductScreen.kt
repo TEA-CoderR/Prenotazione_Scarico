@@ -157,7 +157,7 @@ internal fun MainActivity.showScanPage() {
     // type the code (a label that does not read)
     col.addView(View(this), ui.lp(h = 0, weight = 1f))
     val typed = EditText(this).apply {
-        hint = "Scrivi il codice a barre"
+        setHint("Scrivi il codice a barre")
         setHintTextColor(C.ON_NAVY_MUTED)
         setTextColor(Color.WHITE)
         textSize = 16f
