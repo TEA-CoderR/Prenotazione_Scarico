@@ -30,6 +30,7 @@ interface Ctx {
   /** GET /api/store/<path>?store=<code> */
   get: <T>(path: string, params?: Record<string, string>) => ReturnType<typeof api<T>>;
   post: <T>(path: string, body: unknown) => ReturnType<typeof api<T>>;
+  del: <T>(path: string) => ReturnType<typeof api<T>>;
 }
 const StoreCtx = createContext<Ctx | null>(null);
 export function useStore(): Ctx {
@@ -98,6 +99,7 @@ export function StoreShell({ children }: { children: ReactNode }) {
     [code],
   );
   const post = useCallback(<T,>(p: string, body: unknown) => api<T>("POST", `/api/store/${p}?store=${code}`, body), [code]);
+  const del = useCallback(<T,>(p: string) => api<T>("DELETE", `/api/store/${p}?store=${code}`), [code]);
 
   if (error) return <div className="p-6 text-red-700">{error}</div>;
   if (!me) return <div className="p-6 text-slate-500">Caricamento…</div>;
@@ -133,7 +135,7 @@ export function StoreShell({ children }: { children: ReactNode }) {
     );
 
   return (
-    <StoreCtx.Provider value={{ me, store, get, post }}>
+    <StoreCtx.Provider value={{ me, store, get, post, del }}>
       <div className="flex min-h-screen bg-slate-50 dark:bg-slate-950">
         {/* Left rail (computer / tablet) */}
         <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-slate-200 bg-white px-4 py-5 md:flex dark:border-slate-800 dark:bg-slate-900">
