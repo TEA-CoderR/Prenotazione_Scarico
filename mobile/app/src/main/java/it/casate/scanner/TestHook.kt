@@ -7,7 +7,7 @@ import android.content.Intent
  *   adb shell am start -S -n it.casate.scanner.test/it.casate.scanner.MainActivity \
  *     --es pairUrl http://127.0.0.1:8080 --es page home [--es scan 8000000000017]
  * pairUrl: the platform to pair with (the fake one of mobile/shots/server.py), once.
-  * page: send · sent · thread · home · orders · suppliers · det · scan · list · tasks · requests · history · volantino · transfers
+  * page: send · sent · thread · instore (+scan) · home · orders · suppliers · det · scan · list · tasks · requests · history · volantino · transfers
  * scan: a barcode, as if scanned (opens the item card) once the catalog is there.
  * In the real app (isTest = false) this does nothing.
  */
@@ -25,6 +25,13 @@ internal fun MainActivity.testHook(i: Intent?) {
             "send" -> { tab = MainActivity.Tab.LIST; render(); showSend() }
             "thread" -> { tab = MainActivity.Tab.REQUESTS; render(); list.server?.requests?.firstOrNull()?.let { openThread(it) } }
             "sent" -> { tab = MainActivity.Tab.LIST; render(); showSent() }
+            "instore" -> {
+                tab = MainActivity.Tab.SCAN; render()
+                val c = catalog; val e = scan ?: ""
+                val it0 = c?.find(e); val inf = c?.info(e)
+                if (it0 != null && inf != null) showInStore(e, it0.name, inf, it0.pack) { render() }
+                return
+            }
             null -> {}
             else -> {
                 tab = when (page) {

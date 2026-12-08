@@ -127,7 +127,18 @@ internal fun MainActivity.showInStore(ean: String, name: String, info: StoreInfo
             body.addView(mc, ui.lp(top = 10))
         }
 
-        // (no other stores' stock: transfers are worked out by the office, the store only picks what it is told)
+        // other stores (only to look: transfers are still worked out by the office)
+        if (info.others.isNotEmpty()) {
+            val oc = card("ALTRI NEGOZI", null)
+            for (o in info.others.sortedByDescending { it.second }) {
+                val r = ui.row()
+                r.setPadding(0, ui.dp(5), 0, ui.dp(5))
+                r.addView(ui.text(o.first, 14f, C.INK, ui.medium), ui.lp(w = 0, weight = 1f))
+                r.addView(ui.num(n(o.second) + " pz", 14f, if (o.second > 0) C.INK else C.FAINT))
+                oc.addView(r)
+            }
+            body.addView(oc, ui.lp(top = 10))
+        }
         root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
         showFull(root, dark = false)
     }

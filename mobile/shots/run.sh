@@ -26,6 +26,7 @@ start --es page det --es scan 8000000000116; shot 06-scan-non-disponibile 6
 start --es page det --es scan 8000000000079; shot 07-scan-solo-urgenze 6
 start --es page det --es scan 8000000000123; shot 08-scan-non-in-griglia 6
 start --es page det --es scan 8051234567890; shot 09-scan-sconosciuto 6
+start --es page instore --es scan 8000000000017; shot 04b-in-negozio 4
 start --es page list;       shot 10-lista
 start --es page send;       shot 10b-invia
 start --es page sent;       shot 10c-inviata
