@@ -369,8 +369,9 @@ private fun searchLabel(item: Item, k: Kind): String = when (k) {
     Kind.UNKNOWN -> "Sconosciuto"
 }
 
-/** One search result: photo (tap = open, not zoom) · full name on two lines · what it is · barcode. */
-private fun MainActivity.searchRow(item: Item, onClick: () -> Unit): View {
+/** One search result: photo (tap = open, not zoom) · full name on two lines · what it is · barcode.
+ *  Also the results of the «Scansiona» page (ProductScreen.showScanPage): a DETERSIVI item says if it can be ordered. */
+internal fun MainActivity.searchRow(item: Item, onClick: () -> Unit): View {
     val k = Catalog.judgeItem(item).kind
     val fg = kindColor(k)
     val r = ui.row()

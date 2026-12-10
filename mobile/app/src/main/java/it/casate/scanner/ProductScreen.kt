@@ -208,42 +208,63 @@ internal fun MainActivity.showScanPage(typing: Boolean = false) {
         hint.text = raw
         main.postDelayed({ if (inDetersivi()) { render(); onScan(raw) } else showProduct(raw) }, 420)
     }
-    // products found while typing: the DETERSIVI catalog at once, then every product of the office (server)
+    // products found while typing: the DETERSIVI catalog at once (with «Ordinabile», «Non in Griglia · solo urgenze»…
+    // like the old search of the home, 2026-12-10 the store: «you see at once what can be ordered»), then every other
+    // product the office publishes (server)
     var asked = 0
-    fun showFound(q: String, hits: List<Triple<String, String, String>>, more: String?) {
+    fun openHit(ean: String, det: Boolean) {
+        hideKeyboard(typed)
+        DataWedge.softScan(this, false)
+        if (det) { tab = MainActivity.Tab.SCAN; render(); openItem(ean) } else showProduct(ean)
+    }
+    fun showFound(q: String, det: List<Item>, other: List<ProductHit>, note: String?) {
         found.removeAllViews()
-        for ((ean, name, sub) in hits) {
-            val r = ui.row()
-            r.background = ui.bg(0x14FFFFFF, 14)
-            r.setPadding(ui.dp(10), ui.dp(8), ui.dp(12), ui.dp(8))
-            r.addView(ui.photo(ean, name, 44, C.MUTED, Color.WHITE, zoomable = false), ui.fixed(44, 44))
-            val t = ui.col()
-            t.addView(ui.text(name.ifEmpty { ean }, 14f, Color.WHITE, ui.bold).lines(2))
-            t.addView(ui.text(sub, 12f, C.ON_NAVY_MUTED).oneLine(), ui.lp(top = 1))
-            r.addView(t, ui.lp(w = 0, weight = 1f, start = 10))
-            ui.tap(r, 14) { hideKeyboard(typed); got(ean) }
-            found.addView(r, ui.lp(top = 6))
+        if (q.length >= 2 && note != "Cerco…") {
+            val n = det.size + other.size
+            found.addView(ui.text(when (n) { 0 -> "Nessun articolo"; 1 -> "1 articolo"; else -> "$n articoli" }, 12f, C.ON_NAVY_MUTED, ui.bold), ui.lp(top = 4))
         }
-        val note = when {
-            more != null -> more
-            hits.isEmpty() && q.length >= 2 -> if (q.all { it.isDigit() }) "Nessun prodotto: premi Cerca per aprire questo codice" else "Nessun prodotto con questo nome"
-            else -> null
+        if (det.isNotEmpty() || other.isNotEmpty()) {
+            val c = ui.col()
+            c.background = ui.bg(C.CARD, 16, C.LINE)
+            c.setPadding(ui.dp(10), ui.dp(2), ui.dp(6), ui.dp(2))
+            var k = 0
+            for (it in det) {
+                if (k++ > 0) c.addView(ui.divider(60))
+                c.addView(searchRow(it) { openHit(it.ean, true) })
+            }
+            for (h in other) {
+                if (k++ > 0) c.addView(ui.divider(60))
+                val r = ui.row()
+                r.setPadding(ui.dp(2), ui.dp(10), ui.dp(2), ui.dp(10))
+                r.minimumHeight = ui.dp(68)
+                r.addView(ui.photo(h.ean, h.name, 48, C.MUTED, zoomable = false))
+                val t = ui.col()
+                t.addView(ui.text(h.name.ifEmpty { h.ean }, 15f, C.INK, ui.medium).lines(2))
+                if (h.dept.isNotEmpty()) t.addView(ui.text(h.dept.lowercase().replaceFirstChar { x -> x.uppercase() }, 12f, C.MUTED, ui.bold).oneLine(), ui.lp(top = 4))
+                t.addView(ui.codeText(h.ean), ui.lp(top = 2))
+                r.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
+                r.addView(ui.icon(Icons.NEXT, C.FAINT, 18, 2.2f), LinearLayout.LayoutParams(ui.dp(18), ui.dp(18)).apply { marginStart = ui.dp(6) })
+                ui.tap(r, 12) { openHit(h.ean, false) }
+                c.addView(r)
+            }
+            found.addView(c, ui.lp(top = 6))
         }
-        if (note != null) found.addView(ui.text(note, 13f, C.ON_NAVY_MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 12))
+        val tip = note ?: if (det.isEmpty() && other.isEmpty() && q.length >= 2)
+            (if (q.all { it.isDigit() }) "Premi Cerca per aprire questo codice" else "Prova con un'altra parola o con il codice a barre") else null
+        if (tip != null) found.addView(ui.text(tip, 13f, C.ON_NAVY_MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 12))
     }
     val lookup = Runnable {
         val q = typed.text.toString().trim()
         val n = ++asked
-        if (q.length < 2) { showFound(q, emptyList(), null); return@Runnable }
-        val local = catalog?.search(q, 15).orEmpty().map { Triple(it.ean, it.name, it.ean + " · DETERSIVI") }
-        showFound(q, local, "Cerco…")
+        if (q.length < 2) { showFound(q, emptyList(), emptyList(), null); return@Runnable }
+        val local = catalog?.search(q, 30).orEmpty()
+        showFound(q, local, emptyList(), "Cerco…")
         io.execute {
             val r = runCatching { api.searchProducts(q) }
             main.post {
                 if (n != asked || !fullScreen) return@post
-                val far = r.getOrNull().orEmpty().filter { h -> local.none { it.first == h.ean } }
-                    .map { Triple(it.ean, it.name, listOf(it.ean, it.dept.lowercase().replaceFirstChar { c -> c.uppercase() }).filter { x -> x.isNotEmpty() }.joinToString(" · ")) }
-                showFound(q, local + far, if (r.isFailure && local.isEmpty()) "Senza connessione: si cerca solo nel catalogo DETERSIVI" else null)
+                val far = r.getOrNull().orEmpty().filter { h -> local.none { Catalog.keys(it.ean).contains(h.ean) || it.ean.trimStart('0') == h.ean } }
+                showFound(q, local, far, if (r.isFailure && local.isEmpty()) "Senza connessione: si cerca solo nel catalogo DETERSIVI" else null)
             }
         }
     }
