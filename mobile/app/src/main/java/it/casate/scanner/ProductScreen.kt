@@ -386,6 +386,11 @@ internal fun MainActivity.showProduct(raw: String) {
                 info.lastSaleDays?.let { Stat("Ultima vendita", if (it == 0) "oggi" else "$it", if (it == 0) "" else "gg fa") },
             ))
             body.addView(st, ui.lp(top = 12))
+            // the whole story of this store: sales month by month (and a year earlier), arrivals, stock check
+            if (info.months != null || info.arrivals.isNotEmpty()) body.addView(navRow(Icons.CLOCK, C.BLUE_INK, C.BLUE_SOFT,
+                "Vendite e arrivi", "Mese per mese, anche l'anno prima · $store") {
+                showInStore(ean, name, info, item?.pack ?: info.pack) { showProduct(raw) }
+            }, ui.lp(top = 8))
         }
         // on its way in an order of «Ordini e arrivi»
         arrivals?.open?.filter { o -> o.items.any { Catalog.keys(it.ean).firstOrNull() == ean } }?.take(3)?.forEach { o ->

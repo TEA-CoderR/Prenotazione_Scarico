@@ -135,7 +135,7 @@ fun Ui.stats(items: List<Stat>): View {
         val v = row(Gravity.BOTTOM)
         v.addView(num(s.value, 18f, s.color))
         if (s.unit.isNotEmpty()) v.addView(text(" " + s.unit, 11f, if (s.color == C.INK) C.MUTED else s.color, medium))
-        c.addView(v)
+        c.addView(v, lp(w = WRAP))          // centred like its label (a full-width row put the number on the left)
         c.addView(text(s.label, 11f, C.MUTED).oneLine(), lp(w = WRAP, top = 3))
         r.addView(c, lp(w = 0, weight = 1f))
     }
