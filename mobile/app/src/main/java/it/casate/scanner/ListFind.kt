@@ -81,8 +81,6 @@ internal class Finder(private val a: MainActivity, private val key: String) {
     private lateinit var field: EditText
     private lateinit var clear: View
     private var open = false
-    /** The search is a field always on top of the page ([bar]), not the floating button (2026-12-10, the store). */
-    private var onTop = false
     private var shown = true
     private var anim: ValueAnimator? = null
     private val ui get() = a.ui
@@ -92,12 +90,16 @@ internal class Finder(private val a: MainActivity, private val key: String) {
     var onScroll: ((Int, Int) -> Unit)? = null
     /** Room under the floating button (something else floats at the bottom of the page). */
     var lift = 0
+    /** Room to the right of the round button (another button sits there: «Invia» of the list). */
+    var gap = 0
+    /** The search field opens (true) / is back to the round button (false). */
+    var onOpen: ((Boolean) -> Unit)? = null
     /** Called after the lines shown change (the search typed). */
     var onFilter: (() -> Unit)? = null
     /** This line is on screen now (found by the search, or no search). */
     fun shown(v: View): Boolean = v.visibility == View.VISIBLE
     /** The field has the focus (keyboard up): the page is not redrawn from the background meanwhile. */
-    val typing get() = (open || onTop) && ::field.isInitialized && field.hasFocus()
+    val typing get() = open && ::field.isInitialized && field.hasFocus()
 
     /** A line found by these words; `folded` = hidden unless searching (a closed section of the list). */
     fun <V : View> row(v: V, vararg words: String?, folded: Boolean = false): V {
@@ -126,11 +128,10 @@ internal class Finder(private val a: MainActivity, private val key: String) {
             body.addView(empty, at, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             body.addView(View(a), ViewGroup.LayoutParams(1, ui.dp(64)))
         }
-        sv.setOnScrollChangeListener { _, _, y, _, oy -> if (y != oy) { appear(); onScroll?.invoke(y, y - oy) } }
-        if (onTop) { refilter(); return frame }
         frame.addView(makePill(), FrameLayout.LayoutParams(ui.dp(SIZE), ui.dp(SIZE), Gravity.BOTTOM or Gravity.END).apply {
-            setMargins(ui.dp(MARGIN), 0, ui.dp(MARGIN), ui.dp(MARGIN) + lift)
+            setMargins(ui.dp(MARGIN), 0, ui.dp(MARGIN) + gap, ui.dp(MARGIN) + lift)
         })
+        sv.setOnScrollChangeListener { _, _, y, _, oy -> if (y != oy) { appear(); onScroll?.invoke(y, y - oy) } }
         refilter()
         if (query.isNotEmpty()) {
             // came back with a search on (from an item, after a sync): field already open, no animation
@@ -138,50 +139,14 @@ internal class Finder(private val a: MainActivity, private val key: String) {
             field.visibility = View.VISIBLE
             field.alpha = 1f
             clear.visibility = View.VISIBLE
+            setEnd(ui.dp(MARGIN))
             setWidth(FrameLayout.LayoutParams.MATCH_PARENT)
             styleOpen(true)
+            onOpen?.invoke(true)
         }
         a.main.removeCallbacks(hideLater)
         a.main.postDelayed(hideLater, IDLE_MS)
         return frame
-    }
-
-    /**
-     * The search field always on top of the page, under the title (2026-12-10, the store: «a search box wherever one
-     * is needed»): put the returned view in the page before [host]; the floating button is then not used.
-     */
-    fun bar(hint: String = "Cerca nella lista"): View {
-        onTop = true
-        val box = FrameLayout(a)
-        box.background = ui.bg(C.CARD, 14, C.LINE)
-        box.contentDescription = hint
-        box.addView(ui.icon(Icons.SEARCH, C.MUTED, 20, 2.2f),
-            FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.START or Gravity.CENTER_VERTICAL).apply { marginStart = ui.dp(14) })
-        makeField(hint)
-        field.visibility = View.VISIBLE
-        field.alpha = 1f
-        field.setOnFocusChangeListener { _, has -> box.background = if (has) ui.bg(C.CARD, 14, C.BLUE, 2) else ui.bg(C.CARD, 14, C.LINE) }
-        box.addView(field, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
-            marginStart = ui.dp(44); marginEnd = ui.dp(44)
-        })
-        clear = ui.icon(Icons.CLOSE, C.MUTED, 36, 2.2f).apply {
-            setPadding(ui.dp(9), ui.dp(9), ui.dp(9), ui.dp(9))
-            contentDescription = "Cancella la ricerca"
-            visibility = if (query.isEmpty()) View.GONE else View.VISIBLE
-        }
-        ui.tap(clear, 999) { clearTop() }
-        box.addView(clear, FrameLayout.LayoutParams(ui.dp(36), ui.dp(36), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = ui.dp(6) })
-        box.setOnClickListener { field.requestFocus(); a.showKeyboard(field) }
-        box.layoutParams = android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(48))
-        return box
-    }
-
-    /** The × of the field on top: the search is cleared, the whole list is back, the keyboard goes away. */
-    private fun clearTop() {
-        if (field.text.isNotEmpty()) field.setText("")
-        a.hideKeyboard(field)
-        field.clearFocus()
-        a.focusSink()
     }
 
     private fun makePill(): View {
@@ -191,8 +156,34 @@ internal class Finder(private val a: MainActivity, private val key: String) {
         pill.contentDescription = "Cerca nella lista"
         val icon = ui.icon(Icons.SEARCH, C.INK, 20, 2.2f)
         pill.addView(icon, FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.START or Gravity.CENTER_VERTICAL).apply { marginStart = ui.dp(14) })
-        makeField("Cerca nome o codice")
-        field.setOnFocusChangeListener { _, has -> if (has) a.main.removeCallbacks(hideLater) else a.main.postDelayed(hideLater, IDLE_MS) }
+        field = EditText(a).apply {
+            hint = "Cerca nome o codice"
+            setHintTextColor(C.FAINT)
+            setTextColor(C.INK)
+            textSize = 15f
+            background = null
+            setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            setPadding(0, 0, 0, 0)
+            setText(query)
+            visibility = View.GONE
+            alpha = 0f
+            setOnEditorActionListener { v, _, _ -> a.hideKeyboard(v); v.clearFocus(); a.focusSink(); true }
+            setOnFocusChangeListener { _, has -> if (has) a.main.removeCallbacks(hideLater) else a.main.postDelayed(hideLater, IDLE_MS) }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, af: Int) {}
+                override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(e: Editable?) {
+                    val q = e?.toString().orEmpty()
+                    if (q == query) return
+                    if (q.isEmpty()) Lists.query.remove(key) else Lists.query[key] = q
+                    refilter()
+                    scroll?.scrollTo(0, 0)
+                }
+            })
+        }
         pill.addView(field, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
             marginStart = ui.dp(44); marginEnd = ui.dp(44)
         })
@@ -207,47 +198,17 @@ internal class Finder(private val a: MainActivity, private val key: String) {
         return pill
     }
 
-    private fun makeField(hintText: String) {
-        field = EditText(a).apply {
-            hint = hintText
-            setHintTextColor(C.FAINT)
-            setTextColor(C.INK)
-            textSize = 15f
-            background = null
-            setSingleLine()
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            imeOptions = EditorInfo.IME_ACTION_SEARCH
-            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-            setPadding(0, 0, 0, 0)
-            setText(query)
-            visibility = View.GONE
-            alpha = 0f
-            setOnEditorActionListener { v, _, _ -> a.hideKeyboard(v); v.clearFocus(); a.focusSink(); true }
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, af: Int) {}
-                override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
-                override fun afterTextChanged(e: Editable?) {
-                    val q = e?.toString().orEmpty()
-                    if (q == query) return
-                    if (q.isEmpty()) Lists.query.remove(key) else Lists.query[key] = q
-                    if (onTop && ::clear.isInitialized) clear.visibility = if (q.isEmpty()) View.GONE else View.VISIBLE
-                    refilter()
-                    // on top: the list goes back to where the results start (the field stays in sight)
-                    scroll?.let { sv -> if (onTop) sv.scrollTo(0, minOf(sv.scrollY, topOfResults())) else sv.scrollTo(0, 0) }
-                }
-            })
-        }
-    }
-
-    /** Where the first title / line of the list starts (the field on top of a list that scrolls stays in sight). */
-    private fun topOfResults(): Int = (empty?.takeIf { it.visibility == View.VISIBLE }?.top
-        ?: groups.firstOrNull { it.first.visibility == View.VISIBLE }?.first?.top
-        ?: rows.firstOrNull { it.v.visibility == View.VISIBLE }?.v?.top ?: 0).let { (it - ui.dp(120)).coerceAtLeast(0) }
-
     /** Open = the search field of the lists (white card, thin border, like the old «Cerca nome o codice» row);
      *  closed = the round button (2026-12-10, the store: keep only the button, but its field should look like that row). */
     private fun styleOpen(on: Boolean) {
         pill.background = if (on) ui.bg(C.CARD, 16, C.LINE, 2) else ui.bg(C.CARD, 999, C.LINE2)
+    }
+
+    /** Right margin of the button: next to «Invia» when closed, the whole width when open. */
+    private fun setEnd(px: Int) {
+        val lp = pill.layoutParams as? FrameLayout.LayoutParams ?: return
+        lp.marginEnd = px
+        pill.layoutParams = lp
     }
 
     private fun fullWidth(): Int = ((pill.parent as? View)?.width ?: 0).let { w -> if (w > 0) w - ui.dp(MARGIN) * 2 else ui.dp(SIZE) }
@@ -278,6 +239,7 @@ internal class Finder(private val a: MainActivity, private val key: String) {
         a.main.removeCallbacks(hideLater)
         pill.haptic()
         styleOpen(true)
+        if (gap > 0) { setEnd(ui.dp(MARGIN)); onOpen?.invoke(true) }
         field.visibility = View.VISIBLE
         field.alpha = 0f
         clear.visibility = View.VISIBLE
@@ -299,7 +261,10 @@ internal class Finder(private val a: MainActivity, private val key: String) {
         field.animate().alpha(0f).setStartDelay(0).setDuration(120).start()
         clear.animate().alpha(0f).setStartDelay(0).setDuration(100).start()
         animateWidth(ui.dp(SIZE), 260) {
-            if (!open) { field.visibility = View.GONE; clear.visibility = View.GONE; styleOpen(false) }
+            if (!open) {
+                field.visibility = View.GONE; clear.visibility = View.GONE; styleOpen(false)
+                if (gap > 0) { setEnd(ui.dp(MARGIN) + gap); onOpen?.invoke(false) }
+            }
         }
         a.focusSink()
         a.main.removeCallbacks(hideLater)
@@ -307,22 +272,13 @@ internal class Finder(private val a: MainActivity, private val key: String) {
     }
 
     /** Back key: closes the search first. */
-    fun back(): Boolean {
-        if (onTop) {
-            if (!::field.isInitialized || (!field.hasFocus() && field.text.isEmpty())) return false
-            clearTop(); return true
-        }
-        if (!open) return false; close(); return true
-    }
+    fun back(): Boolean { if (!open) return false; close(); return true }
     /** Opens the search field (the search row at the top of a page). */
-    fun openSearch() {
-        if (onTop) { field.requestFocus(); field.post { a.showKeyboard(field) }; return }
-        if (!open) expand()
-    }
+    fun openSearch() { if (!open) expand() }
 
     /** The list moved: the button comes back (and goes away again 2 s after the list stops). */
     private fun appear() {
-        if (onTop || !::pill.isInitialized) return
+        if (!::pill.isInitialized) return
         if (!shown) {
             shown = true
             pill.visibility = View.VISIBLE
@@ -334,7 +290,7 @@ internal class Finder(private val a: MainActivity, private val key: String) {
     }
 
     private val hideLater = Runnable {
-        if (onTop || !::pill.isInitialized || !pill.isAttachedToWindow || !shown) return@Runnable
+        if (!::pill.isInitialized || !pill.isAttachedToWindow || !shown) return@Runnable
         if (open && (field.hasFocus() || query.isNotEmpty())) return@Runnable      // searching: it stays
         if (open) close()
         shown = false
@@ -477,13 +433,4 @@ internal fun MainActivity.pullRefresh() {
     refreshCatalog(true)
     sync(quiet = false)
     if (tab == MainActivity.Tab.HISTORY) loadHistory(true)
-}
-
-/** The search field on top of a list page, with the page's margins (Finder.bar). */
-internal fun MainActivity.searchBar(find: Finder, hint: String, top: Int = 10, bottom: Int = 2): View {
-    val c = ui.col()
-    c.setBackgroundColor(C.CANVAS)
-    c.setPadding(ui.dp(16), ui.dp(top), ui.dp(16), ui.dp(bottom))
-    c.addView(find.bar(hint))
-    return c
 }

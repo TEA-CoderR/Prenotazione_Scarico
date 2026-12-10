@@ -108,7 +108,6 @@ internal fun MainActivity.volantinoTab(): View {
     }
     val page = Volantino.inCat(all, volCat)
     val find = Finder(this, "vol").also { finder = it }
-    root.addView(searchBar(find, "Cerca nel volantino", top = if (cats.size > 1) 0 else 10))
     val views = HashMap<Volantino.Row, View>()
     val body = ui.col()
     if (page.isEmpty()) {

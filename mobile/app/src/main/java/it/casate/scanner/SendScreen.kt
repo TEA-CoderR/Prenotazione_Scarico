@@ -118,7 +118,7 @@ internal fun MainActivity.showSend() {
     }
     foot.addView(ui.primary(label, C.BLUE, !blocked && lines.isNotEmpty(), if (blocked) null else Icons.SEND,
         whyDisabled = { toast(if (blocked) "Rispondi prima alle quantità insolite" else "La lista è vuota") }) {
-        submit { showSent() }
+        confirmSend { showSent() }
     }, ui.lp(h = ui.dp(60)))
     foot.addView(ui.text(when {
         blocked -> if (big.size == 1) "Una quantità è molto più alta del solito" else "Alcune quantità sono molto più alte del solito"

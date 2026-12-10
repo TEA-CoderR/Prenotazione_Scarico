@@ -7,7 +7,7 @@ import android.content.Intent
  *   adb shell am start -S -n it.casate.scanner.test/it.casate.scanner.MainActivity \
  *     --es pairUrl http://127.0.0.1:8080 --es page home [--es scan 8000000000017]
  * pairUrl: the platform to pair with (the fake one of mobile/shots/server.py), once.
-  * page: scansearch · searchrecent · detsearch · listclosing · listsearch · send · sent · thread · instore (+scan) · pick / treceive (+scan = EANs, comma) · tddt · home · orders · suppliers · det · scan · list · tasks · requests · history · volantino · transfers
+  * page: scansearch · searchrecent · detsearch · listclosing · listsearch · send · sendconfirm · sent · thread · instore (+scan) · pick / treceive (+scan = EANs, comma) · tddt · home · orders · suppliers · det · scan · list · tasks · requests · history · volantino · transfers
  * scan: a barcode, as if scanned (opens the item card) once the catalog is there.
  * In the real app (isTest = false) this does nothing.
  */
@@ -48,6 +48,7 @@ internal fun MainActivity.testHook(i: Intent?) {
             "listsearch" -> { tab = MainActivity.Tab.LIST; render(); main.postDelayed({ finder?.openSearch() }, 600); return }
             "history" -> { tab = MainActivity.Tab.SCAN; openHistory() }
             "send" -> { tab = MainActivity.Tab.LIST; render(); showSend() }
+            "sendconfirm" -> { tab = MainActivity.Tab.LIST; render(); showSend(); main.postDelayed({ confirmSend { showSent() } }, 500); return }
             "thread" -> { tab = MainActivity.Tab.REQUESTS; render(); list.server?.requests?.firstOrNull()?.let { openThread(it) } }
             "sent" -> { tab = MainActivity.Tab.LIST; render(); showSent() }
             "pick", "tddt", "treceive", "ready" -> {

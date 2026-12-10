@@ -339,12 +339,14 @@ internal fun MainActivity.showPick(t: Transfer) {
         rows[i] = f
         body.addView(f, ui.lp(top = 6))
     }
-    // a long list: a search field on top (2026-12-10, the store: «a search box wherever one is needed»)
+    // a long list: the round search button; a tap = the search field on top (2026-12-10, the store)
+    var searchBtn: View? = null
     if (t.lines.size > PICK_SEARCH_FROM) {
         val hay = t.lines.map { ListSearch.hay(it.name, it.ean, it.code, it.dept) }
         val none = ui.text("", 14f, C.MUTED).apply { gravity = Gravity.CENTER; visibility = View.GONE }
         body.addView(none, if (t.note.isNullOrEmpty()) 1 else 2, ui.lp(top = 18))
-        root.addView(pickSearch { q ->
+        lateinit var sb: View
+        val (strip, field) = pickSearch(onClose = { sb.visibility = View.VISIBLE }) { q ->
             var found = 0
             for ((i, f) in rows) {
                 val on = q.isBlank() || ListSearch.matches(hay[i], q)
@@ -354,10 +356,27 @@ internal fun MainActivity.showPick(t: Transfer) {
             for ((cap, idx) in titles) cap.visibility = if (idx.any { rows[it]?.visibility == View.VISIBLE }) View.VISIBLE else View.GONE
             none.text = "Nessun articolo con «${q.trim()}»"
             none.visibility = if (found == 0) View.VISIBLE else View.GONE
-        })
+        }
+        strip.visibility = View.GONE
+        root.addView(strip)
+        sb = searchButton("Cerca un articolo da preparare") {
+            sb.visibility = View.GONE
+            strip.visibility = View.VISIBLE
+            field.requestFocus()
+            field.post { showKeyboard(field) }
+        }
+        searchBtn = sb
     }
     val scroll = ScrollView(this).apply { addView(body) }
-    root.addView(scroll, ui.lp(h = 0, weight = 1f))
+    val stage = FrameLayout(this)
+    stage.addView(scroll, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+    searchBtn?.let {
+        body.setPadding(body.paddingLeft, body.paddingTop, body.paddingRight, ui.dp(16 + 64))
+        stage.addView(it, FrameLayout.LayoutParams(ui.dp(Finder.SIZE), ui.dp(Finder.SIZE), Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(0, 0, ui.dp(Finder.MARGIN), ui.dp(Finder.MARGIN))
+        })
+    }
+    root.addView(stage, ui.lp(h = 0, weight = 1f))
 
     val bottom = dock()
     val btn = FrameLayout(this)
@@ -758,8 +777,8 @@ private fun MainActivity.askReceived(t: Transfer, d: ReceiveDraft) {
 /** From how many lines the «Prepara» page has a search field on top. */
 private const val PICK_SEARCH_FROM = 8
 
-/** The search field of the «Prepara» page: white strip under the header, × clears it. */
-private fun MainActivity.pickSearch(onChange: (String) -> Unit): View {
+/** The search field of the «Prepara» page: strip under the header, × clears it and closes it (back to the round button). */
+private fun MainActivity.pickSearch(onClose: () -> Unit, onChange: (String) -> Unit): Pair<View, EditText> {
     val strip = ui.col()
     strip.setBackgroundColor(C.CANVAS)
     strip.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), 0)
@@ -767,7 +786,7 @@ private fun MainActivity.pickSearch(onChange: (String) -> Unit): View {
     box.background = ui.bg(C.CARD, 14, C.LINE)
     box.addView(ui.icon(Icons.SEARCH, C.MUTED, 20, 2.2f),
         FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.START or Gravity.CENTER_VERTICAL).apply { marginStart = ui.dp(14) })
-    val field = android.widget.EditText(this).apply {
+    val field = EditText(this).apply {
         hint = "Cerca un articolo da preparare"
         setHintTextColor(C.FAINT); setTextColor(C.INK); textSize = 15f; background = null; setSingleLine()
         inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -776,7 +795,7 @@ private fun MainActivity.pickSearch(onChange: (String) -> Unit): View {
         setPadding(0, 0, 0, 0)
     }
     val clear = ui.icon(Icons.CLOSE, C.MUTED, 36, 2.2f).apply {
-        setPadding(ui.dp(9), ui.dp(9), ui.dp(9), ui.dp(9)); contentDescription = "Cancella la ricerca"; visibility = View.GONE
+        setPadding(ui.dp(9), ui.dp(9), ui.dp(9), ui.dp(9)); contentDescription = "Chiudi la ricerca"
     }
     field.setOnFocusChangeListener { _, has -> box.background = if (has) ui.bg(C.CARD, 14, C.BLUE, 2) else ui.bg(C.CARD, 14, C.LINE) }
     field.setOnEditorActionListener { v, _, _ -> hideKeyboard(v); v.clearFocus(); focusSink(); true }
@@ -784,16 +803,15 @@ private fun MainActivity.pickSearch(onChange: (String) -> Unit): View {
         override fun beforeTextChanged(x: CharSequence?, a: Int, b: Int, c: Int) {}
         override fun onTextChanged(x: CharSequence?, a: Int, b: Int, c: Int) {}
         override fun afterTextChanged(e: android.text.Editable?) {
-            clear.visibility = if (e.isNullOrEmpty()) View.GONE else View.VISIBLE
             onChange(e?.toString().orEmpty())
         }
     })
-    ui.tap(clear, 999) { field.setText(""); hideKeyboard(field); field.clearFocus(); focusSink() }
+    ui.tap(clear, 999) { field.setText(""); hideKeyboard(field); field.clearFocus(); focusSink(); strip.visibility = View.GONE; onClose() }
     box.addView(field, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
         marginStart = ui.dp(44); marginEnd = ui.dp(44)
     })
     box.addView(clear, FrameLayout.LayoutParams(ui.dp(36), ui.dp(36), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = ui.dp(6) })
     box.setOnClickListener { field.requestFocus(); showKeyboard(field) }
     strip.addView(box, ui.lp(h = ui.dp(48)))
-    return strip
+    return strip to field
 }

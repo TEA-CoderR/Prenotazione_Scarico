@@ -3,6 +3,7 @@ package it.casate.scanner
 import android.graphics.Color
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 
@@ -51,7 +52,7 @@ internal fun MainActivity.roundBack(desc: String = "Indietro", onClick: () -> Un
 internal fun MainActivity.detHome(): View {
     searchExit = null
     val body = ui.col()
-    body.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(NAV_RAISE + 24))
+    body.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(NAV_RAISE + 24 + 48))     // the last row clear of the search button
 
     // back · module name · catalog / menu
     val top = ui.row()
@@ -70,8 +71,6 @@ internal fun MainActivity.detHome(): View {
     top.addView(pill, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
     body.addView(top)
     body.addView(ui.text("DETERSIVI", 30f, C.INK, ui.bold).apply { letterSpacing = -0.02f }, ui.lp(top = 16))
-    // search the DETERSIVI catalog (2026-12-10, the store: «a search box wherever one is needed») → the search page
-    body.addView(searchDoor("Cerca nei DETERSIVI: nome o codice") { showSearchPage(detOnly = true) }, ui.lp(h = ui.dp(50), top = 12))
 
     flash?.let { msg ->
         flash = null
@@ -199,19 +198,25 @@ internal fun MainActivity.detHome(): View {
     }
     more.addView(navRow(Icons.CLOCK, C.BLUE_INK, C.BLUE_SOFT, "Ordini passati", hsub) { openHistory() }, ui.lp(top = 8))
     body.addView(more, ui.lp(top = 10))
-    return ScrollView(this).keep("det").apply { isFillViewport = true; addView(body) }
+    // search the DETERSIVI catalog (2026-12-10, the store: a round button like on the lists, a field takes too much room)
+    val stage = FrameLayout(this)
+    stage.addView(ScrollView(this).keep("det").apply { isFillViewport = true; addView(body) },
+        FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+    stage.addView(searchButton("Cerca nei DETERSIVI") { showSearchPage(detOnly = true) },
+        FrameLayout.LayoutParams(ui.dp(Finder.SIZE), ui.dp(Finder.SIZE), Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(0, 0, ui.dp(Finder.MARGIN), ui.dp(Finder.MARGIN))
+        })
+    return stage
 }
 
-/** A search field that opens the search page (looks like the field, a tap = the page with the keyboard up). */
-internal fun MainActivity.searchDoor(hint: String, onClick: () -> Unit): View {
-    val r = ui.row()
-    r.background = ui.bg(C.CARD, 14, C.LINE)
-    r.setPadding(ui.dp(14), 0, ui.dp(14), 0)
-    r.addView(ui.icon(Icons.SEARCH, C.MUTED, 20, 2.2f), ui.fixed(20, 20))
-    r.addView(ui.text(hint, 15f, C.FAINT).oneLine(), ui.lp(w = 0, weight = 1f, start = 10))
-    r.contentDescription = hint
-    ui.tap(r, 14) { onClick() }
-    return r
+/** The round search button of the pages (white, magnifier), like the one of the lists. */
+internal fun MainActivity.searchButton(desc: String, onClick: () -> Unit): View {
+    val f = FrameLayout(this)
+    f.background = ui.bg(C.CARD, 999, C.LINE2)
+    f.elevation = ui.dpf(6f)
+    f.contentDescription = desc
+    f.addView(ui.icon(Icons.SEARCH, C.INK, 20, 2.2f), FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER))
+    return ui.tap(f, 999) { onClick() }
 }
 
 /** Section title with a muted count on the right (design: «Prima di inviare · 3 cose»). */

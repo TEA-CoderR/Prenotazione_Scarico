@@ -222,7 +222,6 @@ private fun MainActivity.historyWeek(w: History.Week): View {
     }).joinToString(" · ")
     root.addView(header("Ordini · " + weekNo(w.list.week), sub, C.ON_NAVY_MUTED) { historyBack() })
     val find = Finder(this, "hist:" + w.list.week).also { finder = it }
-    root.addView(searchBar(find, "Cerca in questo ordine", top = 0))
     val body = ui.col()
     body.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(24))
 
