@@ -45,6 +45,12 @@ internal fun MainActivity.testHook(i: Intent?) {
                 list.server = list.server?.copy(deadline = System.currentTimeMillis() + 130 * 60_000L + 30_000L)
                 tab = MainActivity.Tab.LIST; render(); return
             }
+            "listchanged" -> {
+                // sent, then changed: «Invia modifiche · n colli» leaves little room, the search is only the magnifier
+                val now = System.currentTimeMillis()
+                list.server = list.server?.let { v -> v.copy(list = (v.list ?: ListState()).copy(status = "submitted", submittedAt = now - 3_600_000L, updatedAt = now)) }
+                tab = MainActivity.Tab.LIST; render(); return
+            }
             "listsearch" -> { tab = MainActivity.Tab.LIST; render(); main.postDelayed({ finder?.openSearch() }, 600); return }
             "history" -> { tab = MainActivity.Tab.SCAN; openHistory() }
             "send" -> { tab = MainActivity.Tab.LIST; render(); showSend() }

@@ -40,6 +40,8 @@ start --es page listsearch; sleep 3; adb shell input text DIXAN; shot 10f-lista-
 start --es page listclosing; shot 10g-lista-chiude-presto 4
 start --es page list; sleep 4; adb shell input swipe 540 1700 540 300 300; adb shell input swipe 540 1700 540 300 300; adb shell input swipe 540 1700 540 300 300; shot 10h-lista-fine 2
 start --es page list; sleep 4; adb shell input swipe 540 1500 540 900 400; shot 10i-lista-scorre 2
+start --es page listchanged; shot 10j-lista-invia-modifiche 4
+start --es page listchanged; sleep 4; adb shell input tap 70 1940; shot 10k-lista-modifiche-cerca 3
 start --es page send;       shot 10b-invia
 start --es page sendconfirm; shot 10b2-invia-conferma 5
 start --es page sent;       shot 10c-inviata

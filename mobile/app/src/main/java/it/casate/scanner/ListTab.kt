@@ -127,9 +127,26 @@ internal fun MainActivity.listTab(): View {
     val row = ui.row()
     row.setBackgroundColor(C.CANVAS)
     row.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(12))
-    row.addView(find.dockField(), ui.lp(w = 0, h = ui.dp(48), weight = 1f))
+    val fieldV = find.dockField()
+    row.addView(fieldV, ui.lp(w = 0, h = ui.dp(48), weight = 1f))
     val pill = sendPill(sent)
     if (pill != null) row.addView(pill, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, h = ui.dp(48), start = 10))
+    // little room left by «Invia» («Invia modifiche · 11 colli», «chiude tra …»): the field would show no words, so it
+    // becomes a square magnifier and «Invia» takes the rest; tapping it opens the field across the row (Invia steps
+    // aside until the search is closed)
+    val compact = pill != null && run {
+        pill.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        resources.displayMetrics.widthPixels - ui.dp(16 + 16 + 10) - pill.measuredWidth < ui.dp(150)
+    }
+    fun arrange(searching: Boolean) {
+        if (!compact || pill == null) return
+        fieldV.layoutParams = if (searching) ui.lp(w = 0, h = ui.dp(48), weight = 1f) else ui.fixed(48, 48)
+        find.dockCompact(!searching)
+        pill.visibility = if (searching) View.GONE else View.VISIBLE
+        pill.layoutParams = ui.lp(w = 0, h = ui.dp(48), weight = 1f, start = 10)
+        (pill as? LinearLayout)?.setGravity(Gravity.CENTER)
+    }
+    arrange(find.query.isNotEmpty())
     dock.addView(row)
     // under the row, around the raised scan button: plain page colour down to the bar (none with the keyboard up)
     val under = View(this).apply { setBackgroundColor(C.CANVAS) }
@@ -155,7 +172,7 @@ internal fun MainActivity.listTab(): View {
             travel < -ui.dp(12) -> showDock(true)                        // a little back up: the row is back
         }
     }
-    find.onFocus = { has -> if (has) showDock(true) }
+    find.onFocus = { has -> if (has) showDock(true); arrange(has || find.query.isNotEmpty()) }
     root.addView(stage, ui.lp(h = 0, weight = 1f))
     return root
 }

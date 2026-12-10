@@ -170,6 +170,9 @@ internal class Finder(private val a: MainActivity, private val key: String) {
         return pill
     }
 
+    /** Docked, little room (a long «Invia modifiche»): only the magnifier, no words. */
+    fun dockCompact(on: Boolean) { field.hint = if (on) "" else "Cerca nella lista" }
+
     private fun makePill(): View {
         pill = FrameLayout(a)
         pill.background = ui.bg(C.CARD, 999, C.LINE2)
@@ -215,7 +218,7 @@ internal class Finder(private val a: MainActivity, private val key: String) {
             visibility = View.GONE
         }
         ui.tap(clear, 999) {
-            if (docked) { field.setText(""); a.hideKeyboard(field); field.clearFocus(); a.focusSink() }
+            if (docked) { field.setText(""); a.hideKeyboard(field); field.clearFocus(); a.focusSink(); onFocus?.invoke(false) }
             else if (field.text.isNotEmpty()) { field.setText(""); field.requestFocus() } else close()
         }
         pill.addView(clear, FrameLayout.LayoutParams(ui.dp(36), ui.dp(36), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = ui.dp(6) })
@@ -301,7 +304,7 @@ internal class Finder(private val a: MainActivity, private val key: String) {
     fun back(): Boolean {
         if (docked) {
             if (!field.hasFocus() && query.isEmpty()) return false
-            field.setText(""); a.hideKeyboard(field); field.clearFocus(); a.focusSink(); return true
+            field.setText(""); a.hideKeyboard(field); field.clearFocus(); a.focusSink(); onFocus?.invoke(false); return true
         }
         if (!open) return false; close(); return true
     }

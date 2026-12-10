@@ -81,8 +81,10 @@ internal fun MainActivity.moduleHead(m: Module, title: String, sub: String?, onB
 
 /** Height of the white bar of [bottomNav] (the page above leaves this much room). */
 internal const val NAV_BAR = 64      // 2026-12-10: was 77, the store saw an empty strip under the labels
+/** Size of the raised scan button. */
+internal const val SCAN_BTN = 52
 /** How far the raised scan button sticks out above the bar. */
-internal const val NAV_RAISE = 30
+internal const val NAV_RAISE = 18      // 2026-12-10: smaller scan button (64 → 52), the list's bottom row sits lower
 
 /**
  * Bottom bar of the top-level pages: Oggi · Scansiona (raised, out of the bar over the page) · Ufficio.
@@ -129,12 +131,12 @@ internal fun MainActivity.bottomNav(): View {
     wrap.addView(bar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(NAV_BAR - 1), Gravity.BOTTOM))
     // the yellow key scans everywhere (each module its own result); the button opens the scan page
     val b = FrameLayout(this)
-    b.background = ui.bg(C.BLUE, 22)
+    b.background = ui.bg(C.BLUE, 18)
     b.elevation = ui.dpf(8f)
-    b.addView(ui.icon(Icons.SCAN, Color.WHITE, 30, 2.2f), FrameLayout.LayoutParams(ui.dp(30), ui.dp(30), Gravity.CENTER))
+    b.addView(ui.icon(Icons.SCAN, Color.WHITE, 26, 2.2f), FrameLayout.LayoutParams(ui.dp(26), ui.dp(26), Gravity.CENTER))
     b.contentDescription = "Scansiona"
     ui.tap(b, 22, true) { showScanPage() }
-    wrap.addView(b, FrameLayout.LayoutParams(ui.dp(64), ui.dp(64), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+    wrap.addView(b, FrameLayout.LayoutParams(ui.dp(SCAN_BTN), ui.dp(SCAN_BTN), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
     wrap.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(NAV_BAR + NAV_RAISE), Gravity.BOTTOM)
     return wrap
 }
