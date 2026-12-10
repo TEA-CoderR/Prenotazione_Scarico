@@ -109,7 +109,8 @@ def list_view():
 def transfers():
     def L(pairs):
         dept = {e: d for (e, _n, _g, _s, _sb, _sn, _d, _p, d, *_r) in ITEMS}
-        return [{"ean": e, "code": e[-6:], "name": NAMES[e], "dept": dept.get(e, ""), "qty": q} for e, q in pairs]
+        return [{"ean": e, "code": e[-6:], "name": NAMES[e], "dept": dept.get(e, ""), "qty": q, "stock": (q * 3 + 2) if k % 4 else 0}
+                for k, (e, q) in enumerate(pairs)]
     big = L([("8000000000017", 12), ("8000000000024", 8), ("8000000000048", 6), ("8000000000055", 24), ("8000000000062", 6),
              ("8000000000086", 12), ("8000000000093", 6), ("8000000000109", 8)])
     small = L([("8000000000031", 6), ("8000000000086", 12), ("8000000000048", 4)])
