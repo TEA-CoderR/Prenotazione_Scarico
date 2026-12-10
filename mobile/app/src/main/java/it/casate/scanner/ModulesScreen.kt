@@ -28,8 +28,13 @@ internal enum class Module(val title: String, val icon: Icons.Spec, val fg: Int,
     UFF("UFFICIO ACQUISTI", Icons.CHAT, C.SLATE, C.SLATE_SOFT),
 }
 
+/** «Ordini e arrivi» is not ready for the stores yet (2026-12-10, the office): shown as «In arrivo a breve» like
+ *  «Altri fornitori», nothing is downloaded. true = the module as built (ModulesScreen.ordersTab). */
+internal const val ORDERS_LIVE = false
+
 // ---------------------------------------------------------------- data of «Ordini e arrivi» (cached)
 internal fun MainActivity.loadArrivals(force: Boolean = false) {
+    if (!ORDERS_LIVE) return
     if (arrivalsBusy) return
     if (!force && System.currentTimeMillis() - arrivalsAt < 120_000) return
     arrivalsBusy = true
@@ -136,25 +141,26 @@ private fun MainActivity.sectionTitle(title: String, right: String = ""): View {
 }
 
 // ---------------------------------------------------------------- Oggi
+/**
+ * Home (2026-12-10, the office: «no extra words, simple but easy to understand»): the store and the date, one tile per
+ * module (a number and one short line), «Da fare» (only what needs doing), a round search button at the bottom right.
+ */
 internal fun MainActivity.homeTab(): View {
     loadArrivals()
     val body = ui.col()
     body.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(NAV_RAISE + 24))
 
-    // who / where / online
+    // store · date (offline / test only when it is so)
     val top = ui.row()
-    top.addView(ui.initials(api.counter.ifEmpty { store }, C.BLUE_INK, C.BLUE_SOFT, 40))
+    top.addView(ui.initials(api.counter.ifEmpty { store }, C.BLUE_INK, C.BLUE_SOFT, 44))
     val who = ui.col()
-    val today = Instant.now().atZone(rome).format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ITALIAN))
-    val hour = Instant.now().atZone(rome).hour
-    val hello = if (hour < 13) "Buongiorno" else if (hour < 18) "Buon pomeriggio" else "Buonasera"
-    who.addView(ui.text(hello + ", " + api.counter.ifEmpty { api.deviceName.ifEmpty { "Scanner" } }, 13f, C.MUTED).oneLine())
-    who.addView(ui.text("$store · $today", 13f, C.INK, ui.bold).oneLine(), ui.lp(top = 1))
-    top.addView(who, ui.lp(w = 0, weight = 1f, start = 10))
+    val today = Instant.now().atZone(rome).format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ITALIAN))
+    who.addView(ui.text(store.ifEmpty { "Negozio" }, 22f, C.INK, ui.bold).oneLine())
+    who.addView(ui.text(today.replaceFirstChar { it.uppercase() }, 13f, C.MUTED).oneLine(), ui.lp(top = 1))
+    top.addView(who, ui.lp(w = 0, weight = 1f, start = 12))
     if (isTest) top.addView(ui.chip("PROVA", C.BROWN, C.BROWN_SOFT, 11f), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
-    top.addView(ui.pill(if (offline) "Offline" else "In linea", if (offline) C.AMBER_INK else C.GREEN_INK, C.CARD), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
+    if (offline) top.addView(ui.pill("Offline", C.AMBER_INK, C.CARD), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
     body.addView(top)
-    body.addView(ui.text("Oggi", 34f, C.INK, ui.bold), ui.lp(top = 18))
 
     // one tile per module
     val sv = list.server
@@ -163,79 +169,99 @@ internal fun MainActivity.homeTab(): View {
         val c = ui.col()
         c.background = if (soon) ui.dashed(0xFFD5C3A8.toInt(), C.CARD, 22) else ui.bg(C.CARD, 22, C.LINE)
         c.setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(14))
-        c.minimumHeight = ui.dp(150)
+        c.minimumHeight = ui.dp(132)
         val h = ui.row()
         h.addView(moduleBadge(m), ui.fixed(40, 40))
         h.addView(View(this), ui.lp(w = 0, h = 1, weight = 1f))
         if (soon) h.addView(ui.chip("PRESTO", C.BROWN, C.BROWN_SOFT, 10f)) else h.addView(ui.icon(Icons.NEXT, C.FAINT, 18, 2f))
         c.addView(h)
         c.addView(ui.text(m.title, 11f, m.fg, ui.bold).apply { letterSpacing = 0.07f }.oneLine(), ui.lp(top = 12))
-        val n = ui.row(Gravity.BOTTOM)
-        n.addView(ui.text(big, 26f, C.INK, ui.bold).apply { letterSpacing = -0.02f; includeFontPadding = false })
-        if (unit.isNotEmpty()) n.addView(ui.text(unit, 13f, C.MUTED).oneLine(), ui.lp(w = 0, weight = 1f, start = 6))
-        c.addView(n, ui.lp(top = 4))
-        c.addView(ui.text(line, 12f, lineFg, ui.bold).lines(2), ui.lp(top = 2))
+        if (big.isNotEmpty() || unit.isNotEmpty()) {
+            val n = ui.row(Gravity.BOTTOM)
+            if (big.isNotEmpty()) n.addView(ui.text(big, 26f, C.INK, ui.bold).apply { letterSpacing = -0.02f; includeFontPadding = false })
+            if (unit.isNotEmpty()) n.addView(ui.text(unit, 13f, C.MUTED).oneLine(), ui.lp(w = 0, weight = 1f, start = if (big.isEmpty()) 0 else 6))
+            c.addView(n, ui.lp(top = 4))
+        }
+        if (line.isNotEmpty()) c.addView(ui.text(line, 12f, lineFg, ui.bold).oneLine(), ui.lp(top = 2))
         ui.tap(c, 22) { onClick() }
         return c
     }
     val det = when {
-        sv == null -> tile(Module.DET, "—", "", "Lista non ancora scaricata", C.MUTED) { go(MainActivity.Tab.SCAN) }
-        list.submitted && !list.changedSinceSubmit -> tile(Module.DET, "${list.boxes}", "colli", "Lista inviata · modificabile fino a " + shortDay(sv.deadline), C.GREEN_INK) { go(MainActivity.Tab.SCAN) }
-        else -> tile(Module.DET, leftShort(sv.deadline), "", "Lista chiude " + shortDay(sv.deadline), C.AMBER_INK) { go(MainActivity.Tab.SCAN) }
+        sv == null -> tile(Module.DET, "—", "", "", C.MUTED) { go(MainActivity.Tab.SCAN) }
+        list.submitted && !list.changedSinceSubmit -> tile(Module.DET, "${list.boxes}", colli(list.boxes), "Lista inviata", C.GREEN_INK) { go(MainActivity.Tab.SCAN) }
+        else -> tile(Module.DET, leftShort(sv.deadline), "", "Chiude " + shortDay(sv.deadline), C.AMBER_INK) { go(MainActivity.Tab.SCAN) }
     }
     val ord = when {
-        av == null -> tile(Module.ORD, "–", "", if (arrivalsErr != null) "Non ancora attivo" else "Caricamento…", C.MUTED) { go(MainActivity.Tab.ORDERS) }
-        else -> tile(Module.ORD, "${av.todayCount}", "arrivano oggi",
-            if (av.lateCount > 0) "${av.lateCount} in ritardo" else "${av.open.size} in arrivo",
-            if (av.lateCount > 0) C.RED_INK else C.MUTED) { go(MainActivity.Tab.ORDERS) }
+        !ORDERS_LIVE -> tile(Module.ORD, "", "In arrivo a breve", "", C.MUTED, soon = true) { go(MainActivity.Tab.ORDERS) }
+        av == null -> tile(Module.ORD, "–", "", "", C.MUTED) { go(MainActivity.Tab.ORDERS) }
+        else -> tile(Module.ORD, "${av.todayCount}", "oggi",
+            if (av.lateCount > 0) "${av.lateCount} in ritardo" else "", C.RED_INK) { go(MainActivity.Tab.ORDERS) }
     }
-    val tra = tile(Module.TRA, "${sv?.toPick ?: 0}", "da preparare", "${sv?.toReceive ?: 0} in arrivo da altri negozi", C.MUTED) { showTransfers() }
-    val forn = tile(Module.FOR, "", "", "Stesso modo di ordinare di DETERSIVI", C.MUTED, soon = true) { go(MainActivity.Tab.SUPPLIERS) }
-    for ((a, b) in listOf(det to ord, tra to forn)) {
+    val toPick = sv?.toPick ?: 0
+    val toRecv = sv?.toReceive ?: 0
+    val tra = tile(Module.TRA, "$toPick", "da preparare", if (toRecv > 0) "$toRecv da ricevere" else "", C.MUTED) { showTransfers() }
+    val forn = tile(Module.FOR, "", "In arrivo a breve", "", C.MUTED, soon = true) { go(MainActivity.Tab.SUPPLIERS) }
+    for ((a, b) in listOf(det to tra, ord to forn)) {
         val r = ui.row(Gravity.TOP)
         r.addView(a, ui.lp(w = 0, weight = 1f))
         r.addView(b, ui.lp(w = 0, weight = 1f, start = 10))
         body.addView(r, ui.lp(top = 10))
     }
 
-    // «Da fare» from every module
-    body.addView(sectionTitle("Da fare", "da tutti i moduli"), ui.lp(top = 24))
+    // «Da fare»: only what needs doing (the icon says the module)
+    body.addView(sectionTitle("Da fare"), ui.lp(top = 24))
     val todo = ui.col()
     fun row(m: Module, title: String, sub: String, onClick: () -> Unit) {
         val r = ui.row()
         r.background = ui.bg(C.CARD, 18, C.LINE)
         r.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12))
-        r.addView(moduleBadge(m, 44, 22), ui.fixed(44, 44))
+        r.addView(moduleBadge(m, 40, 20), ui.fixed(40, 40))
         val t = ui.col()
-        t.addView(ui.text(m.title, 11f, m.fg, ui.bold).apply { letterSpacing = 0.06f }.oneLine())
-        t.addView(ui.text(title, 15f, C.INK, ui.bold).oneLine(), ui.lp(top = 1))
+        t.addView(ui.text(title, 15f, C.INK, ui.bold).oneLine())
         if (sub.isNotEmpty()) t.addView(ui.text(sub, 13f, C.MUTED).oneLine(), ui.lp(top = 1))
         r.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
         r.addView(ui.icon(Icons.NEXT, C.FAINT, 18, 2f))
         ui.tap(r, 18) { onClick() }
         todo.addView(r, ui.lp(top = 8))
     }
-    if (av != null) for (o in av.open.filter { it.expected == av.today }.take(3)) row(Module.ORD, "${o.supplier} arriva oggi",
-        listOfNotNull(o.lines.takeIf { it > 0 }?.let { "$it articoli" }, o.boxes.takeIf { it > 0 }?.let { "$it ${colli(it)}" }).joinToString(" · ")) { go(MainActivity.Tab.ORDERS) }
-    if (av != null && av.lateCount > 0) row(Module.ORD, if (av.lateCount == 1) "1 ordine in ritardo" else "${av.lateCount} ordini in ritardo",
-        av.open.filter { it.late }.joinToString(" · ") { it.supplier }) { go(MainActivity.Tab.ORDERS) }
-    if (toCount.size > 0) row(Module.DET, "Conta ${toCount.size} " + (if (toCount.size == 1) "articolo" else "articoli"), "Prima di inviare la lista") { go(MainActivity.Tab.TASKS) }
+    if (ORDERS_LIVE && av != null) {
+        for (o in av.open.filter { it.expected == av.today }.take(3)) row(Module.ORD, "${o.supplier} arriva oggi",
+            listOfNotNull(o.lines.takeIf { it > 0 }?.let { "$it articoli" }, o.boxes.takeIf { it > 0 }?.let { "$it ${colli(it)}" }).joinToString(" · ")) { go(MainActivity.Tab.ORDERS) }
+        if (av.lateCount > 0) row(Module.ORD, if (av.lateCount == 1) "1 ordine in ritardo" else "${av.lateCount} ordini in ritardo",
+            av.open.filter { it.late }.joinToString(" · ") { it.supplier }) { go(MainActivity.Tab.ORDERS) }
+    }
+    if (toCount.size > 0) row(Module.DET, "Conta ${toCount.size} " + (if (toCount.size == 1) "articolo" else "articoli"), "") { go(MainActivity.Tab.TASKS) }
     val nCheck = checks().size
-    if (nCheck > 0) row(Module.DET, "$nCheck da controllare", "Scorta alta, già in arrivo o non più ordinabile") { go(MainActivity.Tab.TASKS) }
-    if ((sv?.toPick ?: 0) > 0) row(Module.TRA, "Prepara ${sv!!.toPick} " + (if (sv.toPick == 1) "trasferimento" else "trasferimenti"), "Per altri negozi") { showTransfers() }
-    if ((sv?.toReceive ?: 0) > 0) row(Module.TRA, "${sv!!.toReceive} in arrivo da altri negozi", "Ricevili quando arrivano") { showTransfers() }
+    if (nCheck > 0) row(Module.DET, "$nCheck da controllare", "") { go(MainActivity.Tab.TASKS) }
+    if (toPick > 0) row(Module.TRA, "Prepara $toPick " + (if (toPick == 1) "trasferimento" else "trasferimenti"), "") { showTransfers() }
+    if (toRecv > 0) row(Module.TRA, "Ricevi $toRecv " + (if (toRecv == 1) "trasferimento" else "trasferimenti"), "") { showTransfers() }
     val toRead = Requests.counts(list.server?.requests.orEmpty())[Requests.Filter.TODO] ?: 0
-    if (toRead > 0) row(Module.UFF, if (toRead == 1) "L'ufficio ti ha risposto" else "$toRead risposte dell'ufficio",
-        list.requestsToShow().firstOrNull()?.name ?: "Da leggere") { reqFilter = null; go(MainActivity.Tab.REQUESTS) }
-    if (todo.childCount == 0) todo.addView(ui.text("Niente da fare adesso", 14f, C.MUTED).apply {
+    if (toRead > 0) row(Module.UFF, if (toRead == 1) "Una risposta dell'ufficio" else "$toRead risposte dell'ufficio",
+        list.requestsToShow().firstOrNull()?.name ?: "") { reqFilter = null; go(MainActivity.Tab.REQUESTS) }
+    if (todo.childCount == 0) todo.addView(ui.text("Niente da fare", 14f, C.MUTED).apply {
         gravity = Gravity.CENTER; background = ui.bg(C.CARD, 18, C.LINE); setPadding(0, ui.dp(18), 0, ui.dp(18))
     }, ui.lp(top = 8))
     body.addView(todo)
-    return ScrollView(this).keep("home").apply { isFillViewport = true; addView(body) }
+    val stage = FrameLayout(this)
+    stage.addView(ScrollView(this).keep("home").apply { isFillViewport = true; addView(body) },
+        FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+    // search any product by name or code (2026-12-10, the store: the home had no search) → the «Scansiona» page, typing
+    val find = FrameLayout(this)
+    find.background = ui.bg(C.CARD, 999, C.LINE2)
+    find.elevation = ui.dpf(6f)
+    find.contentDescription = "Cerca un prodotto"
+    find.addView(ui.icon(Icons.SEARCH, C.INK, 20, 2.2f), FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER))
+    ui.tap(find, 999) { showScanPage(typing = true) }
+    stage.addView(find, FrameLayout.LayoutParams(ui.dp(48), ui.dp(48), Gravity.BOTTOM or Gravity.END).apply {
+        setMargins(0, 0, ui.dp(16), ui.dp(16))
+    })
+    return stage
 }
 
 // ---------------------------------------------------------------- Ordini e arrivi
 internal fun MainActivity.ordersTab(): View {
+    if (!ORDERS_LIVE) return soonPage(Module.ORD, "Ordini e arrivi",
+        "Qui vedrai gli ordini in arrivo, potrai prenotare lo scarico e registrare la merce arrivata.")
     loadArrivals()
     val root = ui.col()
     val av = arrivals
@@ -362,17 +388,33 @@ internal fun MainActivity.suppliersTab(): View {
     how.addView(steps)
     how.addView(ui.text("Stesse schermate di DETERSIVI: niente di nuovo da imparare", 13f, 0xFF7A4A10.toInt()).apply { gravity = Gravity.CENTER }, ui.lp(top = 12))
     body.addView(how)
+    body.addView(soonCard("Stiamo preparando le liste degli altri fornitori: appena è pronto lo trovi qui, con un aggiornamento dell'app."), ui.lp(top = 12))
+    if (ORDERS_LIVE) body.addView(ui.text("Gli arrivi di tutti i fornitori sono già in «Ordini e arrivi».", 13f, C.MUTED), ui.lp(top = 14))
+    root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
+    return root
+}
+
+/** «In arrivo a breve» card (a module that is not ready yet). */
+private fun MainActivity.soonCard(text: String): View {
     val soon = ui.card(20)
     soon.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16))
     val sr = ui.row()
     sr.addView(ui.iconBadge(Icons.SPARK, C.BROWN_SOFT, C.BROWN, 44, 22, 2.2f), ui.fixed(44, 44))
     val sc = ui.col()
     sc.addView(ui.text("In arrivo a breve", 17f, C.INK, ui.bold).oneLine())
-    sc.addView(ui.text("Stiamo preparando le liste degli altri fornitori: appena è pronto lo trovi qui, con un aggiornamento dell'app.", 13f, C.MUTED).lines(3), ui.lp(top = 2))
+    sc.addView(ui.text(text, 13f, C.MUTED).lines(3), ui.lp(top = 2))
     sr.addView(sc, ui.lp(w = 0, weight = 1f, start = 12))
     soon.addView(sr)
-    body.addView(soon, ui.lp(top = 12))
-    body.addView(ui.text("Gli arrivi di tutti i fornitori sono già in «Ordini e arrivi».", 13f, C.MUTED), ui.lp(top = 14))
+    return soon
+}
+
+/** A module page that is not ready yet: its header and the «In arrivo a breve» card. */
+private fun MainActivity.soonPage(m: Module, title: String, text: String): View {
+    val root = ui.col()
+    root.addView(moduleHead(m, title, null))
+    val body = ui.col()
+    body.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(NAV_RAISE + 24))
+    body.addView(soonCard(text))
     root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
     return root
 }

@@ -183,6 +183,10 @@ class H(BaseHTTPRequestHandler):
                               "stock": [{"code": 3, "name": "SAN FILIPPO", "qty": 14, "mine": True}, {"code": 0, "name": "BMS", "qty": 120, "mine": False},
                                         {"code": 1, "name": "FOIANO", "qty": 6, "mine": False}, {"code": 2, "name": "MARLIA", "qty": 0, "mine": False},
                                         {"code": 4, "name": "SAN MARCO", "qty": 22, "mine": False}, {"code": 5, "name": "SAN CONCORDIO", "qty": 3, "mine": False}]})
+        if p == "/api/scanner/products":
+            return self.send({"items": [{"ean": "8001090213465", "code": "198486", "name": "DASH LIQUIDO 23 LAV", "dept": "DETERSIVI"},
+                                        {"ean": "8001090000011", "code": "198490", "name": "DASH POLVERE 50 MIS", "dept": "DETERSIVI"},
+                                        {"ean": "8001090000028", "code": "198491", "name": "DASH PODS 3IN1 30 PZ", "dept": "DETERSIVI"}]})
         if p == "/api/scanner/arrivals/calendar":
             return self.send(calendar())
         return self.send({"error": "NOT_FOUND"}, 404)

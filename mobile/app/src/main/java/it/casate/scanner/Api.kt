@@ -186,6 +186,13 @@ class Api(private val ctx: Context) {
     fun fetchProduct(ean: String): ProductCard? = try {
         Products.parse(JSONObject(request("GET", "/api/scanner/product?ean=" + java.net.URLEncoder.encode(ean, "UTF-8")).second))
     } catch (e: ApiError) { if (e.status == 404) null else throw e }
+    /** Products by name or code (every product the office publishes; at most 30). */
+    fun searchProducts(q: String): List<ProductHit> {
+        val a = JSONObject(request("GET", "/api/scanner/products?q=" + java.net.URLEncoder.encode(q, "UTF-8")).second).optJSONArray("items")
+        return (0 until (a?.length() ?: 0)).mapNotNull { a!!.optJSONObject(it) }.map {
+            ProductHit(it.optString("ean"), it.optString("code"), it.optString("name"), it.optString("dept"))
+        }
+    }
     fun fetchCalendar(): List<CalDay> = Arrivals.parseCalendar(JSONObject(request("GET", "/api/scanner/arrivals/calendar").second))
     fun bookArrival(id: Int, date: String, slot: String, pallets: Int) {
         request("POST", "/api/scanner/arrivals/$id/booking", JSONObject().put("date", date).put("slot", slot).put("pallets", pallets))

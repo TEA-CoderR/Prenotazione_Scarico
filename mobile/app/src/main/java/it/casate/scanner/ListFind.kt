@@ -136,6 +136,7 @@ internal class Finder(private val a: MainActivity, private val key: String) {
             field.alpha = 1f
             clear.visibility = View.VISIBLE
             setWidth(FrameLayout.LayoutParams.MATCH_PARENT)
+            styleOpen(true)
         }
         a.main.removeCallbacks(hideLater)
         a.main.postDelayed(hideLater, IDLE_MS)
@@ -150,10 +151,10 @@ internal class Finder(private val a: MainActivity, private val key: String) {
         val icon = ui.icon(Icons.SEARCH, C.INK, 20, 2.2f)
         pill.addView(icon, FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.START or Gravity.CENTER_VERTICAL).apply { marginStart = ui.dp(14) })
         field = EditText(a).apply {
-            hint = "Cerca nella lista"
+            hint = "Cerca nome o codice"
             setHintTextColor(C.FAINT)
             setTextColor(C.INK)
-            textSize = 14f
+            textSize = 15f
             background = null
             setSingleLine()
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -191,6 +192,12 @@ internal class Finder(private val a: MainActivity, private val key: String) {
         return pill
     }
 
+    /** Open = the search field of the lists (white card, thin border, like the old «Cerca nome o codice» row);
+     *  closed = the round button (2026-12-10, the store: keep only the button, but its field should look like that row). */
+    private fun styleOpen(on: Boolean) {
+        pill.background = if (on) ui.bg(C.CARD, 16, C.LINE, 2) else ui.bg(C.CARD, 999, C.LINE2)
+    }
+
     private fun fullWidth(): Int = ((pill.parent as? View)?.width ?: 0).let { w -> if (w > 0) w - ui.dp(MARGIN) * 2 else ui.dp(SIZE) }
 
     private fun setWidth(w: Int) {
@@ -218,6 +225,7 @@ internal class Finder(private val a: MainActivity, private val key: String) {
         appear()
         a.main.removeCallbacks(hideLater)
         pill.haptic()
+        styleOpen(true)
         field.visibility = View.VISIBLE
         field.alpha = 0f
         clear.visibility = View.VISIBLE
@@ -239,7 +247,7 @@ internal class Finder(private val a: MainActivity, private val key: String) {
         field.animate().alpha(0f).setStartDelay(0).setDuration(120).start()
         clear.animate().alpha(0f).setStartDelay(0).setDuration(100).start()
         animateWidth(ui.dp(SIZE), 260) {
-            if (!open) { field.visibility = View.GONE; clear.visibility = View.GONE }
+            if (!open) { field.visibility = View.GONE; clear.visibility = View.GONE; styleOpen(false) }
         }
         a.focusSink()
         a.main.removeCallbacks(hideLater)

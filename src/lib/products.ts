@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, ilike, inArray, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
 import { auditLog, entity, productInfo } from "@/db/schema";
@@ -121,4 +121,24 @@ export async function productCard(db: Db, rawEan: string, storeCode: number | nu
     dataDate: p.dataDate,
     updatedAt: p.updatedAt,
   };
+}
+
+/**
+ * Search by name or code (2026-12-10, the store: a search on the home, «Scansiona» page): digits = barcode / item
+ * code containing them; words = every word in the name. At most `limit` rows, by name.
+ */
+export async function searchProducts(db: Db, rawQ: string, limit = 30) {
+  const q = rawQ.trim().replace(/\s+/g, " ").slice(0, 60);
+  if (q.length < 2) return [];
+  const like = (v: string) => `%${v.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
+  const where = /^\d+$/.test(q)
+    ? or(ilike(productInfo.ean, like(normEan(q))), eq(productInfo.code, q))
+    : and(...q.toUpperCase().split(" ").map((w) => ilike(productInfo.name, like(w))));
+  const rows = await db
+    .select({ ean: productInfo.ean, code: productInfo.code, name: productInfo.name, dept: productInfo.dept })
+    .from(productInfo)
+    .where(where)
+    .orderBy(asc(productInfo.name))
+    .limit(Math.min(Math.max(limit, 1), 50));
+  return rows;
 }

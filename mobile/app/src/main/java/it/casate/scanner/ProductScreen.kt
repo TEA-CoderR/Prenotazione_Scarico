@@ -24,6 +24,7 @@ import org.json.JSONObject
  * DETERSIVI catalog gives this store's numbers). The raised «Scansiona» button opens the scan page and starts the
  * scanner like the yellow key.
  */
+data class ProductHit(val ean: String, val code: String, val name: String, val dept: String)
 data class StoreQty(val code: Int, val name: String, val qty: Double, val mine: Boolean)
 data class ProductCard(val ean: String, val code: String, val name: String, val dept: String, val supplier: String,
                        val price: Double?, val promo: Double?, val promoEnd: String?, val stock: List<StoreQty>, val dataDate: String?)
@@ -97,7 +98,12 @@ private class ScanWindow(ctx: android.content.Context, private val px: Float) : 
     }
 }
 
-internal fun MainActivity.showScanPage() {
+/**
+ * The «Scansiona» page. typing = opened from the search button of the home: the field is open with the keyboard.
+ * The field takes a barcode or a name (2026-12-10, the store): while typing, the scan window steps aside so the
+ * keyboard never covers the field, and the products found are listed under it.
+ */
+internal fun MainActivity.showScanPage(typing: Boolean = false) {
     val root = FrameLayout(this)
     root.setBackgroundColor(C.NAVY)
     val col = ui.col()
@@ -112,7 +118,8 @@ internal fun MainActivity.showScanPage() {
     top.addView(View(this), ui.lp(w = 0, h = 1, weight = 1f))
     top.addView(ui.chip(store, Color.WHITE, 0x22FFFFFF, 12f))
     col.addView(top, ui.lp())
-    col.addView(ui.text("Scansiona un prodotto", 26f, Color.WHITE, ui.bold).apply { gravity = Gravity.CENTER }, ui.lp(top = 28))
+    val title = ui.text("Scansiona un prodotto", 26f, Color.WHITE, ui.bold).apply { gravity = Gravity.CENTER }
+    col.addView(title, ui.lp(top = 28))
     val hint = ui.text("Punta lo scanner sul codice a barre", 14f, C.ON_NAVY_MUTED).apply { gravity = Gravity.CENTER }
     col.addView(hint, ui.lp(top = 6))
     // the window
@@ -139,7 +146,8 @@ internal fun MainActivity.showScanPage() {
     btn.contentDescription = "Avvia la scansione"
     trig.addView(btn, FrameLayout.LayoutParams(ui.dp(84), ui.dp(84), Gravity.CENTER))
     col.addView(trig, LinearLayout.LayoutParams(ui.dp(110), ui.dp(110)).apply { topMargin = ui.dp(36) })
-    col.addView(ui.text("Tocca per scansionare, o premi il tasto giallo", 13f, C.ON_NAVY_MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 6))
+    val trigHint = ui.text("Tocca per scansionare, o premi il tasto giallo", 13f, C.ON_NAVY_MUTED).apply { gravity = Gravity.CENTER }
+    col.addView(trigHint, ui.lp(top = 6))
     val breathe = ValueAnimator.ofFloat(0.85f, 1.12f).apply {
         duration = 1100; repeatMode = ValueAnimator.REVERSE; repeatCount = ValueAnimator.INFINITE; interpolator = PathInterpolator(0.4f, 0f, 0.6f, 1f)
         addUpdateListener { val v = it.animatedValue as Float; pulse.scaleX = v; pulse.scaleY = v; pulse.alpha = 1.4f - v }
@@ -154,21 +162,36 @@ internal fun MainActivity.showScanPage() {
         DataWedge.softScan(this)
     }
     ui.tap(btn, 999, true) { fire() }
-    // type the code (a label that does not read)
-    col.addView(View(this), ui.lp(h = 0, weight = 1f))
+    // type the code or a name (a label that does not read, or no barcode at hand)
+    val spacer = View(this)
+    col.addView(spacer, ui.lp(h = 0, weight = 1f))
     val typed = EditText(this).apply {
-        setHint("Scrivi il codice a barre")
+        setHint("Nome o codice a barre")
         setHintTextColor(C.ON_NAVY_MUTED)
         setTextColor(Color.WHITE)
         textSize = 16f
-        inputType = InputType.TYPE_CLASS_NUMBER
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         imeOptions = EditorInfo.IME_ACTION_SEARCH
+        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
         setSingleLine()
         background = ui.bg(0x1FFFFFFF, 16, 0x33FFFFFF)
         setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14))
     }
     col.addView(typed, ui.lp(top = 10))
+    val found = ui.col()
+    val foundBox = ScrollView(this).apply { addView(found); visibility = View.GONE; isVerticalScrollBarEnabled = false }
+    col.addView(foundBox, ui.lp(h = 0, weight = 1f, top = 10))
     root.addView(col, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+    // typing: the scan window steps aside, the field goes up under the title (the keyboard covers only the lower half)
+    val scanParts = listOf(hint, frame, trig, trigHint, spacer)
+    fun searchMode(on: Boolean) {
+        for (v in scanParts) v.visibility = if (on) View.GONE else View.VISIBLE
+        foundBox.visibility = if (on) View.VISIBLE else View.GONE
+        title.text = if (on) "Cerca un prodotto" else "Scansiona un prodotto"
+        (title.layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(if (on) 12 else 28)
+        if (on) DataWedge.softScan(this, false)
+    }
+    typed.setOnFocusChangeListener { _, has -> if (has) searchMode(true) else if (typed.text.isBlank()) searchMode(false) }
 
     var done = false
     fun got(raw: String) {
@@ -185,11 +208,63 @@ internal fun MainActivity.showScanPage() {
         hint.text = raw
         main.postDelayed({ if (inDetersivi()) { render(); onScan(raw) } else showProduct(raw) }, 420)
     }
-    typed.setOnEditorActionListener { _, _, _ -> typed.text.toString().trim().takeIf { it.length >= 4 }?.let { got(it) }; true }
+    // products found while typing: the DETERSIVI catalog at once, then every product of the office (server)
+    var asked = 0
+    fun showFound(q: String, hits: List<Triple<String, String, String>>, more: String?) {
+        found.removeAllViews()
+        for ((ean, name, sub) in hits) {
+            val r = ui.row()
+            r.background = ui.bg(0x14FFFFFF, 14)
+            r.setPadding(ui.dp(10), ui.dp(8), ui.dp(12), ui.dp(8))
+            r.addView(ui.photo(ean, name, 44, C.MUTED, Color.WHITE, zoomable = false), ui.fixed(44, 44))
+            val t = ui.col()
+            t.addView(ui.text(name.ifEmpty { ean }, 14f, Color.WHITE, ui.bold).lines(2))
+            t.addView(ui.text(sub, 12f, C.ON_NAVY_MUTED).oneLine(), ui.lp(top = 1))
+            r.addView(t, ui.lp(w = 0, weight = 1f, start = 10))
+            ui.tap(r, 14) { hideKeyboard(typed); got(ean) }
+            found.addView(r, ui.lp(top = 6))
+        }
+        val note = when {
+            more != null -> more
+            hits.isEmpty() && q.length >= 2 -> if (q.all { it.isDigit() }) "Nessun prodotto: premi Cerca per aprire questo codice" else "Nessun prodotto con questo nome"
+            else -> null
+        }
+        if (note != null) found.addView(ui.text(note, 13f, C.ON_NAVY_MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 12))
+    }
+    val lookup = Runnable {
+        val q = typed.text.toString().trim()
+        val n = ++asked
+        if (q.length < 2) { showFound(q, emptyList(), null); return@Runnable }
+        val local = catalog?.search(q, 15).orEmpty().map { Triple(it.ean, it.name, it.ean + " · DETERSIVI") }
+        showFound(q, local, "Cerco…")
+        io.execute {
+            val r = runCatching { api.searchProducts(q) }
+            main.post {
+                if (n != asked || !fullScreen) return@post
+                val far = r.getOrNull().orEmpty().filter { h -> local.none { it.first == h.ean } }
+                    .map { Triple(it.ean, it.name, listOf(it.ean, it.dept.lowercase().replaceFirstChar { c -> c.uppercase() }).filter { x -> x.isNotEmpty() }.joinToString(" · ")) }
+                showFound(q, local + far, if (r.isFailure && local.isEmpty()) "Senza connessione: si cerca solo nel catalogo DETERSIVI" else null)
+            }
+        }
+    }
+    typed.addTextChangedListener(object : android.text.TextWatcher {
+        override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+        override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+        override fun afterTextChanged(e: android.text.Editable?) { main.removeCallbacks(lookup); main.postDelayed(lookup, 300) }
+    })
+    typed.setOnEditorActionListener { _, _, _ ->
+        val q = typed.text.toString().trim()
+        if (q.length >= 4 && q.all { it.isDigit() }) got(q) else main.post(lookup)
+        true
+    }
     showFull(root, dark = true)
     window.statusBarColor = C.NAVY
     scanHook = { raw -> got(raw); true }
-    main.postDelayed({ if (!done && fullScreen) DataWedge.softScan(this) }, 350)
+    if (typing) {
+        searchMode(true)
+        typed.requestFocus()
+        typed.post { showKeyboard(typed) }
+    } else main.postDelayed({ if (!done && fullScreen) DataWedge.softScan(this) }, 350)
 }
 
 // ---------------------------------------------------------------- product card

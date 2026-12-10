@@ -19,12 +19,8 @@ shot() { sleep "${2:-5}"; adb shell am broadcast -a android.intent.action.CLOSE_
 start --es page home; sleep 8            # first start: pairs, downloads the catalog
 start --es page home;       shot 01-oggi
 start --es page orders;     shot 02-ordini
-start --es page orders --es open actions; shot 02b-ordine-azioni 5
-start --es page orders --es open book;    shot 02c-prenota-scarico 6
-start --es page orders --es open book2;   shot 02d-prenota-giorno 6
-start --es page orders --es open register; shot 02e-registra-arrivo 5
-adb shell input swipe 540 1700 540 700 400; shot 02f-registra-arrivo-sotto 2
 start --es page scanpage;   shot 01b-pagina-scansione 3
+start --es page scansearch; sleep 3; adb shell input text DASH; shot 01d-cerca-prodotto 4
 start --es page home --es scan 8000000000017; shot 01c-scheda-prodotto 6
 start --es page det;        shot 03-detersivi
 start --es page det --es scan 8000000000017; shot 04-scan-ordinabile 6
@@ -35,6 +31,7 @@ start --es page det --es scan 8000000000123; shot 08-scan-non-in-griglia 6
 start --es page det --es scan 8051234567890; shot 09-scan-sconosciuto 6
 start --es page instore --es scan 8000000000017; shot 04b-in-negozio 4
 start --es page list;       shot 10-lista
+start --es page listsearch; shot 10f-lista-cerca 4
 adb shell input swipe 540 1700 540 1100 400; shot 10d-lista-scorre 2
 adb shell input swipe 540 1100 540 1500 400; shot 10e-lista-risale 2
 start --es page send;       shot 10b-invia

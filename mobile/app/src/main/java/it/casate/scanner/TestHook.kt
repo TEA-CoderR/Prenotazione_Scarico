@@ -25,6 +25,8 @@ internal fun MainActivity.testHook(i: Intent?) {
         TestHook.open = i.getStringExtra("open")
         when (page) {
             "transfers" -> { tab = MainActivity.Tab.HOME; showTransfers() }
+            "scansearch" -> { tab = MainActivity.Tab.HOME; render(); showScanPage(typing = true); return }
+            "listsearch" -> { tab = MainActivity.Tab.LIST; render(); main.postDelayed({ finder?.openSearch() }, 600); return }
             "history" -> { tab = MainActivity.Tab.SCAN; openHistory() }
             "send" -> { tab = MainActivity.Tab.LIST; render(); showSend() }
             "thread" -> { tab = MainActivity.Tab.REQUESTS; render(); list.server?.requests?.firstOrNull()?.let { openThread(it) } }

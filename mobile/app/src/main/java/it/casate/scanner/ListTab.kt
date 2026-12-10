@@ -43,14 +43,12 @@ internal fun MainActivity.listTab(): View {
         ui.tap(pill, 999) { go(MainActivity.Tab.TASKS) }
         hd.addView(pill, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 8))
     }
-    // search (opens the list's search field) — same as the round button at the bottom right
-    val sr = searchRow { finder?.openSearch() }
-    hd.addView(sr, ui.lp(top = 12))
+    // search: only the round button at the bottom right (2026-12-10, the store: one search button is enough, more room)
     head.addView(hd)
 
     val find = Finder(this, "list").also { finder = it }
     val body = ui.col()
-    // the header scrolls away with the list (more lines on the screen); the search stays pinned on top
+    // the header scrolls away with the list (more lines on the screen)
     body.addView(head)
     val chk = checks()
     val warn = chk.associateBy { it.line.ean }
@@ -118,31 +116,9 @@ internal fun MainActivity.listTab(): View {
     val stage = FrameLayout(this)
     stage.addView(find.host(sv), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
-    // pinned search: slides in from the top once the header has scrolled away
-    val pin = ui.col()
-    pin.setBackgroundColor(C.CANVAS)
-    pin.setPadding(ui.dp(18), ui.dp(10), ui.dp(18), ui.dp(10))
-    pin.elevation = ui.dpf(4f)
-    pin.addView(searchRow { finder?.openSearch() })
-    pin.visibility = View.INVISIBLE
-    stage.addView(pin, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
-    var pinned = false
     // just built (page redrawn, position restored): no animation, it is already where it was
     val born = android.os.SystemClock.uptimeMillis()
     fun fresh() = android.os.SystemClock.uptimeMillis() - born < 500
-    fun pinTo(on: Boolean) {
-        if (on == pinned) return
-        pinned = on
-        pin.animate().cancel()
-        if (fresh()) { pin.visibility = if (on) View.VISIBLE else View.INVISIBLE; pin.translationY = 0f; pin.alpha = 1f; return }
-        if (on) {
-            pin.visibility = View.VISIBLE
-            if (pin.height > 0) pin.translationY = -pin.height.toFloat()
-            pin.alpha = 0f
-            pin.animate().translationY(0f).alpha(1f).setDuration(200).setInterpolator(EASE_OUT).start()
-        } else pin.animate().translationY(-pin.height.toFloat()).alpha(0f).setDuration(160).setInterpolator(EASE_OUT)
-            .withEndAction { if (!pinned) pin.visibility = View.INVISIBLE }.start()
-    }
 
     // dark bar (design «Rivedi e invia · 74 colli»): its text says the state of the list.
     // Floats over the list: full at the top and at the end of the list, a small pill on the right while scrolling.
@@ -216,11 +192,6 @@ internal fun MainActivity.listTab(): View {
     sendSmall?.let { s0 -> bar.post { shrink(s0, quick = true) } }
     var acc = 0
     find.onScroll = { y, dy ->
-        // where the search field of the header is in the list (it passed the top = pin it)
-        var top = sr.top
-        var p = sr.parent as View
-        while (p !== body) { top += p.top; p = p.parent as View }
-        pinTo(y > top + sr.height / 2)
         val end = !sv.canScrollVertically(1)
         if ((dy > 0) != (acc > 0)) acc = 0
         acc += dy
@@ -238,19 +209,6 @@ internal fun MainActivity.listTab(): View {
 /** Small state of the bar kept between redraws of the page (null = not decided yet). */
 private var sendSmall: Boolean? = null
 private val EASE_OUT = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
-
-/** «Cerca nome o codice» (opens the search of the list). */
-private fun MainActivity.searchRow(onTap: () -> Unit): View {
-    val sr = ui.row()
-    sr.background = ui.bg(C.CARD, 16, C.LINE)
-    sr.setPadding(ui.dp(14), 0, ui.dp(8), 0)
-    sr.minimumHeight = ui.dp(48)
-    sr.addView(ui.icon(Icons.SEARCH, C.MUTED, 18, 2.2f))
-    sr.addView(ui.text("Cerca nome o codice", 15f, C.FAINT).oneLine(), ui.lp(w = 0, weight = 1f, start = 10))
-    sr.addView(ui.iconBadge(Icons.SCAN, C.BLUE_SOFT, C.BLUE_INK, 34, 18, 2.2f), ui.fixed(34, 34))
-    ui.tap(sr, 16) { onTap() }
-    return sr
-}
 
 /** One line: photo, name, what it is (or why to check it), − n + in place. Tap = its card. */
 private fun MainActivity.lineRow(l: Line, warn: MainActivity.Check?): View {
