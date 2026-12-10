@@ -222,7 +222,15 @@ internal class Finder(private val a: MainActivity, private val key: String) {
             else if (field.text.isNotEmpty()) { field.setText(""); field.requestFocus() } else close()
         }
         pill.addView(clear, FrameLayout.LayoutParams(ui.dp(36), ui.dp(36), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = ui.dp(6) })
-        ui.tap(pill, if (docked) 14 else 999) { if (!open) expand() else { field.requestFocus(); a.showKeyboard(field) } }
+        ui.tap(pill, if (docked) 14 else 999) {
+            if (!open) expand()
+            else if (docked) {
+                // compact (only the magnifier): the field has no width yet and a view without size takes no focus,
+                // so the row is laid out wide first, then the field gets the focus
+                onFocus?.invoke(true)
+                pill.post { field.requestFocus(); a.showKeyboard(field) }
+            } else { field.requestFocus(); a.showKeyboard(field) }
+        }
         return pill
     }
 

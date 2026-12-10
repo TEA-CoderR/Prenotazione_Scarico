@@ -657,6 +657,7 @@ class MainActivity : Activity() {
     }
 
     internal fun refreshCatalog(manual: Boolean) {
+        if (io.isShutdown) return          // the page was closed meanwhile (a late post after onDestroy)
         io.execute {
             val r = runCatching { api.refreshCatalog() }
             val loaded = if (r.getOrNull() == true || catalog == null) api.loadCatalog() else catalog

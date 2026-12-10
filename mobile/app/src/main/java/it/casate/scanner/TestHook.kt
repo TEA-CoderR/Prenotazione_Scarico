@@ -138,6 +138,7 @@ internal fun MainActivity.testHook(i: Intent?) {
         io.execute {
             val ok = runCatching { api.pair("TEST") }.isSuccess
             main.post {
+                if (isDestroyed) return@post                   // restarted meanwhile (the next shot)
                 if (!ok) return@post toast("Test: pairing failed")
                 refreshCatalog(false)
                 sync(quiet = true)
