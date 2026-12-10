@@ -539,6 +539,8 @@ export const storeTransferEvent = pgTable("store_transfer_event", {
 // ------------------------------------------------------------------ product card of the scanner (0015)
 /** Stock by store code ("0".."5") in pieces. */
 export type ProductStock = Record<string, number>;
+/** {store: {m: monthly quantities, oldest first (the last = product_info.sales_month), d30: sold in the last 30 days}} */
+export type ProductSales = Record<string, { m: number[]; d30: number }>;
 
 export const productInfo = pgTable("product_info", {
   ean: text("ean").primaryKey(),
@@ -552,5 +554,7 @@ export const productInfo = pgTable("product_info", {
   stock: jsonb("stock").$type<ProductStock>().notNull().default({}),
   upload: text("upload").notNull(),
   dataDate: text("data_date"),
+  sales: jsonb("sales").$type<ProductSales>(),
+  salesMonth: text("sales_month"),
   updatedAt: tstz("updated_at").notNull().defaultNow(),
 });

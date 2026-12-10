@@ -4,7 +4,7 @@ import { putProductsPart } from "@/lib/products";
 import { bookingErrorResponse } from "../../errors";
 import { requireErp } from "../auth";
 
-// POST /api/erp/products {upload, part, parts, dataDate, rows: [[ean, code, name, dept, supplier, price, promo, promoEnd, {store: pieces}]]}
+// POST /api/erp/products {upload, part, parts, dataDate, salesMonth?, rows: [[ean, code, name, dept, supplier, price, promo, promoEnd, {store: pieces}, {store: {m: [monthly sales], d30}}?]]}
 // The daily product table of the scanners' «Scheda prodotto», in parts; the last part drops products not sent.
 export async function POST(request: NextRequest) {
   const denied = await requireErp(request);

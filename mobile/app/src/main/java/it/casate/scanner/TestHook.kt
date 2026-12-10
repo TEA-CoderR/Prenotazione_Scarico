@@ -7,7 +7,7 @@ import android.content.Intent
  *   adb shell am start -S -n it.casate.scanner.test/it.casate.scanner.MainActivity \
  *     --es pairUrl http://127.0.0.1:8080 --es page home [--es scan 8000000000017]
  * pairUrl: the platform to pair with (the fake one of mobile/shots/server.py), once.
-  * page: scansearch · searchrecent · detsearch · listclosing · listsearch · send · sendconfirm · sent · thread · instore (+scan) · pick / treceive (+scan = EANs, comma) · tddt · home · orders · suppliers · det · scan · list · tasks · requests · history · volantino · transfers
+  * page: scansearch · searchrecent · detsearch · listclosing · listsearch · send · sendconfirm · sent · thread · instore (+scan) · prodsales (+scan) · pick / treceive (+scan = EANs, comma) · tddt · home · orders · suppliers · det · scan · list · tasks · requests · history · volantino · transfers
  * scan: a barcode, as if scanned (opens the item card) once the catalog is there.
  * In the real app (isTest = false) this does nothing.
  */
@@ -71,6 +71,15 @@ internal fun MainActivity.testHook(i: Intent?) {
                         // scan = EANs (comma separated) read on the page, one after the other
                         scan?.split(',')?.forEachIndexed { k, e -> main.postDelayed({ onScan(e.trim()) }, 300L + 150L * k) }
                     }
+                }
+                return
+            }
+            "prodsales" -> {
+                // the month-by-month sales of any product (published sales, not the DETERSIVI catalog)
+                val e = scan ?: ""
+                io.execute {
+                    val c = runCatching { api.fetchProduct(e) }.getOrNull()
+                    main.post { c?.let { Products.storeInfo(it) }?.let { showInStore(e, c.name, it, null, salesOnly = true) { render() } } }
                 }
                 return
             }

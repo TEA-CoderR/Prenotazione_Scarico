@@ -13,7 +13,7 @@ import android.widget.ScrollView
  *  · Arrivi: deliveries of the last 12 months (date · from whom · pieces; only from 08/01/2025)
  *  · Venduti al mese: the last 12 months
  */
-internal fun MainActivity.showInStore(ean: String, name: String, info: StoreInfo, pack: Double?, back: () -> Unit) {
+internal fun MainActivity.showInStore(ean: String, name: String, info: StoreInfo, pack: Double?, salesOnly: Boolean = false, back: () -> Unit) {
     countBack = back
     var allArrivals = false
     lateinit var draw: () -> Unit
@@ -25,7 +25,7 @@ internal fun MainActivity.showInStore(ean: String, name: String, info: StoreInfo
         body.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(20))
 
         // stock
-        val st = card("GIACENZA", catalog?.dataDate?.takeIf { it.length == 10 }?.let { "dati del ${it.substring(8, 10)}/${it.substring(5, 7)}" })
+        val st = card("GIACENZA", (if (salesOnly) null else catalog?.dataDate)?.takeIf { it.length == 10 }?.let { "dati del ${it.substring(8, 10)}/${it.substring(5, 7)}" })
         val big = ui.row(Gravity.BOTTOM)
         val stock = info.stock ?: 0.0
         big.addView(ui.num(n(stock), 32f, if (stock <= 0) C.RED_INK else C.INK))
@@ -44,79 +44,86 @@ internal fun MainActivity.showInStore(ean: String, name: String, info: StoreInfo
         }
         val (sold, approx) = info.sold(soldDays)
         cell("Venduti $soldDays gg", (if (approx && sold != null) "~" else "") + n(Math.round(sold ?: 0.0).toDouble()))
-        cell("Ultima vendita", when (val d = info.lastSaleDays) { null -> "–"; 0 -> "oggi"; 1 -> "ieri"; else -> "$d gg fa" })
-        val tb = info.transitBoxes ?: 0.0
-        cell("In arrivo", if (tb > 0) "${n(tb)} ${colli(tb.toInt())}" else "–", if (tb > 0) C.BLUE else C.INK)
+        if (salesOnly) {
+            // any product (published sales): no last sale / on the way / arrivals yet
+            cell("Ultimi 12 mesi", n((info.months ?: emptyList()).sum()))
+            info.prev?.let { cell("Un anno prima", n(it.sum())) }
+        } else {
+            cell("Ultima vendita", when (val d = info.lastSaleDays) { null -> "–"; 0 -> "oggi"; 1 -> "ieri"; else -> "$d gg fa" })
+            val tb = info.transitBoxes ?: 0.0
+            cell("In arrivo", if (tb > 0) "${n(tb)} ${colli(tb.toInt())}" else "–", if (tb > 0) C.BLUE else C.INK)
+        }
         st.addView(kv, ui.lp(top = 10))
         body.addView(st)
+        if (!salesOnly) {
+            // stock check from the last delivery
+            val chk = card("CONTROLLA LA GIACENZA", null)
+            val since = InStore.since(info)
+            val rep = list.report(ean)
+            if (since != null) {
+                fun line(l: String, v: String, bold: Boolean = false, fg: Int = C.INK) {
+                    val r = ui.row()
+                    r.setPadding(0, ui.dp(3), 0, ui.dp(3))
+                    r.addView(ui.text(l, 14f, if (bold) C.INK else C.MUTED, if (bold) ui.bold else ui.medium), ui.lp(w = 0, weight = 1f))
+                    r.addView(ui.num(v, 15f, fg))
+                    chk.addView(r)
+                }
+                line("Arrivati il ${since.day} · ${since.from}", "+" + n(since.arrived), fg = C.GREEN_INK)
+                line("Venduti da allora", "−" + n(since.sold))
+                chk.addView(ui.divider(), ui.lp(top = 4))
+                line("A sistema adesso", n(since.system) + " pz", bold = true)
+                val hint = when {
+                    since.system > since.arrived - since.sold + 0.5 -> "Prima dell'ultimo arrivo ne avevi già: a sistema sono ${n(since.system)}. Sullo scaffale ne vedi di meno? Contali."
+                    else -> "Sullo scaffale ne vedi di meno (o di più)? Contali e segnalalo all'ufficio."
+                }
+                chk.addView(ui.text(hint, 12f, C.MUTED).lines(3), ui.lp(top = 6))
+            } else {
+                chk.addView(ui.text("Nessun arrivo registrato negli ultimi 12 mesi: a sistema ${n(stock)} pz.", 13f, C.MUTED).lines(2))
+            }
+            if (rep != null) {
+                val t = when (rep.status) {
+                    "open" -> "Hai segnalato ${rep.counted} pz il ${dayTime(rep.createdAt)} · l'ufficio deve correggere"
+                    "fixed" -> "Corretto dall'ufficio: ${rep.counted} pz (contati il ${dayTime(rep.createdAt)})"
+                    else -> "Segnalazione del ${dayTime(rep.createdAt)} non accettata" + (if (rep.answer.isNotEmpty()) ": ${rep.answer}" else "")
+                }
+                chk.addView(ui.text(t, 12f, if (rep.status == "rejected") C.RED_INK else C.BLUE_INK, ui.bold).lines(3), ui.lp(top = 6))
+            }
+            if (rep?.status != "open") {
+                val b = ui.outline("Conta e segnala la giacenza", C.BLUE_INK, 0xFFC6D5FF.toInt()) {
+                    showCount(ean, name, info, after = { c -> toast("Giacenza segnalata: $c pz"); showInStore(ean, name, info, pack, back = back) },
+                        back = { showInStore(ean, name, info, pack, back = back) })
+                }
+                chk.addView(b, ui.lp(top = 10, h = ui.dp(44)))
+            }
+            body.addView(chk, ui.lp(top = 10))
 
-        // stock check from the last delivery
-        val chk = card("CONTROLLA LA GIACENZA", null)
-        val since = InStore.since(info)
-        val rep = list.report(ean)
-        if (since != null) {
-            fun line(l: String, v: String, bold: Boolean = false, fg: Int = C.INK) {
+            // deliveries
+            val arr = card("ARRIVI", "ultimi 12 mesi")
+            if (info.arrivals.isEmpty()) arr.addView(ui.text("Nessun arrivo registrato", 13f, C.MUTED))
+            val shown = if (allArrivals) info.arrivals else info.arrivals.take(3)
+            for ((i, a) in shown.withIndex()) {
+                if (i > 0) arr.addView(ui.divider())
                 val r = ui.row()
-                r.setPadding(0, ui.dp(3), 0, ui.dp(3))
-                r.addView(ui.text(l, 14f, if (bold) C.INK else C.MUTED, if (bold) ui.bold else ui.medium), ui.lp(w = 0, weight = 1f))
-                r.addView(ui.num(v, 15f, fg))
-                chk.addView(r)
+                r.setPadding(0, ui.dp(8), 0, ui.dp(8))
+                r.addView(ui.num(a.dayText, 13f), ui.lp(w = ui.dp(70)))
+                val c = ui.col()
+                c.addView(ui.text(a.from.ifEmpty { "–" }, 13f, C.INK, ui.medium).oneLine())
+                c.addView(ui.text(if (a.transfer) "Trasferimento" else "Fornitore", 11f, C.MUTED).oneLine())
+                r.addView(c, ui.lp(w = 0, weight = 1f))
+                val boxes = pk?.let { if (a.qty >= it && a.qty % it == 0.0) " · ${n(a.qty / it)} ${colli((a.qty / it).toInt())}" else null } ?: ""
+                r.addView(ui.num("+" + n(a.qty) + " pz", 14f, C.GREEN_INK))
+                if (boxes.isNotEmpty()) r.addView(ui.text(boxes, 11f, C.MUTED))
+                arr.addView(r)
             }
-            line("Arrivati il ${since.day} · ${since.from}", "+" + n(since.arrived), fg = C.GREEN_INK)
-            line("Venduti da allora", "−" + n(since.sold))
-            chk.addView(ui.divider(), ui.lp(top = 4))
-            line("A sistema adesso", n(since.system) + " pz", bold = true)
-            val hint = when {
-                since.system > since.arrived - since.sold + 0.5 -> "Prima dell'ultimo arrivo ne avevi già: a sistema sono ${n(since.system)}. Sullo scaffale ne vedi di meno? Contali."
-                else -> "Sullo scaffale ne vedi di meno (o di più)? Contali e segnalalo all'ufficio."
+            if (info.arrivals.size > 3) {
+                val more = ui.text(if (allArrivals) "Mostra meno" else "Tutti gli arrivi (${info.arrivals.size}) ›", 13f, C.BLUE, ui.bold)
+                more.setPadding(0, ui.dp(8), 0, ui.dp(2))
+                ui.tap(more, 8) { allArrivals = !allArrivals; draw() }
+                arr.addView(more)
             }
-            chk.addView(ui.text(hint, 12f, C.MUTED).lines(3), ui.lp(top = 6))
-        } else {
-            chk.addView(ui.text("Nessun arrivo registrato negli ultimi 12 mesi: a sistema ${n(stock)} pz.", 13f, C.MUTED).lines(2))
+            arr.addView(ui.text("Registro arrivi dal 08/01/2025", 11f, C.FAINT), ui.lp(top = 6))
+            body.addView(arr, ui.lp(top = 10))
         }
-        if (rep != null) {
-            val t = when (rep.status) {
-                "open" -> "Hai segnalato ${rep.counted} pz il ${dayTime(rep.createdAt)} · l'ufficio deve correggere"
-                "fixed" -> "Corretto dall'ufficio: ${rep.counted} pz (contati il ${dayTime(rep.createdAt)})"
-                else -> "Segnalazione del ${dayTime(rep.createdAt)} non accettata" + (if (rep.answer.isNotEmpty()) ": ${rep.answer}" else "")
-            }
-            chk.addView(ui.text(t, 12f, if (rep.status == "rejected") C.RED_INK else C.BLUE_INK, ui.bold).lines(3), ui.lp(top = 6))
-        }
-        if (rep?.status != "open") {
-            val b = ui.outline("Conta e segnala la giacenza", C.BLUE_INK, 0xFFC6D5FF.toInt()) {
-                showCount(ean, name, info, after = { c -> toast("Giacenza segnalata: $c pz"); showInStore(ean, name, info, pack, back) },
-                    back = { showInStore(ean, name, info, pack, back) })
-            }
-            chk.addView(b, ui.lp(top = 10, h = ui.dp(44)))
-        }
-        body.addView(chk, ui.lp(top = 10))
-
-        // deliveries
-        val arr = card("ARRIVI", "ultimi 12 mesi")
-        if (info.arrivals.isEmpty()) arr.addView(ui.text("Nessun arrivo registrato", 13f, C.MUTED))
-        val shown = if (allArrivals) info.arrivals else info.arrivals.take(3)
-        for ((i, a) in shown.withIndex()) {
-            if (i > 0) arr.addView(ui.divider())
-            val r = ui.row()
-            r.setPadding(0, ui.dp(8), 0, ui.dp(8))
-            r.addView(ui.num(a.dayText, 13f), ui.lp(w = ui.dp(70)))
-            val c = ui.col()
-            c.addView(ui.text(a.from.ifEmpty { "–" }, 13f, C.INK, ui.medium).oneLine())
-            c.addView(ui.text(if (a.transfer) "Trasferimento" else "Fornitore", 11f, C.MUTED).oneLine())
-            r.addView(c, ui.lp(w = 0, weight = 1f))
-            val boxes = pk?.let { if (a.qty >= it && a.qty % it == 0.0) " · ${n(a.qty / it)} ${colli((a.qty / it).toInt())}" else null } ?: ""
-            r.addView(ui.num("+" + n(a.qty) + " pz", 14f, C.GREEN_INK))
-            if (boxes.isNotEmpty()) r.addView(ui.text(boxes, 11f, C.MUTED))
-            arr.addView(r)
-        }
-        if (info.arrivals.size > 3) {
-            val more = ui.text(if (allArrivals) "Mostra meno" else "Tutti gli arrivi (${info.arrivals.size}) ›", 13f, C.BLUE, ui.bold)
-            more.setPadding(0, ui.dp(8), 0, ui.dp(2))
-            ui.tap(more, 8) { allArrivals = !allArrivals; draw() }
-            arr.addView(more)
-        }
-        arr.addView(ui.text("Registro arrivi dal 08/01/2025", 11f, C.FAINT), ui.lp(top = 6))
-        body.addView(arr, ui.lp(top = 10))
 
         // monthly sales
         val months = info.months

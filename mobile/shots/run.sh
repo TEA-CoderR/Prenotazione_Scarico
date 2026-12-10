@@ -23,6 +23,9 @@ start --es page scanpage;   shot 01b-pagina-scansione 3
 start --es page scansearch; sleep 3; adb shell input text DASH; shot 01d-cerca-prodotto 4
 start --es page searchrecent; shot 01e-cerca-recenti 3
 start --es page home --es scan 8000000000017; shot 01c-scheda-prodotto 6
+start --es page home --es scan 8003670000015; shot 01f-scheda-altro-prodotto 6
+start --es page home --es scan 8003670000015; sleep 6; adb shell input swipe 540 1600 540 600 300; shot 01g-scheda-altro-sotto 2
+start --es page prodsales --es scan 8003670000015; shot 01h-vendite-altro-prodotto 6
 start --es page det;        shot 03-detersivi
 start --es page detsearch;  sleep 3; adb shell input text DASH; shot 03b-detersivi-cerca 4
 start --es page det --es scan 8000000000017; shot 04-scan-ordinabile 6

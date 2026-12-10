@@ -14,7 +14,13 @@ import { normEan } from "@/lib/store-lists";
 
 export const MAX_ROWS_PER_PART = 5000;
 const num = z.number().finite().min(0).max(100_000).nullable();
-/** [ean, code, name, dept, supplier, price, promo, promoEnd, {store: pieces}] */
+const qty = z.number().finite().min(-100_000).max(1_000_000);
+/** {store: {m: monthly quantities, oldest first; d30: the last 30 days}} (2026-12-10); null / missing = nothing sold */
+const sales = z
+  .record(z.string().regex(/^\d{1,2}$/), z.object({ m: z.array(qty).min(1).max(36), d30: qty }))
+  .nullable()
+  .optional();
+/** [ean, code, name, dept, supplier, price, promo, promoEnd, {store: pieces}, {store: {m, d30}}?] */
 const row = z.tuple([
   z.string().trim().regex(/^\d{1,20}$/),
   z.string().trim().max(40),
@@ -24,13 +30,16 @@ const row = z.tuple([
   num,
   num,
   z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
-  z.record(z.string().regex(/^\d{1,2}$/), z.number().finite().min(-100_000).max(1_000_000)),
+  z.record(z.string().regex(/^\d{1,2}$/), qty),
+  sales,
 ]);
 const partSchema = z.object({
   upload: z.string().trim().min(6).max(60),
   part: z.number().int().min(0),
   parts: z.number().int().min(1).max(200),
   dataDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null),
+  /** the last month of the rows' sales ("YYYY-MM"); without it the sales are not kept */
+  salesMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).nullable().default(null),
   rows: z.array(row).max(MAX_ROWS_PER_PART),
 });
 
@@ -53,6 +62,8 @@ export async function putProductsPart(db: Db, raw: unknown, now = new Date()) {
       promo: r[6],
       promoEnd: r[7],
       stock: r[8],
+      sales: p.salesMonth && r[9] && Object.keys(r[9]).length ? r[9] : null,
+      salesMonth: p.salesMonth,
       upload: p.upload,
       dataDate: p.dataDate,
       updatedAt: now,
@@ -72,6 +83,8 @@ export async function putProductsPart(db: Db, raw: unknown, now = new Date()) {
             promo: sql`excluded.promo`,
             promoEnd: sql`excluded.promo_end`,
             stock: sql`excluded.stock`,
+            sales: sql`excluded.sales`,
+            salesMonth: sql`excluded.sales_month`,
             upload: sql`excluded.upload`,
             dataDate: sql`excluded.data_date`,
             updatedAt: sql`excluded.updated_at`,
@@ -98,16 +111,23 @@ export async function productCard(db: Db, rawEan: string, storeCode: number | nu
   if (!/^\d{1,20}$/.test(rawEan.trim())) throw new BookingError("VALIDATION", "Codice a barre non valido");
   const [p] = await db.select().from(productInfo).where(eq(productInfo.ean, normEan(rawEan)));
   if (!p) return null;
-  const codes = Object.keys(p.stock).map(Number);
+  const codes = [...new Set([...Object.keys(p.stock), ...Object.keys(p.sales ?? {})])].map(Number);
   const names = codes.length
     ? await db
         .select({ code: entity.code, name: entity.name })
         .from(entity)
         .where(and(inArray(entity.code, codes), eq(entity.isActive, true)))
     : [];
-  const stock = codes
-    .map((c) => ({ code: c, name: names.find((n) => n.code === c)?.name ?? (c === 0 ? "Magazzino" : `Negozio ${c}`), qty: p.stock[String(c)], mine: c === storeCode }))
-    .sort((a, b) => Number(b.mine) - Number(a.mine) || a.code - b.code);
+  const nameOf = (c: number) => names.find((n) => n.code === c)?.name ?? (c === 0 ? "Magazzino" : `Negozio ${c}`);
+  const order = (a: { code: number; mine: boolean }, b: { code: number; mine: boolean }) => Number(b.mine) - Number(a.mine) || a.code - b.code;
+  const stock = Object.keys(p.stock)
+    .map(Number)
+    .map((c) => ({ code: c, name: nameOf(c), qty: p.stock[String(c)], mine: c === storeCode }))
+    .sort(order);
+  // Monthly sales of every store (oldest first, the last = salesMonth); empty when the program did not send them.
+  const sales = Object.entries(p.sales ?? {})
+    .map(([k, v]) => ({ code: Number(k), name: nameOf(Number(k)), months: v.m, d30: v.d30, mine: Number(k) === storeCode }))
+    .sort(order);
   return {
     ean: p.ean,
     code: p.code,
@@ -118,6 +138,8 @@ export async function productCard(db: Db, rawEan: string, storeCode: number | nu
     promo: p.promo,
     promoEnd: p.promoEnd,
     stock,
+    sales,
+    salesMonth: sales.length ? p.salesMonth : null,
     dataDate: p.dataDate,
     updatedAt: p.updatedAt,
   };

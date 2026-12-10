@@ -153,6 +153,26 @@ def arrivals():
                        o(6, "BMS", day(-4), "partial", is_open=False, rec={"result": "partial", "byName": "Marco", "at": iso(NOW - timedelta(days=4))})]}
 
 
+def product_sales(d30s, mine, codes=(3, 1, 2, 4, 5), names=("SAN FILIPPO", "FOIANO", "MARLIA", "SAN MARCO", "SAN CONCORDIO")):
+    """24 months (oldest first, the last = this month so far) per store; a store sells about d30 a month."""
+    out = []
+    for code, name, d, me in zip(codes, names, d30s, mine):
+        months = [max(0, round(d * (0.7 + 0.5 * ((k * 7 + code) % 5) / 4) * (1.4 if k % 12 in (5, 6, 11) else 1))) for k in range(24)]
+        months[-1] = round(d * TODAY.day / 30)
+        out.append({"code": code, "name": name, "months": months, "d30": d, "mine": me})
+    return out
+
+
+def other_product():
+    """Any product outside DETERSIVI (the store scans it on the home): price, stock and sales of every store."""
+    return {"ean": "8003670000015", "code": "209311", "name": "TELO MICROFIBRA CUCINA 3 PZ", "dept": "CASALINGHI", "supplier": "DOPLA",
+            "price": 3.99, "promo": None, "promoEnd": None, "dataDate": (TODAY - timedelta(days=1)).isoformat(),
+            "stock": [{"code": 3, "name": "SAN FILIPPO", "qty": 7, "mine": True}, {"code": 1, "name": "FOIANO", "qty": 12, "mine": False},
+                      {"code": 2, "name": "MARLIA", "qty": 31, "mine": False}, {"code": 4, "name": "SAN MARCO", "qty": 0, "mine": False},
+                      {"code": 5, "name": "SAN CONCORDIO", "qty": 4, "mine": False}],
+            "sales": product_sales([11, 18, 25, 0, 3], [True, False, False, False, False]), "salesMonth": TODAY.strftime("%Y-%m")}
+
+
 class H(BaseHTTPRequestHandler):
     def send(self, obj, status=200):
         b = json.dumps(obj).encode()
@@ -178,7 +198,10 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/scanner/arrivals":
             return self.send(arrivals())
         if p == "/api/scanner/product":
-            return self.send({"ean": "8000000000017", "code": "173783", "name": "SVELTO PIATTI LIMONE 1L", "dept": "DETERSIVI", "supplier": "MEGA CASH",
+            if "ean=8003670000015" in self.path:
+                return self.send(other_product())
+            return self.send({"salesMonth": TODAY.strftime("%Y-%m"), "sales": product_sales([14, 30, 9, 6, 2], [True, False, False, False, False]),
+                              "ean": "8000000000017", "code": "173783", "name": "SVELTO PIATTI LIMONE 1L", "dept": "DETERSIVI", "supplier": "MEGA CASH",
                               "price": 2.49, "promo": 1.99, "promoEnd": (TODAY + timedelta(days=6)).isoformat(), "dataDate": (TODAY - timedelta(days=1)).isoformat(),
                               "stock": [{"code": 3, "name": "SAN FILIPPO", "qty": 14, "mine": True}, {"code": 0, "name": "BMS", "qty": 120, "mine": False},
                                         {"code": 1, "name": "FOIANO", "qty": 6, "mine": False}, {"code": 2, "name": "MARLIA", "qty": 0, "mine": False},

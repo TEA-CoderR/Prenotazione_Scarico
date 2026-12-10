@@ -45,6 +45,41 @@ describe.skipIf(!url)("scanner product card (PostgreSQL)", () => {
     expect(p!.stock[0].name).toBe("SAN FILIPPO");
   });
 
+  it("keeps the monthly sales of every store when the program sends them", async () => {
+    const months = (n: number) => ({ m: [...Array(23).fill(0), n], d30: n + 1 });
+    await putProductsPart(db, {
+      upload: "up-sales-1",
+      part: 0,
+      parts: 1,
+      salesMonth: "2026-12",
+      rows: [
+        [...row("8001090000101", "SVELTO 1 L", { "3": 4 }), { "1": months(7), "3": months(2) }],
+        [...row("8001090000102", "SVELTO 2 L", { "3": 1 }), null],
+        row("8001090000103", "SVELTO 3 L", {}),
+      ],
+    });
+    const p = await productCard(db, "8001090000101", 3);
+    expect(p!.salesMonth).toBe("2026-12");
+    expect(p!.sales.map((s) => [s.code, s.months[23], s.d30, s.mine])).toEqual([
+      [3, 2, 3, true],
+      [1, 7, 8, false],
+    ]);
+    expect(p!.sales[1].name).not.toBe("");
+    for (const ean of ["8001090000102", "8001090000103"]) {
+      const q = await productCard(db, ean, 3);
+      expect([q!.sales, q!.salesMonth]).toEqual([[], null]);
+    }
+    // sales without the month they end in are not kept; a wrong month is refused
+    await putProductsPart(db, { upload: "up-sales-2", part: 0, parts: 1, rows: [[...row("8001090000101", "SVELTO 1 L", {}), { "1": months(7) }]] });
+    expect((await productCard(db, "8001090000101", 3))!.sales).toEqual([]);
+    await expect(
+      putProductsPart(db, { upload: "up-sales-3", part: 0, parts: 1, salesMonth: "2026-13", rows: [row("8001090000101", "X", {})] }),
+    ).rejects.toBeInstanceOf(BookingError);
+    await expect(
+      putProductsPart(db, { upload: "up-sales-4", part: 0, parts: 1, salesMonth: "2026-12", rows: [[...row("8001090000101", "X", {}), { "1": { m: [], d30: 0 } }]] }),
+    ).rejects.toBeInstanceOf(BookingError);
+  });
+
   it("refuses broken rows and barcodes", async () => {
     await expect(putProductsPart(db, { upload: "up-000003", part: 0, parts: 1, rows: [["abc", "", "", "", "", null, null, null, {}]] })).rejects.toBeInstanceOf(BookingError);
     await expect(productCard(db, "12a", 3)).rejects.toBeInstanceOf(BookingError);

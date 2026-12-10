@@ -15,7 +15,6 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import org.json.JSONObject
 
 /**
  * Scanning outside a module (2026-12-08): every module shows its own scan result (DETERSIVI = the DETERSIVI card);
@@ -24,23 +23,6 @@ import org.json.JSONObject
  * DETERSIVI catalog gives this store's numbers). The raised «Scansiona» button opens the scan page and starts the
  * scanner like the yellow key.
  */
-data class ProductHit(val ean: String, val code: String, val name: String, val dept: String)
-data class StoreQty(val code: Int, val name: String, val qty: Double, val mine: Boolean)
-data class ProductCard(val ean: String, val code: String, val name: String, val dept: String, val supplier: String,
-                       val price: Double?, val promo: Double?, val promoEnd: String?, val stock: List<StoreQty>, val dataDate: String?)
-
-object Products {
-    private fun dbl(o: JSONObject, k: String): Double? = if (o.isNull(k) || !o.has(k)) null else o.optDouble(k).takeIf { !it.isNaN() }
-    fun parse(o: JSONObject): ProductCard {
-        val a = o.optJSONArray("stock")
-        val st = (0 until (a?.length() ?: 0)).mapNotNull { a!!.optJSONObject(it) }.map {
-            StoreQty(it.optInt("code"), it.optString("name"), it.optDouble("qty", 0.0), it.optBoolean("mine"))
-        }
-        return ProductCard(o.optString("ean"), o.optString("code"), o.optString("name"), o.optString("dept"), o.optString("supplier"),
-            dbl(o, "price"), dbl(o, "promo"), o.optString("promoEnd").ifEmpty { null }, st, o.optString("dataDate").ifEmpty { null })
-    }
-}
-
 /** The modules' own pages: a scan there opens that module's result. */
 internal fun MainActivity.inDetersivi() = tab == MainActivity.Tab.SCAN || tab == MainActivity.Tab.LIST || tab == MainActivity.Tab.TASKS ||
     tab == MainActivity.Tab.VOLANTINO || tab == MainActivity.Tab.HISTORY
@@ -363,6 +345,11 @@ internal fun MainActivity.showProduct(raw: String) {
             val nm = ui.col()
             nm.addView(ui.text(s.name, 15f, C.INK, if (s.mine) ui.bold else ui.medium).oneLine())
             if (s.mine) nm.addView(ui.text("Questo negozio", 11f, C.BLUE_INK, ui.bold).oneLine())
+            // pieces sold there in the last 30 days (every product, 2026-12-10: is it worth asking them for some?)
+            card?.takeIf { it.salesMonth != null }?.let { c ->
+                val d = c.sales.firstOrNull { it.code == s.code }?.d30 ?: 0.0
+                nm.addView(ui.text("venduti 30 gg: ${n(d)}", 11f, C.MUTED).oneLine(), ui.lp(top = 1))
+            }
             r.addView(nm, ui.lp(w = ui.dp(128)))
             // bar
             val track = FrameLayout(this)
@@ -378,7 +365,20 @@ internal fun MainActivity.showProduct(raw: String) {
         }
         body.addView(sc, ui.lp(top = 8))
 
-        // this store: sold, on the way
+        // this store: sold, on the way (DETERSIVI: the catalog; any other product: the published sales, 2026-12-10)
+        val local = info ?: card?.let { Products.storeInfo(it) }
+        if (info == null && local != null) {
+            val m = local.months.orEmpty()
+            val st = ui.stats(listOfNotNull(
+                local.sold30?.let { Stat("Venduti 30 gg", n(it), "pz") },
+                Stat("Ultimi 12 mesi", n(m.sum()), "pz"),
+                InStore.monthAvg(m)?.let { Stat("Media al mese", n(Math.round(it).toDouble()), "pz") },
+            ))
+            body.addView(st, ui.lp(top = 12))
+            body.addView(navRow(Icons.CLOCK, C.BLUE_INK, C.BLUE_SOFT, "Vendite mese per mese", "Anche l'anno prima · $store") {
+                showInStore(ean, name, local, null, salesOnly = true) { showProduct(raw) }
+            }, ui.lp(top = 8))
+        }
         if (info != null) {
             val st = ui.stats(listOfNotNull(
                 Stat("Venduti 30 gg", n(info.sold30), "pz"),
