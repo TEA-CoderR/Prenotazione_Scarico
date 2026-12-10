@@ -44,6 +44,16 @@ internal fun MainActivity.transfersCard(): View? {
 // ---------------------------------------------------------------- pieces of the new look
 private const val VIOLET_LINE = 0xFFD8C8F7.toInt()
 
+/** One short line + ⓘ; the full explanation opens on tap (2026-12-10: long help text on the page is too much). */
+private fun MainActivity.infoLine(line: String, title: String, full: String, size: Float = 13f, color: Int = C.MUTED): View {
+    val r = ui.row()
+    r.addView(ui.text(line, size, color).oneLine(), ui.lp(w = 0, weight = 1f))
+    r.addView(ui.icon(Icons.INFO, C.BLUE_INK, 18, 2.2f), ui.fixed(18, 18, 6))
+    r.contentDescription = title
+    ui.tap(r, 10) { ui.notice(title, full) }
+    return r
+}
+
 /** Compact rounded action (Ricevi, Fai il DDT). */
 private fun MainActivity.pillBtn(label: String, fill: Int, fg: Int = Color.WHITE, line: Int = 0, onClick: () -> Unit): View {
     val t = ui.text(label, 14f, fg, ui.bold).apply {
@@ -321,7 +331,8 @@ internal fun MainActivity.showPick(t: Transfer) {
 
     val body = ui.col()
     body.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(16))
-    body.addView(ui.text("Leggi un pezzo = 1 pz nella scatola. Tocca la riga per «tutti», un numero o «non c'è».", 13f, C.MUTED))
+    body.addView(infoLine("Leggi un pezzo = 1 pz nella scatola", "Come preparare",
+        "Leggi un pezzo = 1 pz nella scatola.\nTocca la riga per «tutti», un numero o «non c'è»."))
     if (!t.note.isNullOrEmpty()) body.addView(ui.text("Nota dell'ufficio: ${t.note}", 13f, C.AMBER_INK), ui.lp(top = 6))
     val rows = HashMap<Int, FrameLayout>()
     val titles = LinkedHashMap<View, List<Int>>()
@@ -575,7 +586,8 @@ private fun MainActivity.showReady(t: Transfer, d: PickDraft) {
     ir.addView(ui.iconBadge(Icons.LIST, C.BLUE_SOFT, C.BLUE_INK, 40, 20, 2.2f), ui.fixed(40, 40))
     val ic = ui.col()
     ic.addView(ui.text("Dopo: il DDT su ITO", 15f, C.INK, ui.bold).oneLine())
-    ic.addView(ui.text("Sul sito del negozio, «Trasferimenti»: scarica la lista e importala in ITO per fare il DDT. Il DDT va con la merce.", 12f, C.MUTED).lines(3), ui.lp(top = 2))
+    ic.addView(infoLine("Sito del negozio → ITO", "Come fare il DDT",
+        "Sul sito del negozio, «Trasferimenti»: scarica la lista e importala in ITO per fare il DDT. Il DDT va con la merce.", 12f), ui.lp(top = 2))
     ir.addView(ic, ui.lp(w = 0, weight = 1f, start = 12))
     info.addView(ir)
     body.addView(info, ui.lp(top = 18))
@@ -620,9 +632,10 @@ internal fun MainActivity.showDdt(t: Transfer) {
     body.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(20))
     val st = ui.card(18, fill = if (t.ddt != null) C.GREEN_SOFT else C.CARD, line = if (t.ddt != null) 0 else C.LINE)
     st.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
-    st.addView(ui.text(if (t.ddt != null) "L'ufficio ha visto il DDT ${t.ddt}" else
+    if (t.ddt != null) st.addView(ui.text("L'ufficio ha visto il DDT ${t.ddt}", 14f, C.GREEN_INK))
+    else st.addView(infoLine("Fai il DDT su ITO · sito del negozio", "Come fare il DDT",
         "Sul sito del negozio, «Trasferimenti»: scarica la lista e importala in ITO per fare il DDT da ${Transfers.store(t.from)} a ${Transfers.store(t.to)}. Il DDT va con la merce.",
-        14f, if (t.ddt != null) C.GREEN_INK else C.INK))
+        14f, C.INK))
     body.addView(st, ui.lp(top = 8))
     val rows = Transfers.ddtRows(t)
     body.addView(sectionHead("Da scrivere nel DDT", rows.size, C.MUTED), ui.lp(top = 18))

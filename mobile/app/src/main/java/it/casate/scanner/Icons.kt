@@ -28,6 +28,7 @@ object Icons {
     val CLOCK = spec("M12 7.5V12l3 2", floatArrayOf(12f, 12f, 8.5f))
     val BAN = spec("M6 6l12 12", floatArrayOf(12f, 12f, 8.5f))
     val BOLT = spec("M13 3L5 13h6l-1 8 8-10h-6z")
+    val CART = spec("M3 4h2l2.2 11h11l2-8H6.3", floatArrayOf(9f, 19.5f, 1.3f), floatArrayOf(17f, 19.5f, 1.3f))
     val TRUCK = spec("M3 7h11v9H3zM14 10h4l3 3v3h-7", floatArrayOf(7f, 18f, 1.6f), floatArrayOf(17f, 18f, 1.6f))
     val SEARCH = spec("M20 20l-3.5-3.5", floatArrayOf(11f, 11f, 7f))
     val BARCODE = spec("M4 6v12M7 6v12M10 6v12M13 6v12M16 6v12M19 6v12")

@@ -39,7 +39,7 @@ internal fun MainActivity.showInStore(ean: String, name: String, info: StoreInfo
             c.background = ui.bg(C.CANVAS, 10)
             c.setPadding(ui.dp(8), ui.dp(6), ui.dp(6), ui.dp(6))
             c.addView(ui.text(label, 11f, C.MUTED).oneLine())
-            c.addView(ui.num(value, 15f, fg).oneLine(), ui.lp(top = 2))
+            c.addView(ui.text(value, 15f, fg, ui.bold).oneLine(), ui.lp(top = 2))
             kv.addView(c, ui.lp(w = 0, weight = 1f, start = if (kv.childCount == 0) 0 else 6))
         }
         val (sold, approx) = info.sold(soldDays)

@@ -54,23 +54,20 @@ internal fun MainActivity.detHome(): View {
     val body = ui.col()
     body.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(NAV_RAISE + 24 + 48))     // the last row clear of the search button
 
-    // back · module name · catalog / menu
-    val top = ui.row()
-    top.addView(roundBack("Oggi") { go(MainActivity.Tab.HOME) }, ui.fixed(40, 40))
-    top.addView(ui.iconBadge(Icons.BOTTLE, C.BLUE_SOFT, C.BLUE_INK, 28, 16, 2.2f), LinearLayout.LayoutParams(ui.dp(28), ui.dp(28)).apply { marginStart = ui.dp(10) })
-    top.addView(ui.text("DETERSIVI", 12f, C.BLUE_INK, ui.bold).apply { letterSpacing = 0.08f }.oneLine(), ui.lp(w = 0, weight = 1f, start = 8))
+    // Acquisti: DETERSIVI | Altri fornitori (2026-12-10 canvas: no back, the bottom bar is the way out;
+    // the scanner menu moved to the store name on Oggi). Offline / no catalog stay visible as one amber line.
+    body.addView(buyTabs(onDet = true))
     val waiting = list.pending.size
-    val pill = ui.pill(when {
-        offline && waiting > 0 -> "Offline · $waiting da inviare"
-        offline -> "Offline"
-        catalog != null -> "Catalogo " + catalogDate()
-        else -> "Senza catalogo"
-    }, if (offline || catalog == null) C.AMBER_INK else C.MUTED, C.CARD)
-    pill.contentDescription = "Menu dello scanner"
-    ui.tap(pill, 999) { menu() }
-    top.addView(pill, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
-    body.addView(top)
-    body.addView(ui.text("DETERSIVI", 30f, C.INK, ui.bold).apply { letterSpacing = -0.02f }, ui.lp(top = 16))
+    if (offline || catalog == null) {
+        val st = ui.row()
+        st.addView(ui.dot(C.AMBER, 8))
+        st.addView(ui.text(when {
+            offline && waiting > 0 -> "Offline · $waiting da inviare"
+            offline -> "Offline"
+            else -> "Senza catalogo"
+        }, 12f, C.AMBER_INK, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
+        body.addView(st, ui.lp(top = 10))
+    }
 
     flash?.let { msg ->
         flash = null

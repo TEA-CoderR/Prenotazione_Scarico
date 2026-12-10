@@ -340,7 +340,7 @@ class MainActivity : Activity() {
             finder?.back() == true -> {}
             tab == Tab.SCAN && searchExit != null -> searchExit!!()
             tab == Tab.HISTORY -> historyBack()
-            tab == Tab.LIST || tab == Tab.TASKS || tab == Tab.VOLANTINO -> go(Tab.SCAN)
+            tab == Tab.LIST || tab == Tab.TASKS || tab == Tab.VOLANTINO || tab == Tab.SUPPLIERS -> go(Tab.SCAN)
             tab != Tab.HOME -> { reqFilter = null; go(Tab.HOME) }
             else -> super.onBackPressed()
         }
@@ -470,17 +470,17 @@ class MainActivity : Activity() {
      * Structure kept for the pages that add to it: head(col) → row(back, col(title, sub)).
      * Colours meant for the old navy header are mapped: yellow → amber, light grey → grey.
      */
-    internal fun header(title: String, sub: String?, subColor: Int, onBack: () -> Unit): LinearLayout {
+    internal fun header(title: String, sub: String?, subColor: Int, onBack: (() -> Unit)?): LinearLayout {
         val head = ui.col()
         head.setBackgroundColor(C.CANVAS)
         head.setPadding(ui.dp(16), ui.dp(14), ui.dp(18), ui.dp(12))
         val t = ui.row()
-        t.addView(roundBack { onBack() }, ui.fixed(40, 40))
+        if (onBack != null) t.addView(roundBack { onBack() }, ui.fixed(40, 40))
         val tc = ui.col()
         tc.addView(ui.text(title, 22f, C.INK, ui.bold).apply { letterSpacing = -0.01f }.oneLine())
         val fg = when (subColor) { C.YELLOW -> C.AMBER_INK; C.ON_NAVY_MUTED, C.ON_NAVY -> C.MUTED; else -> subColor }
         if (!sub.isNullOrEmpty()) tc.addView(ui.text(sub, 13f, fg, ui.medium).oneLine(), ui.lp(top = 1))
-        t.addView(tc, ui.lp(w = 0, weight = 1f, start = 12))
+        t.addView(tc, ui.lp(w = 0, weight = 1f, start = if (onBack != null) 12 else 2))
         head.addView(t)
         return head
     }

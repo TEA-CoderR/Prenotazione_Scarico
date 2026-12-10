@@ -61,7 +61,7 @@ private fun MainActivity.moduleBadge(m: Module, size: Int = 40, icon: Int = 22):
     ui.iconBadge(m.icon, m.bg, m.fg, size, icon, 2.2f).also { (it.background as? android.graphics.drawable.GradientDrawable)?.apply { shape = android.graphics.drawable.GradientDrawable.RECTANGLE; cornerRadius = ui.dpf(size * 0.32f) } }
 
 /** Light header of a module page: back to Oggi · module icon and name · big title · a line. */
-internal fun MainActivity.moduleHead(m: Module, title: String, sub: String?, onBack: () -> Unit = { go(MainActivity.Tab.HOME) }): View {
+internal fun MainActivity.moduleHead(m: Module, title: String, sub: String?, onBack: (() -> Unit)? = { go(MainActivity.Tab.HOME) }): View {
     val c = ui.col()
     c.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(6))
     val r = ui.row()
@@ -69,9 +69,9 @@ internal fun MainActivity.moduleHead(m: Module, title: String, sub: String?, onB
     back.background = ui.bg(C.CARD, 999, C.LINE)
     back.addView(ui.icon(Icons.BACK, C.INK, 20, 2.4f), FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER))
     back.contentDescription = "Indietro"
-    ui.tap(back, 999) { onBack() }
-    r.addView(back, ui.fixed(40, 40))
-    r.addView(moduleBadge(m, 28, 16), ui.fixed(28, 28, 10))
+    ui.tap(back, 999) { onBack?.invoke() }
+    if (onBack != null) r.addView(back, ui.fixed(40, 40))
+    r.addView(moduleBadge(m, 28, 16), ui.fixed(28, 28, if (onBack != null) 10 else 0))
     r.addView(ui.text(m.title, 12f, m.fg, ui.bold).apply { letterSpacing = 0.08f }.oneLine(), ui.lp(w = 0, weight = 1f, start = 8))
     c.addView(r)
     c.addView(ui.text(title, 28f, C.INK, ui.bold).oneLine(), ui.lp(top = 14))
@@ -96,7 +96,7 @@ internal fun MainActivity.bottomNav(): View {
     bg.isClickable = true      // the bar itself takes the touches (not the page under it)
     wrap.addView(bg, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(NAV_BAR), Gravity.BOTTOM))
     val bar = ui.row(Gravity.TOP)
-    bar.setPadding(ui.dp(24), ui.dp(9), ui.dp(24), 0)
+    bar.setPadding(ui.dp(4), ui.dp(9), ui.dp(4), 0)
     fun item(icon: Icons.Spec, label: String, on: Boolean, badge: Int, onClick: () -> Unit): View {
         val c = ui.col()
         c.gravity = Gravity.CENTER_HORIZONTAL
@@ -106,18 +106,24 @@ internal fun MainActivity.bottomNav(): View {
         if (badge > 0) pill.addView(ui.text("$badge", 10f, Color.WHITE, ui.bold).apply {
             gravity = Gravity.CENTER; background = ui.bg(0xFFE5484D.toInt(), 999); setPadding(ui.dp(4), 0, ui.dp(4), 0); minWidth = ui.dp(16)
         }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, ui.dp(16), Gravity.TOP or Gravity.END).apply { marginEnd = ui.dp(10) })
-        c.addView(pill, LinearLayout.LayoutParams(ui.dp(64), ui.dp(30)))
+        c.addView(pill, LinearLayout.LayoutParams(ui.dp(56), ui.dp(30)))
         c.addView(ui.text(label, 11f, if (on) C.INK else C.MUTED, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 4))
         c.contentDescription = label
         ui.tap(c, 16) { onClick() }
         return c
     }
+    // Oggi · Acquisti · [Scansiona] · Ordini · Ufficio: the same words as the desktop program («采购», «订单»), 2026-12-10
+    // the store; transfers are reached from Oggi
+    val buying = tab == MainActivity.Tab.SCAN || tab == MainActivity.Tab.LIST || tab == MainActivity.Tab.TASKS ||
+        tab == MainActivity.Tab.VOLANTINO || tab == MainActivity.Tab.HISTORY || tab == MainActivity.Tab.SUPPLIERS
     bar.addView(item(Icons.HOME, "Oggi", tab == MainActivity.Tab.HOME, 0) { go(MainActivity.Tab.HOME) }, ui.lp(w = 0, weight = 1f))
+    bar.addView(item(Icons.CART, "Acquisti", buying, 0) { go(MainActivity.Tab.SCAN) }, ui.lp(w = 0, weight = 1f))
     // under the raised button: only its label
     val mid = ui.col()
     mid.gravity = Gravity.CENTER_HORIZONTAL
-    mid.addView(ui.text("Scansiona", 11f, if (tab == MainActivity.Tab.SCAN) C.INK else C.MUTED, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 64 - NAV_RAISE - 9 + 4))
-    bar.addView(mid, ui.lp(w = 0, weight = 1f))
+    mid.addView(ui.text("Scansiona", 11f, C.MUTED, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 64 - NAV_RAISE - 9 + 4))
+    bar.addView(mid, ui.lp(w = 0, weight = 1.1f))
+    bar.addView(item(Icons.TRUCK, "Ordini", tab == MainActivity.Tab.ORDERS, 0) { go(MainActivity.Tab.ORDERS) }, ui.lp(w = 0, weight = 1f))
     val toRead = Requests.counts(list.server?.requests.orEmpty())[Requests.Filter.TODO] ?: 0
     bar.addView(item(Icons.CHAT, "Ufficio", tab == MainActivity.Tab.REQUESTS, toRead) { reqFilter = null; go(MainActivity.Tab.REQUESTS) }, ui.lp(w = 0, weight = 1f))
     wrap.addView(bar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(NAV_BAR - 1), Gravity.BOTTOM))
@@ -131,6 +137,30 @@ internal fun MainActivity.bottomNav(): View {
     wrap.addView(b, FrameLayout.LayoutParams(ui.dp(64), ui.dp(64), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
     wrap.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(NAV_BAR + NAV_RAISE), Gravity.BOTTOM)
     return wrap
+}
+
+/**
+ * Top of «Acquisti» (2026-12-10): the store's order lists, DETERSIVI and (later) the other suppliers, like «采购» on
+ * the desktop program.
+ */
+internal fun MainActivity.buyTabs(onDet: Boolean): View {
+    val seg = ui.row()
+    seg.background = ui.bg(0xFFE6E8EE.toInt(), 14)
+    seg.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3))
+    fun half(on: Boolean, label: String, soon: Boolean, onClick: () -> Unit) {
+        val c = ui.row(Gravity.CENTER)
+        c.minimumHeight = ui.dp(40)
+        if (on) { c.background = ui.bg(C.CARD, 11); c.elevation = ui.dpf(1f) }
+        if (on && !soon) c.addView(ui.iconBadge(Icons.BOTTLE, C.BLUE_SOFT, C.BLUE_INK, 22, 13, 2.2f), ui.fixed(22, 22))
+        c.addView(ui.text(label, 14f, if (on) C.INK else C.MUTED, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = if (on && !soon) 7 else 0))
+        if (soon) c.addView(ui.chip("PRESTO", C.BROWN, C.BROWN_SOFT, 9f), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
+        c.contentDescription = label
+        if (!on) ui.tap(c, 11) { onClick() }
+        seg.addView(c, ui.lp(w = 0, weight = 1f))
+    }
+    half(onDet, "DETERSIVI", false) { go(MainActivity.Tab.SCAN) }
+    half(!onDet, "Altri fornitori", true) { go(MainActivity.Tab.SUPPLIERS) }
+    return seg
 }
 
 private fun MainActivity.sectionTitle(title: String, right: String = ""): View {
@@ -148,9 +178,9 @@ private fun MainActivity.sectionTitle(title: String, right: String = ""): View {
 internal fun MainActivity.homeTab(): View {
     loadArrivals()
     val body = ui.col()
-    body.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(NAV_RAISE + 24 + 48))     // the last row clear of the search button
+    body.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(NAV_RAISE + 24))
 
-    // store · date (offline / test only when it is so)
+    // store · date (offline / test only when it is so) · search; the store's name opens the scanner's menu
     val top = ui.row()
     top.addView(ui.initials(api.counter.ifEmpty { store }, C.BLUE_INK, C.BLUE_SOFT, 44))
     val who = ui.col()
@@ -158,8 +188,18 @@ internal fun MainActivity.homeTab(): View {
     who.addView(ui.text(store.ifEmpty { "Negozio" }, 22f, C.INK, ui.bold).oneLine())
     who.addView(ui.text(today.replaceFirstChar { it.uppercase() }, 13f, C.MUTED).oneLine(), ui.lp(top = 1))
     top.addView(who, ui.lp(w = 0, weight = 1f, start = 12))
+    // search any product by name or code (2026-12-10, the store): next to the name, it no longer covers the last row
+    val find = FrameLayout(this)
+    find.background = ui.bg(C.CARD, 999, C.LINE2)
+    find.contentDescription = "Cerca un prodotto"
+    find.addView(ui.icon(Icons.SEARCH, C.INK, 20, 2.2f), FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER))
+    ui.tap(find, 999) { showSearchPage() }
+    top.addView(find, ui.fixed(44, 44, 6))
     if (isTest) top.addView(ui.chip("PROVA", C.BROWN, C.BROWN_SOFT, 11f), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
     if (offline) top.addView(ui.pill("Offline", C.AMBER_INK, C.CARD), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
+    top.getChildAt(0).contentDescription = "Menu dello scanner"
+    ui.tap(top.getChildAt(0), 999) { menu() }
+    ui.tap(who, 8) { menu() }
     body.addView(top)
 
     // one tile per module
@@ -200,8 +240,11 @@ internal fun MainActivity.homeTab(): View {
     val toPick = sv?.toPick ?: 0
     val toRecv = sv?.toReceive ?: 0
     val tra = tile(Module.TRA, "$toPick", "da preparare", if (toRecv > 0) "$toRecv da ricevere" else "", C.MUTED) { showTransfers() }
-    val forn = tile(Module.FOR, "", "In arrivo a breve", "", C.MUTED, soon = true) { go(MainActivity.Tab.SUPPLIERS) }
-    for ((a, b) in listOf(det to tra, ord to forn)) {
+    // «Ordini e arrivi» and «Altri fornitori» live in the bottom bar now (Ordini, Acquisti): only the tiles with
+    // something to do here, transfers are reached only from Oggi (2026-12-10)
+    val tiles = mutableListOf(det to tra)
+    if (ORDERS_LIVE) tiles += ord to View(this)
+    for ((a, b) in tiles) {
         val r = ui.row(Gravity.TOP)
         r.addView(a, ui.lp(w = 0, weight = 1f))
         r.addView(b, ui.lp(w = 0, weight = 1f, start = 10))
@@ -242,20 +285,7 @@ internal fun MainActivity.homeTab(): View {
         gravity = Gravity.CENTER; background = ui.bg(C.CARD, 18, C.LINE); setPadding(0, ui.dp(18), 0, ui.dp(18))
     }, ui.lp(top = 8))
     body.addView(todo)
-    val stage = FrameLayout(this)
-    stage.addView(ScrollView(this).keep("home").apply { isFillViewport = true; addView(body) },
-        FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-    // search any product by name or code (2026-12-10, the store: the home had no search) → the search page
-    val find = FrameLayout(this)
-    find.background = ui.bg(C.CARD, 999, C.LINE2)
-    find.elevation = ui.dpf(6f)
-    find.contentDescription = "Cerca un prodotto"
-    find.addView(ui.icon(Icons.SEARCH, C.INK, 20, 2.2f), FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER))
-    ui.tap(find, 999) { showSearchPage() }
-    stage.addView(find, FrameLayout.LayoutParams(ui.dp(48), ui.dp(48), Gravity.BOTTOM or Gravity.END).apply {
-        setMargins(0, 0, ui.dp(16), ui.dp(16))
-    })
-    return stage
+    return ScrollView(this).keep("home").apply { isFillViewport = true; addView(body) }
 }
 
 // ---------------------------------------------------------------- Ordini e arrivi
@@ -266,7 +296,7 @@ internal fun MainActivity.ordersTab(): View {
     val root = ui.col()
     val av = arrivals
     val toBook = av?.open?.count { it.booking == null } ?: 0
-    root.addView(moduleHead(Module.ORD, "Ordini e arrivi", "Quello che arriva a $store" + if (toBook > 0) " · $toBook da prenotare" else ""))
+    root.addView(moduleHead(Module.ORD, "Ordini e arrivi", "Quello che arriva a $store" + if (toBook > 0) " · $toBook da prenotare" else "", onBack = null))
     val body = ui.col()
     body.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(NAV_RAISE + 24))
     // segmented: In corso · Arrivati
@@ -372,7 +402,8 @@ private fun MainActivity.orderCard(o: AOrder, today: String): View {
 // ---------------------------------------------------------------- Altri fornitori (later)
 internal fun MainActivity.suppliersTab(): View {
     val root = ui.col()
-    root.addView(moduleHead(Module.FOR, "Altri fornitori", "Fornitori che ordina il negozio, ognuno con la sua lista come DETERSIVI"))
+    root.addView(buyTabs(onDet = false), ui.lp(top = 12, bottom = 4).apply { marginStart = ui.dp(16); marginEnd = ui.dp(16) })
+    root.addView(moduleHead(Module.FOR, "Altri fornitori", "Fornitori che ordina il negozio, ognuno con la sua lista come DETERSIVI", onBack = null))
     val body = ui.col()
     body.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(NAV_RAISE + 24))
     val how = ui.card(20, 0xFFFFF8EE.toInt(), 0xFFF3DDBD.toInt())
@@ -411,7 +442,7 @@ private fun MainActivity.soonCard(text: String): View {
 /** A module page that is not ready yet: its header and the «In arrivo a breve» card. */
 private fun MainActivity.soonPage(m: Module, title: String, text: String): View {
     val root = ui.col()
-    root.addView(moduleHead(m, title, null))
+    root.addView(moduleHead(m, title, null, onBack = null))     // «Ordini» is an entry of the bottom bar
     val body = ui.col()
     body.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(NAV_RAISE + 24))
     body.addView(soonCard(text))
