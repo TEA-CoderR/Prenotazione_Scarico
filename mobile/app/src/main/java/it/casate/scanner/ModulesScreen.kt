@@ -80,7 +80,7 @@ internal fun MainActivity.moduleHead(m: Module, title: String, sub: String?, onB
 }
 
 /** Height of the white bar of [bottomNav] (the page above leaves this much room). */
-internal const val NAV_BAR = 77
+internal const val NAV_BAR = 64      // 2026-12-10: was 77, the store saw an empty strip under the labels
 /** How far the raised scan button sticks out above the bar. */
 internal const val NAV_RAISE = 30
 
@@ -121,7 +121,7 @@ internal fun MainActivity.bottomNav(): View {
     // under the raised button: only its label
     val mid = ui.col()
     mid.gravity = Gravity.CENTER_HORIZONTAL
-    mid.addView(ui.text("Scansiona", 11f, C.MUTED, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 64 - NAV_RAISE - 9 + 4))
+    mid.addView(ui.text("Scansiona", 11f, C.MUTED, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 30 + 4))     // same line as the other labels
     bar.addView(mid, ui.lp(w = 0, weight = 1.1f))
     bar.addView(item(Icons.TRUCK, "Ordini", tab == MainActivity.Tab.ORDERS, 0) { go(MainActivity.Tab.ORDERS) }, ui.lp(w = 0, weight = 1f))
     val toRead = Requests.counts(list.server?.requests.orEmpty())[Requests.Filter.TODO] ?: 0

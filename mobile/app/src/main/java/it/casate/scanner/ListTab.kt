@@ -110,24 +110,52 @@ internal fun MainActivity.listTab(): View {
     }
     // no «Fine lista» card any more (2026-12-10, the store: one more «Rivedi e invia» is too much): the «Invia» pill
     // opens the review, the title says until when it can be changed
-    body.addView(View(this), LinearLayout.LayoutParams(1, ui.dp(NAV_RAISE + 24)))
+    // room at the bottom: the last line clears the bottom row (search + Invia) and the raised scan button
+    body.addView(View(this), LinearLayout.LayoutParams(1, ui.dp(DOCK + NAV_RAISE + 8)))
     val sv = ScrollView(this).keep("list").apply { addView(body) }
-    // «Invia» always at hand (2026-12-10, the store chose «A»: a small pill at the bottom right, next to the search
-    // button, wherever the list is scrolled); it opens «Pronta da inviare?», which asks once more before sending
+    // bottom row (2026-12-10, the store chose «B»): «Cerca nella lista» and «Invia» side by side in one fixed row,
+    // nothing floats over the lines any more. Scrolling down it slides away (a line more to see), scrolling back up a
+    // little or reaching the end brings it back; while searching it stays.
+    find.docked = true
     val stage = FrameLayout(this)
-    val pill = sendPill(sent)
-    find.lift = ui.dp(NAV_RAISE + 6)          // clear of the raised scan button
-    if (pill != null) {
-        pill.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-        find.gap = pill.measuredWidth + ui.dp(8)
-        // searching: the field takes the whole width, the pill steps aside
-        find.onOpen = { on -> pill.animate().cancel(); if (on) pill.visibility = View.GONE else { pill.alpha = 0f; pill.visibility = View.VISIBLE; pill.animate().alpha(1f).setDuration(160).start() } }
-    }
     stage.addView(find.host(sv), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-    if (pill != null) stage.addView(pill, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, ui.dp(Finder.SIZE), Gravity.BOTTOM or Gravity.END).apply {
-        setMargins(0, 0, ui.dp(Finder.MARGIN), ui.dp(Finder.MARGIN) + find.lift)
-    })
-    if (pill != null && find.query.isNotEmpty()) pill.visibility = View.GONE
+    val dock = ui.col()
+    dock.addView(View(this).apply {
+        background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(C.CANVAS and 0x00FFFFFF, C.CANVAS))
+    }, ui.lp(h = ui.dp(16)))
+    val row = ui.row()
+    row.setBackgroundColor(C.CANVAS)
+    row.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(12))
+    row.addView(find.dockField(), ui.lp(w = 0, h = ui.dp(48), weight = 1f))
+    val pill = sendPill(sent)
+    if (pill != null) row.addView(pill, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, h = ui.dp(48), start = 10))
+    dock.addView(row)
+    // under the row, around the raised scan button: plain page colour down to the bar (none with the keyboard up)
+    val under = View(this).apply { setBackgroundColor(C.CANVAS) }
+    dock.addView(under, ui.lp(h = if (imeOpen) 0 else ui.dp(NAV_RAISE)))
+    imeHook = { up -> under.layoutParams = under.layoutParams.apply { height = if (up) 0 else ui.dp(NAV_RAISE) } }
+    dock.isClickable = true          // touches on the row do not reach the list under it
+    stage.addView(dock, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+    var hidden = false
+    fun showDock(on: Boolean) {
+        if (on == !hidden) return
+        hidden = !on
+        dock.animate().cancel()
+        dock.animate().translationY(if (on) 0f else dock.height.toFloat()).alpha(if (on) 1f else 0f)
+            .setDuration(if (on) 180 else 220).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+    }
+    var travel = 0
+    find.onScroll = { _, dy ->
+        val busy = find.typing || find.query.isNotEmpty()
+        travel = if ((dy > 0) == (travel > 0)) travel + dy else dy
+        when {
+            busy || !sv.canScrollVertically(1) -> showDock(true)        // searching, or at the end of the list
+            travel > ui.dp(24) -> showDock(false)                        // going down: more lines
+            travel < -ui.dp(12) -> showDock(true)                        // a little back up: the row is back
+        }
+    }
+    find.onFocus = { has -> if (has) showDock(true) }
     root.addView(stage, ui.lp(h = 0, weight = 1f))
     return root
 }
@@ -136,6 +164,9 @@ internal fun MainActivity.listTab(): View {
  * The «Invia» pill of the list: blue «Invia · 56 colli»; orange «Invia · chiude tra 2h 10m» in the last 3 hours if not
  * sent; green «Inviata» once sent. null = nothing to send (empty list).
  */
+/** Height of the bottom row of the list (search field + «Invia») with its fade, above the raised scan button. */
+private const val DOCK = 16 + 4 + 48 + 12
+
 private fun MainActivity.sendPill(sent: Boolean): View? {
     val v = list.server
     if (!sent && list.ordered.isEmpty()) return null
@@ -154,7 +185,7 @@ private fun MainActivity.sendPill(sent: Boolean): View? {
     }
     val b = ui.row(Gravity.CENTER_VERTICAL)
     b.background = ui.bg(fill, 999)
-    b.elevation = ui.dpf(6f)
+    b.elevation = ui.dpf(2f)
     b.setPadding(ui.dp(16), 0, ui.dp(if (tag != null) 7 else 18), 0)
     b.addView(ui.icon(if (sent) Icons.CHECK else Icons.SEND, Color.WHITE, 17, 2.4f), ui.fixed(17, 17))
     b.addView(ui.text(label, 15f, Color.WHITE, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))

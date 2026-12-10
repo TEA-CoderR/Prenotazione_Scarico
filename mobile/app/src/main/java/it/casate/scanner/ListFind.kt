@@ -94,6 +94,9 @@ internal class Finder(private val a: MainActivity, private val key: String) {
     var gap = 0
     /** The search field opens (true) / is back to the round button (false). */
     var onOpen: ((Boolean) -> Unit)? = null
+    /** Docked (2026-12-10, the list, the store chose «B»): the search is a field in a fixed row at the bottom of the page
+     *  (with «Invia» next to it), not a floating round button; the page puts [field] in that row. */
+    var docked = false
     /** Called after the lines shown change (the search typed). */
     var onFilter: (() -> Unit)? = null
     /** This line is on screen now (found by the search, or no search). */
@@ -126,7 +129,12 @@ internal class Finder(private val a: MainActivity, private val key: String) {
             val first = groups.firstOrNull()?.first ?: rows.firstOrNull()?.v
             val at = first?.takeIf { it.parent === body }?.let { body.indexOfChild(it) } ?: 0
             body.addView(empty, at, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            body.addView(View(a), ViewGroup.LayoutParams(1, ui.dp(64)))
+            if (!docked) body.addView(View(a), ViewGroup.LayoutParams(1, ui.dp(64)))
+        }
+        if (docked) {
+            sv.setOnScrollChangeListener { _, _, y, _, oy -> if (y != oy) onScroll?.invoke(y, y - oy) }
+            refilter()
+            return frame
         }
         frame.addView(makePill(), FrameLayout.LayoutParams(ui.dp(SIZE), ui.dp(SIZE), Gravity.BOTTOM or Gravity.END).apply {
             setMargins(ui.dp(MARGIN), 0, ui.dp(MARGIN) + gap, ui.dp(MARGIN) + lift)
@@ -147,6 +155,19 @@ internal class Finder(private val a: MainActivity, private val key: String) {
         a.main.removeCallbacks(hideLater)
         a.main.postDelayed(hideLater, IDLE_MS)
         return frame
+    }
+
+    /** The docked search field: always a field («Cerca nella lista»), ✕ while something is typed. */
+    fun dockField(): View {
+        makePill()
+        open = true
+        pill.background = ui.bg(C.CARD, 14, C.LINE2)
+        pill.elevation = 0f
+        field.hint = "Cerca nella lista"
+        field.visibility = View.VISIBLE
+        field.alpha = 1f
+        clear.visibility = if (query.isNotEmpty()) View.VISIBLE else View.GONE
+        return pill
     }
 
     private fun makePill(): View {
@@ -171,7 +192,7 @@ internal class Finder(private val a: MainActivity, private val key: String) {
             visibility = View.GONE
             alpha = 0f
             setOnEditorActionListener { v, _, _ -> a.hideKeyboard(v); v.clearFocus(); a.focusSink(); true }
-            setOnFocusChangeListener { _, has -> if (has) a.main.removeCallbacks(hideLater) else a.main.postDelayed(hideLater, IDLE_MS) }
+            setOnFocusChangeListener { _, has -> if (docked) onFocus?.invoke(has) else if (has) a.main.removeCallbacks(hideLater) else a.main.postDelayed(hideLater, IDLE_MS) }
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, af: Int) {}
                 override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
@@ -179,6 +200,7 @@ internal class Finder(private val a: MainActivity, private val key: String) {
                     val q = e?.toString().orEmpty()
                     if (q == query) return
                     if (q.isEmpty()) Lists.query.remove(key) else Lists.query[key] = q
+                    if (docked) clear.visibility = if (q.isEmpty()) View.GONE else View.VISIBLE
                     refilter()
                     scroll?.scrollTo(0, 0)
                 }
@@ -192,9 +214,12 @@ internal class Finder(private val a: MainActivity, private val key: String) {
             contentDescription = "Chiudi la ricerca"
             visibility = View.GONE
         }
-        ui.tap(clear, 999) { if (field.text.isNotEmpty()) { field.setText(""); field.requestFocus() } else close() }
+        ui.tap(clear, 999) {
+            if (docked) { field.setText(""); a.hideKeyboard(field); field.clearFocus(); a.focusSink() }
+            else if (field.text.isNotEmpty()) { field.setText(""); field.requestFocus() } else close()
+        }
         pill.addView(clear, FrameLayout.LayoutParams(ui.dp(36), ui.dp(36), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = ui.dp(6) })
-        ui.tap(pill, 999) { if (!open) expand() else { field.requestFocus(); a.showKeyboard(field) } }
+        ui.tap(pill, if (docked) 14 else 999) { if (!open) expand() else { field.requestFocus(); a.showKeyboard(field) } }
         return pill
     }
 
@@ -253,6 +278,7 @@ internal class Finder(private val a: MainActivity, private val key: String) {
 
     /** Back to the round button (the search is cleared, the whole list is back). */
     fun close() {
+        if (docked) { if (::field.isInitialized && field.text.isNotEmpty()) field.setText(""); return }
         if (!open) return
         open = false
         a.hideKeyboard(field)
@@ -272,9 +298,17 @@ internal class Finder(private val a: MainActivity, private val key: String) {
     }
 
     /** Back key: closes the search first. */
-    fun back(): Boolean { if (!open) return false; close(); return true }
+    fun back(): Boolean {
+        if (docked) {
+            if (!field.hasFocus() && query.isEmpty()) return false
+            field.setText(""); a.hideKeyboard(field); field.clearFocus(); a.focusSink(); return true
+        }
+        if (!open) return false; close(); return true
+    }
     /** Opens the search field (the search row at the top of a page). */
-    fun openSearch() { if (!open) expand() }
+    fun openSearch() { if (docked) { field.requestFocus(); a.showKeyboard(field) } else if (!open) expand() }
+    /** Docked: the field got (true) / lost the focus. */
+    var onFocus: ((Boolean) -> Unit)? = null
 
     /** The list moved: the button comes back (and goes away again 2 s after the list stops). */
     private fun appear() {

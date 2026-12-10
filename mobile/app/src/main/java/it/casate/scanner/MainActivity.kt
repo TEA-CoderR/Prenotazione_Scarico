@@ -361,6 +361,7 @@ class MainActivity : Activity() {
         countBack = null
         scanHook = null
         finder = null
+        imeHook = null
         val col = ui.col()
         col.setBackgroundColor(C.CANVAS)
         val content = when (tab) {
@@ -400,7 +401,10 @@ class MainActivity : Activity() {
 
     // ---- the keyboard is up: the bottom bar and the raised scan button go away (2026-12-10, the store: with the
     // keyboard, the bar and the button the list had a few lines left). The page takes their room back.
-    private var imeOpen = false
+    internal var imeOpen = false
+        private set
+    /** The page wants to know when the keyboard comes up / goes away (the list's bottom row). */
+    internal var imeHook: ((Boolean) -> Unit)? = null
     private var navParts: Pair<View, View>? = null
     private fun checkIme() {
         val r = android.graphics.Rect()
@@ -409,6 +413,7 @@ class MainActivity : Activity() {
         val open = h > 0 && h - r.bottom > h / 4
         if (open == imeOpen) return
         imeOpen = open
+        imeHook?.invoke(open)
         val (content, nav) = navParts ?: return
         nav.visibility = if (open) View.GONE else View.VISIBLE
         (content.layoutParams as? FrameLayout.LayoutParams)?.let { it.bottomMargin = if (open) 0 else ui.dp(NAV_BAR); content.layoutParams = it }
