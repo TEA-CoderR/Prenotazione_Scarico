@@ -248,6 +248,7 @@ class MainActivity : Activity() {
         root.addView(sheet.layer, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         makeSink()
         setContentView(root)
+        root.viewTreeObserver.addOnGlobalLayoutListener { checkIme() }
         window.navigationBarColor = Color.WHITE
         // no grey scrim over the white bottom bars (gesture navigation)
         if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
@@ -377,10 +378,13 @@ class MainActivity : Activity() {
         if (light || tab == Tab.REQUESTS) {
             // the bar lies over the bottom of the page: the raised scan button sticks out over the page
             val f = FrameLayout(this)
-            f.addView(content, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply { bottomMargin = ui.dp(NAV_BAR) })
-            f.addView(bottomNav())
+            f.addView(content, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply { bottomMargin = if (imeOpen) 0 else ui.dp(NAV_BAR) })
+            val nav = bottomNav()
+            if (imeOpen) nav.visibility = View.GONE
+            f.addView(nav)
+            navParts = content to nav
             col.addView(f, ui.lp(h = 0, weight = 1f))
-        } else col.addView(content, ui.lp(h = 0, weight = 1f))
+        } else { navParts = null; col.addView(content, ui.lp(h = 0, weight = 1f)) }
         statusBar(dark = false)
         saveScrolls(page)
         page.removeAllViews()
@@ -393,6 +397,22 @@ class MainActivity : Activity() {
     }
 
     internal var afterRender: (() -> Unit)? = null
+
+    // ---- the keyboard is up: the bottom bar and the raised scan button go away (2026-12-10, the store: with the
+    // keyboard, the bar and the button the list had a few lines left). The page takes their room back.
+    private var imeOpen = false
+    private var navParts: Pair<View, View>? = null
+    private fun checkIme() {
+        val r = android.graphics.Rect()
+        root.getWindowVisibleDisplayFrame(r)
+        val h = root.rootView.height
+        val open = h > 0 && h - r.bottom > h / 4
+        if (open == imeOpen) return
+        imeOpen = open
+        val (content, nav) = navParts ?: return
+        nav.visibility = if (open) View.GONE else View.VISIBLE
+        (content.layoutParams as? FrameLayout.LayoutParams)?.let { it.bottomMargin = if (open) 0 else ui.dp(NAV_BAR); content.layoutParams = it }
+    }
     /** The search of the list on screen (ListFind.kt), null on pages without one. */
     internal var finder: Finder? = null
     /** Not now: the store is typing in a search field (a redraw would close the keyboard). */
@@ -406,6 +426,7 @@ class MainActivity : Activity() {
         statusBar(dark)
         saveScrolls(page)
         finder = null
+        navParts = null
         page.removeAllViews()
         page.addView(v)
     }

@@ -324,17 +324,37 @@ internal fun MainActivity.showPick(t: Transfer) {
     body.addView(ui.text("Leggi un pezzo = 1 pz nella scatola. Tocca la riga per «tutti», un numero o «non c'è».", 13f, C.MUTED))
     if (!t.note.isNullOrEmpty()) body.addView(ui.text("Nota dell'ufficio: ${t.note}", 13f, C.AMBER_INK), ui.lp(top = 6))
     val rows = HashMap<Int, FrameLayout>()
+    val titles = LinkedHashMap<View, List<Int>>()
     var dept: String? = null
     for (i in order) {
         val l = t.lines[i]
         if (dept == null || l.dept != dept) {
             dept = l.dept
             val n = t.lines.count { it.dept == l.dept }
-            body.addView(ui.caption(l.dept.ifEmpty { "Altro" } + " · $n"), ui.lp(top = 14, bottom = 2))
+            val cap = ui.caption(l.dept.ifEmpty { "Altro" } + " · $n")
+            titles[cap] = order.filter { t.lines[it].dept == l.dept }
+            body.addView(cap, ui.lp(top = 14, bottom = 2))
         }
         val f = FrameLayout(this)
         rows[i] = f
         body.addView(f, ui.lp(top = 6))
+    }
+    // a long list: a search field on top (2026-12-10, the store: «a search box wherever one is needed»)
+    if (t.lines.size > PICK_SEARCH_FROM) {
+        val hay = t.lines.map { ListSearch.hay(it.name, it.ean, it.code, it.dept) }
+        val none = ui.text("", 14f, C.MUTED).apply { gravity = Gravity.CENTER; visibility = View.GONE }
+        body.addView(none, if (t.note.isNullOrEmpty()) 1 else 2, ui.lp(top = 18))
+        root.addView(pickSearch { q ->
+            var found = 0
+            for ((i, f) in rows) {
+                val on = q.isBlank() || ListSearch.matches(hay[i], q)
+                f.visibility = if (on) View.VISIBLE else View.GONE
+                if (on) found++
+            }
+            for ((cap, idx) in titles) cap.visibility = if (idx.any { rows[it]?.visibility == View.VISIBLE }) View.VISIBLE else View.GONE
+            none.text = "Nessun articolo con «${q.trim()}»"
+            none.visibility = if (found == 0) View.VISIBLE else View.GONE
+        })
     }
     val scroll = ScrollView(this).apply { addView(body) }
     root.addView(scroll, ui.lp(h = 0, weight = 1f))
@@ -733,4 +753,47 @@ private fun MainActivity.askReceived(t: Transfer, d: ReceiveDraft) {
             }
             true
         }
+}
+
+/** From how many lines the «Prepara» page has a search field on top. */
+private const val PICK_SEARCH_FROM = 8
+
+/** The search field of the «Prepara» page: white strip under the header, × clears it. */
+private fun MainActivity.pickSearch(onChange: (String) -> Unit): View {
+    val strip = ui.col()
+    strip.setBackgroundColor(C.CANVAS)
+    strip.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), 0)
+    val box = FrameLayout(this)
+    box.background = ui.bg(C.CARD, 14, C.LINE)
+    box.addView(ui.icon(Icons.SEARCH, C.MUTED, 20, 2.2f),
+        FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.START or Gravity.CENTER_VERTICAL).apply { marginStart = ui.dp(14) })
+    val field = android.widget.EditText(this).apply {
+        hint = "Cerca un articolo da preparare"
+        setHintTextColor(C.FAINT); setTextColor(C.INK); textSize = 15f; background = null; setSingleLine()
+        inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        setPadding(0, 0, 0, 0)
+    }
+    val clear = ui.icon(Icons.CLOSE, C.MUTED, 36, 2.2f).apply {
+        setPadding(ui.dp(9), ui.dp(9), ui.dp(9), ui.dp(9)); contentDescription = "Cancella la ricerca"; visibility = View.GONE
+    }
+    field.setOnFocusChangeListener { _, has -> box.background = if (has) ui.bg(C.CARD, 14, C.BLUE, 2) else ui.bg(C.CARD, 14, C.LINE) }
+    field.setOnEditorActionListener { v, _, _ -> hideKeyboard(v); v.clearFocus(); focusSink(); true }
+    field.addTextChangedListener(object : android.text.TextWatcher {
+        override fun beforeTextChanged(x: CharSequence?, a: Int, b: Int, c: Int) {}
+        override fun onTextChanged(x: CharSequence?, a: Int, b: Int, c: Int) {}
+        override fun afterTextChanged(e: android.text.Editable?) {
+            clear.visibility = if (e.isNullOrEmpty()) View.GONE else View.VISIBLE
+            onChange(e?.toString().orEmpty())
+        }
+    })
+    ui.tap(clear, 999) { field.setText(""); hideKeyboard(field); field.clearFocus(); focusSink() }
+    box.addView(field, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
+        marginStart = ui.dp(44); marginEnd = ui.dp(44)
+    })
+    box.addView(clear, FrameLayout.LayoutParams(ui.dp(36), ui.dp(36), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = ui.dp(6) })
+    box.setOnClickListener { field.requestFocus(); showKeyboard(field) }
+    strip.addView(box, ui.lp(h = ui.dp(48)))
+    return strip
 }

@@ -50,6 +50,7 @@ internal fun MainActivity.requestsTab(): View {
     root.addView(segBox)
 
     val find = Finder(this, "req").also { finder = it }
+    root.addView(searchBar(find, "Cerca nelle richieste"))
     val body = ui.col()
     body.setPadding(ui.dp(18), ui.dp(10), ui.dp(18), ui.dp(NAV_RAISE + 20))
     val rows = Requests.page(all, f)

@@ -245,13 +245,13 @@ internal fun MainActivity.homeTab(): View {
     val stage = FrameLayout(this)
     stage.addView(ScrollView(this).keep("home").apply { isFillViewport = true; addView(body) },
         FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-    // search any product by name or code (2026-12-10, the store: the home had no search) → the «Scansiona» page, typing
+    // search any product by name or code (2026-12-10, the store: the home had no search) → the search page
     val find = FrameLayout(this)
     find.background = ui.bg(C.CARD, 999, C.LINE2)
     find.elevation = ui.dpf(6f)
     find.contentDescription = "Cerca un prodotto"
     find.addView(ui.icon(Icons.SEARCH, C.INK, 20, 2.2f), FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER))
-    ui.tap(find, 999) { showScanPage(typing = true) }
+    ui.tap(find, 999) { showSearchPage() }
     stage.addView(find, FrameLayout.LayoutParams(ui.dp(48), ui.dp(48), Gravity.BOTTOM or Gravity.END).apply {
         setMargins(0, 0, ui.dp(16), ui.dp(16))
     })

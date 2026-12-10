@@ -14,7 +14,7 @@ private var foldLoaded = false
 /**
  * Tab 2 · Lista (plan A, 2026-11-27): one long list, edge to edge, grouped by what each line is —
  * «Da controllare» always on top, then Griglia, Non in Griglia, Sostituti, Avvisi (each foldable).
- * One line of header, one button at the bottom: as many lines on the screen as possible.
+ * Header: title + «Invia», search field; the end of the list: the numbers + «Rivedi e invia» (2026-12-10).
  */
 internal fun MainActivity.listTab(): View {
     if (!foldLoaded) {
@@ -27,15 +27,27 @@ internal fun MainActivity.listTab(): View {
     val v = list.server
     val sent = list.submitted && !list.changedSinceSubmit
 
-    // header (new look): back · DETERSIVI, Lista / Volantino / Storico, title and the numbers of the list
+    // header (new look): back · DETERSIVI, Lista / Volantino / Storico, title and the numbers of the list, «Invia»
+    val find = Finder(this, "list").also { finder = it }
     val head = ui.col()
     head.addView(detTabs(0))
     val hd = ui.col()
     hd.setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(6))
-    hd.addView(ui.text("Lista " + (v?.week?.let { weekNo(it).lowercase() } ?: ""), 28f, C.INK, ui.bold).apply { letterSpacing = -0.02f }.oneLine())
-    val sub = listOfNotNull(v?.let { "chiude " + shortDay(it.deadline) }, "${list.ordered.size} articoli", "${list.boxes} colli",
+    val tr = ui.row()
+    val tc = ui.col()
+    tc.addView(ui.text("Lista " + (v?.week?.let { weekNo(it).lowercase() } ?: ""), 28f, C.INK, ui.bold).apply { letterSpacing = -0.02f }.oneLine())
+    val sub = listOfNotNull(v?.let { "chiude " + shortDay(it.deadline) }, "${list.ordered.size} art", "${list.boxes} colli",
         if (list.urgent > 0) "${list.urgent} non in Griglia" else null).joinToString(" · ")
-    hd.addView(ui.text(sub, 13f, C.MUTED).oneLine(), ui.lp(top = 2))
+    tc.addView(ui.text(sub, 13f, C.MUTED).oneLine(), ui.lp(top = 2))
+    tr.addView(tc, ui.lp(w = 0, weight = 1f))
+    // «Invia» in the title row (2026-12-10, the store: the dark «Rivedi e invia» bar over the list took too much room)
+    when {
+        sent -> tr.addView(ui.pill(if (v?.list?.status == "ordered") "Ordinata" else "Inviata", C.GREEN_INK, C.GREEN_SOFT),
+            ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 10))
+        list.ordered.isNotEmpty() -> tr.addView(sendButton(if (list.submitted) "Invia modifiche" else "Invia"),
+            ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 10))
+    }
+    hd.addView(tr)
     if (toCount.size > 0 && !sent) {
         val pill = ui.text("${toCount.size} da contare", 12f, C.AMBER_INK, ui.bold).apply {
             background = ui.bg(0xFFFFF3D6.toInt(), 999); setPadding(ui.dp(10), ui.dp(5), ui.dp(10), ui.dp(5))
@@ -43,10 +55,12 @@ internal fun MainActivity.listTab(): View {
         ui.tap(pill, 999) { go(MainActivity.Tab.TASKS) }
         hd.addView(pill, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 8))
     }
-    // search: only the round button at the bottom right (2026-12-10, the store: one search button is enough, more room)
+    // the last hours and not sent yet: a yellow banner (only then, so it means something when it is there)
+    if (v != null && Deadline.closingSoon(v.deadline, System.currentTimeMillis(), sent)) hd.addView(closingBanner(v.deadline), ui.lp(top = 12))
+    // search: a field under the title (2026-12-10, the store: «a search box wherever one is needed»)
+    hd.addView(find.bar("Cerca nella lista"), ui.lp(h = ui.dp(48), top = 12))
     head.addView(hd)
 
-    val find = Finder(this, "list").also { finder = it }
     val body = ui.col()
     // the header scrolls away with the list (more lines on the screen)
     body.addView(head)
@@ -109,106 +123,76 @@ internal fun MainActivity.listTab(): View {
         }
         body.addView(find.extra(r))
     }
-    val barH = ui.dp(8 + 56 + NAV_RAISE + 10)
-    body.addView(View(this), LinearLayout.LayoutParams(1, barH))
-    find.lift = barH - ui.dp(NAV_RAISE)
-    val sv = ScrollView(this).keep("list").apply { addView(body) }
-    val stage = FrameLayout(this)
-    stage.addView(find.host(sv), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-
-    // just built (page redrawn, position restored): no animation, it is already where it was
-    val born = android.os.SystemClock.uptimeMillis()
-    fun fresh() = android.os.SystemClock.uptimeMillis() - born < 500
-
-    // dark bar (design «Rivedi e invia · 74 colli»): its text says the state of the list.
-    // Floats over the list: full at the top and at the end of the list, a small pill on the right while scrolling.
-    val bar = FrameLayout(this)
-    bar.setPadding(ui.dp(14), ui.dp(8), ui.dp(14), ui.dp(NAV_RAISE + 10))      // clear of the raised scan button
-    bar.clipToPadding = false
-    val sendBar = ui.row()
-    sendBar.minimumHeight = ui.dp(56)
-    sendBar.setPadding(ui.dp(18), 0, ui.dp(10), 0)
-    val (label, fill, enabled) = when {
-        sent && v?.list?.status == "ordered" -> Triple("Ordinata dall'ufficio", C.GREEN, false)
-        sent -> Triple("Inviata " + dayTime(v!!.list!!.submittedAt), C.GREEN, false)
-        list.submitted -> Triple("Invia le modifiche", C.AMBER_INK, list.ordered.isNotEmpty())
-        else -> Triple("Rivedi e invia", C.NAVY, list.ordered.isNotEmpty())
-    }
-    sendBar.background = ui.bg(if (list.ordered.isEmpty() && !sent) 0xFF9AA3B5.toInt() else fill, 18)
-    sendBar.elevation = ui.dpf(6f)
-    val text = ui.text(label, 16f, Color.WHITE, ui.bold).oneLine()
-    sendBar.addView(text, ui.lp(w = 0, weight = 1f))
-    val arrow = ui.icon(if (sent) Icons.CHECK else Icons.SEND, Color.WHITE, 18, 2.2f)
-    sendBar.addView(arrow, LinearLayout.LayoutParams(ui.dp(18), ui.dp(18)).apply { marginEnd = ui.dp(10) })
-    arrow.visibility = View.GONE
-    sendBar.addView(ui.text("${list.boxes} ${colli(list.boxes)}", 14f, Color.WHITE, ui.bold).apply {
-        background = ui.bg(if (fill == C.NAVY) C.BLUE else 0x33FFFFFF, 999); setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6))
+    // the end of the list: the numbers and the big «Rivedi e invia»
+    if (list.ordered.isNotEmpty() || sent) body.addView(find.extra(endCard(sent)), ui.lp(top = 14).apply {
+        marginStart = ui.dp(12); marginEnd = ui.dp(12)
     })
-    sendBar.contentDescription = label
-    ui.tap(sendBar, 18, true) { if (enabled) showSend() else if (list.ordered.isEmpty()) toast("La lista è vuota") }
-    bar.addView(sendBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.END))
-    stage.addView(bar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-    var small = false
-    var anim: android.animation.ValueAnimator? = null
-    fun shrink(on: Boolean, quick: Boolean = false) {
-        val now = quick || fresh()
-        if (on == small) return
-        val full = bar.width - bar.paddingLeft - bar.paddingRight
-        if (full <= 0) return
-        small = on
-        val lp = sendBar.layoutParams as FrameLayout.LayoutParams
-        val from = if (lp.width > 0) lp.width else full
-        // width of the small pill (arrow + boxes), measured with the label out
-        val tv = text.visibility; val av = arrow.visibility
-        text.visibility = View.GONE; arrow.visibility = View.VISIBLE
-        sendBar.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-        val pillW = sendBar.measuredWidth
-        text.visibility = tv; arrow.visibility = av
-        val old = anim
-        anim = null
-        old?.cancel()
-        text.animate().cancel()
-        if (on) text.animate().alpha(0f).setDuration(if (now) 0 else 90).start()
-        else { arrow.visibility = View.GONE; text.visibility = View.VISIBLE; text.alpha = 0f }
-        val va = android.animation.ValueAnimator.ofInt(from, if (on) pillW else full)
-        anim = va
-        va.apply {
-            duration = if (now) 0 else 260
-            interpolator = EASE_OUT
-            addUpdateListener { lp.width = it.animatedValue as Int; sendBar.layoutParams = lp }
-            addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(a: android.animation.Animator) {
-                    if (a !== anim) return
-                    if (small) { text.visibility = View.GONE; arrow.visibility = View.VISIBLE }
-                    else {
-                        lp.width = FrameLayout.LayoutParams.MATCH_PARENT; sendBar.layoutParams = lp
-                        text.animate().alpha(1f).setDuration(if (now) 0 else 140).start()
-                    }
-                }
-            })
-            start()
-        }
-    }
-    sendSmall?.let { s0 -> bar.post { shrink(s0, quick = true) } }
-    var acc = 0
-    find.onScroll = { y, dy ->
-        val end = !sv.canScrollVertically(1)
-        if ((dy > 0) != (acc > 0)) acc = 0
-        acc += dy
-        when {
-            y <= ui.dp(8) || end -> shrink(false)
-            acc > ui.dp(24) -> shrink(true)
-            acc < -ui.dp(48) -> shrink(false)
-        }
-        sendSmall = small
-    }
-    root.addView(stage, ui.lp(h = 0, weight = 1f))
+    body.addView(View(this), LinearLayout.LayoutParams(1, ui.dp(NAV_RAISE + 24)))
+    val sv = ScrollView(this).keep("list").apply { addView(body) }
+    root.addView(find.host(sv), ui.lp(h = 0, weight = 1f))
     return root
 }
 
-/** Small state of the bar kept between redraws of the page (null = not decided yet). */
-private var sendSmall: Boolean? = null
-private val EASE_OUT = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+/** Small blue «Invia» of the title row: opens «Rivedi e invia» (the same page as the card at the end of the list). */
+private fun MainActivity.sendButton(label: String): View {
+    val b = ui.row(Gravity.CENTER)
+    b.background = ui.bg(C.BLUE, 999)
+    b.setPadding(ui.dp(14), 0, ui.dp(16), 0)
+    b.minimumHeight = ui.dp(40)
+    b.addView(ui.icon(Icons.SEND, Color.WHITE, 16, 2.2f), ui.fixed(16, 16))
+    b.addView(ui.text(label, 14f, Color.WHITE, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
+    b.contentDescription = label
+    return ui.tap(b, 999, true) { b.haptic(); showSend() }
+}
+
+/** «Chiude tra 2h 10m · Lista non ancora inviata» + «Invia ora» (less than 3 hours left, not sent). */
+private fun MainActivity.closingBanner(deadline: Long): View {
+    val r = ui.row()
+    r.background = ui.bg(C.AMBER_SOFT, 16, C.AMBER_LINE)
+    r.setPadding(ui.dp(14), ui.dp(12), ui.dp(10), ui.dp(12))
+    val c = ui.col()
+    c.addView(ui.text("Chiude tra " + Deadline.left(deadline, System.currentTimeMillis()), 15f, C.AMBER_INK, ui.bold).oneLine())
+    c.addView(ui.text((if (list.submitted) "Modifiche non ancora inviate" else "Lista non ancora inviata") +
+        (if (list.boxes > 0) " · ${list.boxes} ${colli(list.boxes)}" else ""), 13f, C.AMBER_INK).lines(2), ui.lp(top = 2))
+    r.addView(c, ui.lp(w = 0, weight = 1f))
+    if (list.ordered.isNotEmpty()) r.addView(sendButton("Invia ora"), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
+    return r
+}
+
+/** Last card of the list: articles · boxes · not in Griglia, «Rivedi e invia» (or when it was sent). */
+private fun MainActivity.endCard(sent: Boolean): View {
+    val v = list.server
+    val c = ui.card(20)
+    c.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14))
+    c.addView(ui.caption("Fine lista"))
+    val nums = ui.row(Gravity.BOTTOM)
+    fun num(value: Int, label: String) {
+        val x = ui.col()
+        x.addView(ui.text("$value", 24f, C.INK, ui.bold))
+        x.addView(ui.text(label, 12f, C.MUTED).oneLine(), ui.lp(top = 1))
+        nums.addView(x, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = ui.dp(28) })
+    }
+    num(list.ordered.size, "articoli"); num(list.boxes, "colli")
+    if (list.urgent > 0) num(list.urgent, "non in Griglia")
+    c.addView(nums, ui.lp(top = 8))
+    if (sent) {
+        val ordered = v?.list?.status == "ordered"
+        val r = ui.row(Gravity.CENTER)
+        r.background = ui.bg(C.GREEN_SOFT, 16)
+        r.minimumHeight = ui.dp(52)
+        r.addView(ui.icon(Icons.CHECK, C.GREEN_INK, 18, 2.6f), ui.fixed(18, 18))
+        r.addView(ui.text(if (ordered) "Ordinata dall'ufficio" else "Inviata " + dayTime(v!!.list!!.submittedAt), 15f, C.GREEN_INK, ui.bold).oneLine(),
+            ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
+        c.addView(r, ui.lp(top = 14))
+    } else {
+        c.addView(ui.primary(if (list.submitted) "Invia le modifiche" else "Rivedi e invia", C.BLUE, icon = Icons.SEND) { showSend() },
+            ui.lp(top = 14))
+    }
+    if (v != null && v.deadline > System.currentTimeMillis() && v.list?.status != "ordered")
+        c.addView(ui.text("Si può modificare fino a " + shortDay(v.deadline), 13f, C.MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 10))
+    return c
+}
+
 
 /** One line: photo, name, what it is (or why to check it), − n + in place. Tap = its card. */
 private fun MainActivity.lineRow(l: Line, warn: MainActivity.Check?): View {

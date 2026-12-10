@@ -104,6 +104,8 @@ private class ScanWindow(ctx: android.content.Context, private val px: Float) : 
  * keyboard never covers the field, and the products found are listed under it.
  */
 internal fun MainActivity.showScanPage(typing: Boolean = false) {
+    // searching by name / code has its own light page now (2026-12-10, the store: «white board, black frame»)
+    if (typing) return showSearchPage(inDetersivi())
     val root = FrameLayout(this)
     root.setBackgroundColor(C.NAVY)
     val col = ui.col()
@@ -177,6 +179,11 @@ internal fun MainActivity.showScanPage(typing: Boolean = false) {
         background = ui.bg(0x1FFFFFFF, 16, 0x33FFFFFF)
         setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14))
     }
+    // a tap = the search page (light, with recent searches); the field here is only its door
+    typed.isFocusable = false
+    typed.isFocusableInTouchMode = false
+    typed.isCursorVisible = false
+    typed.setOnClickListener { DataWedge.softScan(this, false); showSearchPage(inDetersivi()) }
     col.addView(typed, ui.lp(top = 10))
     val found = ui.col()
     val foundBox = ScrollView(this).apply { addView(found); visibility = View.GONE; isVerticalScrollBarEnabled = false }

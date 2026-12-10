@@ -70,6 +70,8 @@ internal fun MainActivity.detHome(): View {
     top.addView(pill, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
     body.addView(top)
     body.addView(ui.text("DETERSIVI", 30f, C.INK, ui.bold).apply { letterSpacing = -0.02f }, ui.lp(top = 16))
+    // search the DETERSIVI catalog (2026-12-10, the store: «a search box wherever one is needed») → the search page
+    body.addView(searchDoor("Cerca nei DETERSIVI: nome o codice") { showSearchPage(detOnly = true) }, ui.lp(h = ui.dp(50), top = 12))
 
     flash?.let { msg ->
         flash = null
@@ -198,6 +200,18 @@ internal fun MainActivity.detHome(): View {
     more.addView(navRow(Icons.CLOCK, C.BLUE_INK, C.BLUE_SOFT, "Ordini passati", hsub) { openHistory() }, ui.lp(top = 8))
     body.addView(more, ui.lp(top = 10))
     return ScrollView(this).keep("det").apply { isFillViewport = true; addView(body) }
+}
+
+/** A search field that opens the search page (looks like the field, a tap = the page with the keyboard up). */
+internal fun MainActivity.searchDoor(hint: String, onClick: () -> Unit): View {
+    val r = ui.row()
+    r.background = ui.bg(C.CARD, 14, C.LINE)
+    r.setPadding(ui.dp(14), 0, ui.dp(14), 0)
+    r.addView(ui.icon(Icons.SEARCH, C.MUTED, 20, 2.2f), ui.fixed(20, 20))
+    r.addView(ui.text(hint, 15f, C.FAINT).oneLine(), ui.lp(w = 0, weight = 1f, start = 10))
+    r.contentDescription = hint
+    ui.tap(r, 14) { onClick() }
+    return r
 }
 
 /** Section title with a muted count on the right (design: «Prima di inviare · 3 cose»). */

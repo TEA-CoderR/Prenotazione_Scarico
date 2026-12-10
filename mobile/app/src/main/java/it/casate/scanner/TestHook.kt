@@ -7,7 +7,7 @@ import android.content.Intent
  *   adb shell am start -S -n it.casate.scanner.test/it.casate.scanner.MainActivity \
  *     --es pairUrl http://127.0.0.1:8080 --es page home [--es scan 8000000000017]
  * pairUrl: the platform to pair with (the fake one of mobile/shots/server.py), once.
-  * page: send · sent · thread · instore (+scan) · pick / treceive (+scan = EANs, comma) · tddt · home · orders · suppliers · det · scan · list · tasks · requests · history · volantino · transfers
+  * page: scansearch · searchrecent · detsearch · listclosing · listsearch · send · sent · thread · instore (+scan) · pick / treceive (+scan = EANs, comma) · tddt · home · orders · suppliers · det · scan · list · tasks · requests · history · volantino · transfers
  * scan: a barcode, as if scanned (opens the item card) once the catalog is there.
  * In the real app (isTest = false) this does nothing.
  */
@@ -25,7 +25,26 @@ internal fun MainActivity.testHook(i: Intent?) {
         TestHook.open = i.getStringExtra("open")
         when (page) {
             "transfers" -> { tab = MainActivity.Tab.HOME; showTransfers() }
-            "scansearch" -> { tab = MainActivity.Tab.HOME; render(); showScanPage(typing = true); return }
+            "scansearch" -> { tab = MainActivity.Tab.HOME; render(); showSearchPage(); return }
+            "searchrecent" -> {
+                // three products «searched» before: the page before anything is typed
+                val c = catalog
+                if (c != null) {
+                    val r = RecentSearches()
+                    val now = System.currentTimeMillis()
+                    listOf("8000000000031", "8000000000055", "8000000000017").forEachIndexed { k, e ->
+                        c.find(e)?.let { r.add(it.ean, it.name, true, now - (3 - k) * 3_600_000L * (if (k == 0) 9 else 1)) }
+                    }
+                    api.recentSearches = r.save()
+                }
+                tab = MainActivity.Tab.HOME; render(); showSearchPage(); return
+            }
+            "detsearch" -> { tab = MainActivity.Tab.SCAN; render(); showSearchPage(detOnly = true); return }
+            "listclosing" -> {
+                // the list closes in 2h 10m and is not sent: the yellow banner
+                list.server = list.server?.copy(deadline = System.currentTimeMillis() + 130 * 60_000L + 30_000L)
+                tab = MainActivity.Tab.LIST; render(); return
+            }
             "listsearch" -> { tab = MainActivity.Tab.LIST; render(); main.postDelayed({ finder?.openSearch() }, 600); return }
             "history" -> { tab = MainActivity.Tab.SCAN; openHistory() }
             "send" -> { tab = MainActivity.Tab.LIST; render(); showSend() }

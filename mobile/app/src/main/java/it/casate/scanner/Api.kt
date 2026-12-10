@@ -163,6 +163,11 @@ class Api(private val ctx: Context) {
         get() = prefs.getString("list_folded", "") ?: ""
         set(v) = prefs.edit().putString("list_folded", v).apply()
 
+    /** Products opened from the search page, newest first (RecentSearches.save()). */
+    var recentSearches: String
+        get() = prefs.getString("recent_searches", "") ?: ""
+        set(v) = prefs.edit().putString("recent_searches", v).apply()
+
     /** Quick sentences for the office, learned from what this scanner sends (JSON sentence → uses; see Phrases). */
     var phrases: String
         get() = prefs.getString("phrases", "") ?: ""

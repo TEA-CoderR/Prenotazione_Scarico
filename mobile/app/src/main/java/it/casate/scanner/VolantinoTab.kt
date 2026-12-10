@@ -108,6 +108,7 @@ internal fun MainActivity.volantinoTab(): View {
     }
     val page = Volantino.inCat(all, volCat)
     val find = Finder(this, "vol").also { finder = it }
+    root.addView(searchBar(find, "Cerca nel volantino", top = if (cats.size > 1) 0 else 10))
     val views = HashMap<Volantino.Row, View>()
     val body = ui.col()
     if (page.isEmpty()) {
@@ -240,7 +241,7 @@ private fun MainActivity.addVol(v: VolantinoInfo, r: Volantino.Row, boxes: Int, 
 }
 
 /** A department chip: name + number (selected = dark, like the filters of «Ordini passati»). */
-private fun MainActivity.catChip(label: String, n: Int, on: Boolean, onClick: () -> Unit): View {
+internal fun MainActivity.catChip(label: String, n: Int, on: Boolean, onClick: () -> Unit): View {
     val r = ui.row()
     r.minimumHeight = ui.dp(36)
     r.background = if (on) ui.bg(C.INK, 999) else ui.bg(C.CARD, 999, C.LINE2)
