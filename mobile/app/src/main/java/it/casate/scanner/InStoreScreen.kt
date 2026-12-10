@@ -166,18 +166,19 @@ internal fun MainActivity.monthBars(months: List<Double>, height: Int = 96, prev
     for ((i, v) in months.withIndex()) {
         val col = ui.col()
         col.gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
+        // the same month one year earlier first (2026-12-10, the store: last year before this year): grey number on top,
+        // grey bar on the left; this year's number under it, its bar on the right
+        if (pv != null) col.addView(ui.text(n(Math.round(pv[i]).toDouble()), 9f, C.MUTED, ui.medium).apply { gravity = Gravity.CENTER; maxLines = 1 })
         col.addView(ui.text(if (v > 0) n(Math.round(v).toDouble()) else "0", 11f, if (i == months.size - 1) C.BLUE else if (v > 0) C.INK else C.FAINT, ui.bold)
             .apply { gravity = Gravity.CENTER; maxLines = 1 })
-        // the same month one year earlier: grey number under it, grey bar on the right
-        if (pv != null) col.addView(ui.text(n(Math.round(pv[i]).toDouble()), 9f, C.MUTED, ui.medium).apply { gravity = Gravity.CENTER; maxLines = 1 })
         val h = (v / max * (height - top)).toInt().coerceAtLeast(if (v > 0) 3 else 1)
         val bar = View(this).apply { background = ui.bg(if (i == months.size - 1) C.BLUE else 0xFFC9D7FF.toInt(), 3) }
         if (pv == null) col.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(h)).apply { topMargin = ui.dp(2) })
         else {
             val pair = ui.row(Gravity.BOTTOM)
-            pair.addView(bar, LinearLayout.LayoutParams(0, ui.dp(h), 1f))
             val ph = (pv[i] / max * (height - top)).toInt().coerceAtLeast(if (pv[i] > 0) 3 else 1)
-            pair.addView(View(this).apply { background = ui.bg(0xFFD5DAE3.toInt(), 3) }, LinearLayout.LayoutParams(0, ui.dp(ph), 1f).apply { marginStart = ui.dp(1) })
+            pair.addView(View(this).apply { background = ui.bg(0xFFD5DAE3.toInt(), 3) }, LinearLayout.LayoutParams(0, ui.dp(ph), 1f))
+            pair.addView(bar, LinearLayout.LayoutParams(0, ui.dp(h), 1f).apply { marginStart = ui.dp(1) })
             col.addView(pair, ui.lp(top = 2))
         }
         val m = ((now - 1 - (months.size - 1 - i)) % 12 + 12) % 12

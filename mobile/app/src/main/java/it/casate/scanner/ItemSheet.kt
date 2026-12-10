@@ -216,16 +216,17 @@ internal fun MainActivity.showItem() {
         sc.addView(h)
         val pv = info.prev
         if (pv != null) {
-            // legend: blue = the last 12 months, grey = the same months one year earlier
+            // legend: grey = the same months one year earlier, blue = the last 12 months
             val lg = ui.row()
             fun key(color: Int, label: String) {
                 lg.addView(View(this).apply { background = ui.bg(color, 2) }, LinearLayout.LayoutParams(ui.dp(10), ui.dp(10)).apply { marginEnd = ui.dp(5) })
                 lg.addView(ui.text(label, 11f, C.MUTED), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
             }
-            key(0xFF8FA8F0.toInt(), "Ultimi 12 mesi")
-            lg.addView(View(this), ui.fixed(14, 1))
+            // last year first, like the bars (grey on the left, blue on the right)
             key(0xFFD5DAE3.toInt(), "Un anno prima")
             InStore.monthAvg(pv)?.let { lg.addView(ui.text(" · media ${n(Math.round(it).toDouble())} pz", 11f, C.MUTED), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT)) }
+            lg.addView(View(this), ui.fixed(14, 1))
+            key(0xFF8FA8F0.toInt(), "Ultimi 12 mesi")
             sc.addView(lg, ui.lp(top = 4))
         }
         sc.addView(monthBars(months, if (pv != null) 100 else 84, pv), ui.lp(top = 6))
