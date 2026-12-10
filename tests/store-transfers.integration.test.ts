@@ -4,6 +4,7 @@ import { createDb, type Db } from "@/db/client";
 import { runMigrations } from "@/db/migrate";
 import { seed } from "@/db/seed";
 import { BookingError } from "@/lib/booking/errors";
+import { putProductsPart } from "@/lib/products";
 import {
   pickTransfer,
   publishTransfers,
@@ -69,6 +70,18 @@ describe.skipIf(!url)("store transfers (PostgreSQL)", () => {
     expect(s.out.map((t) => t.status)).toEqual(["approved"]);
     expect((await scannerTransfers(db, concordio, NOW)).in).toEqual([]); // nothing picked yet
     expect(await transfersCount(db, 3)).toEqual({ toPick: 1, toReceive: 0 });
+  });
+
+  it("shows this store's stock next to each line (from the published product table)", async () => {
+    await putProductsPart(db, {
+      upload: "up-tr-01",
+      part: 0,
+      parts: 1,
+      rows: [["08001090213465", "198486", "VIT BOBINA", "CARTA", "X", 1, null, null, { "3": 40, "5": 2 }]],
+    });
+    await publishTransfers(db, { seen: 0, transfers: [tr("T1")] }, NOW);
+    const s = await scannerTransfers(db, filippo, NOW);
+    expect(s.out[0].lines.map((l) => l.stock)).toEqual([40, null]); // leading zero ignored · not published = null
   });
 
   it("pick → DDT → receive, with checks at each step, and events read back by cursor", async () => {

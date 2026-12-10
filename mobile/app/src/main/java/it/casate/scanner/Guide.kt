@@ -25,7 +25,7 @@ object Guide {
                 "Il negozio che la riceve conferma qui, con un tocco.")),
             Page("guide_transfer_pick", "Preparare un trasferimento", listOf(
                 "Gli articoli sono in ordine di reparto. Premi il tasto giallo su ogni articolo: ogni lettura è un pezzo nel collo. " +
-                    "Non si può metterne più di quelli richiesti.",
+                    "Non si può metterne più di quelli richiesti. Accanto al codice a barre c'è la giacenza del tuo negozio.",
                 "Se ne trovi meno, tocca l'articolo: dal basso si apre una finestra con foto e codice; scegli quanti ne hai messi e perché (non c'è sullo scaffale, rotto).",
                 "Quando tutti gli articoli sono a posto: «Pronto», quanti colli (o bancali) e chi ha preparato.")),
             Page("guide_transfer_receive", "Ricevere un trasferimento", listOf(

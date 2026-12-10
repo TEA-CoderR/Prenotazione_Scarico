@@ -9,7 +9,7 @@ import org.junit.Test
 
 class TransfersTest {
     private val json = """{"store":3,"out":[{"id":7,"from":3,"to":5,"status":"approved","due":"2026-12-10","note":null,"ddt":null,
-        "lines":[{"ean":"8001090213465","code":"198486","name":"VIT BOBINA","dept":"CARTA","qty":3},
+        "lines":[{"ean":"8001090213465","code":"198486","name":"VIT BOBINA","dept":"CARTA","qty":3,"stock":40},
                  {"ean":"08001480000017","code":"59047","name":"DOTS BICCH.","dept":"CASA","qty":2},
                  {"ean":"123","code":"9","name":"ALFA","dept":"","qty":1}],
         "picked":null,"colli":null,"pickedBy":null,"pickedAt":null,"received":null,"receivedBy":null,"receivedAt":null}],
@@ -19,6 +19,8 @@ class TransfersTest {
     @Test
     fun parsesAndWalksByDepartment() {
         assertEquals(6, t.pieces)
+        assertEquals(40.0, t.lines[0].stock!!, 0.0)       // this store's stock next to the barcode
+        assertNull(t.lines[1].stock)                       // not published = not shown
         assertNull(t.picked)
         // CASA, CARTA… alphabetically by department, no department last
         assertEquals(listOf(0, 1, 2), Transfers.route(t.lines))

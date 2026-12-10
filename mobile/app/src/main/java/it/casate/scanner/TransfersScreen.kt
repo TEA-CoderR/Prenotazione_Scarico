@@ -105,6 +105,19 @@ private class Ring(ctx: android.content.Context, private val px: Float) : View(c
     }
 }
 
+/** Barcode, and on its right this store's stock (2026-12-10, the store while picking: «quanti ne ho in negozio?»). */
+private fun MainActivity.codeAndStock(c: LinearLayout, l: TLine) {
+    if (l.ean.isEmpty() && l.stock == null) return
+    val r = ui.row()
+    if (l.ean.isNotEmpty()) r.addView(ui.codeText(l.ean))
+    l.stock?.let { q ->
+        val n = if (q == Math.floor(q)) q.toLong().toString() else String.format(java.util.Locale.ITALY, "%.1f", q)
+        r.addView(ui.text("Giacenza $n", 13f, if (q <= 0) C.RED else C.MUTED, ui.bold).oneLine(),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(10) })
+    }
+    c.addView(r, ui.lp(top = 2))
+}
+
 /** One line of a work page as its own rounded card: photo · name + state · number. */
 private fun MainActivity.workRow(l: TLine, state: String, chip: View?, sub: String, number: CharSequence, numColor: Int, onClick: () -> Unit): View {
     val (fill, line) = when (state) {
@@ -120,7 +133,7 @@ private fun MainActivity.workRow(l: TLine, state: String, chip: View?, sub: Stri
     r.addView(ui.photo(l.ean, l.name, 60, C.MUTED), ui.fixed(60, 60))
     val c = ui.col()
     c.addView(ui.text(l.name.ifEmpty { l.ean }, 15f, C.INK, ui.bold).lines(2))
-    l.ean.takeIf { it.isNotEmpty() }?.let { c.addView(ui.codeText(it), ui.lp(top = 2)) }
+    codeAndStock(c, l)
     if (chip != null) c.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(4) })
     else if (sub.isNotEmpty()) c.addView(ui.text(sub, 12f, C.MUTED).oneLine(), ui.lp(top = 2))
     r.addView(c, ui.lp(w = 0, weight = 1f, start = 12))
@@ -269,7 +282,7 @@ private fun MainActivity.pickCard(t: Transfer): View {
         lr.addView(ui.photo(l.ean, l.name, 52, C.MUTED), ui.fixed(52, 52))
         val lc = ui.col()
         lc.addView(ui.text(l.name.ifEmpty { l.ean }, 14f, C.INK, ui.bold).oneLine())
-        l.ean.takeIf { it.isNotEmpty() }?.let { lc.addView(ui.codeText(it), ui.lp(top = 2)) }
+        codeAndStock(lc, l)
         if (l.dept.isNotEmpty()) lc.addView(ui.text(l.dept.lowercase().replaceFirstChar { it.uppercase() }, 12f, C.MUTED).oneLine(), ui.lp(top = 2))
         lr.addView(lc, ui.lp(w = 0, weight = 1f, start = 12))
         lr.addView(ui.text("${l.qty} pz", 16f, C.INK, ui.bold))

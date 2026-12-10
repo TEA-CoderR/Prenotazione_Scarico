@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Db } from "@/db/client";
 import {
   entity,
+  productInfo,
   storeTransfer,
   storeTransferEvent,
   type TransferGotLine,
@@ -12,6 +13,7 @@ import {
   type TransferStatus,
 } from "@/db/schema";
 import { BookingError, PG_UNIQUE_VIOLATION, pgErrorCode } from "@/lib/booking/errors";
+import { normEan } from "@/lib/store-lists";
 import { xlsx } from "@/lib/xlsx";
 
 /**
@@ -246,7 +248,25 @@ export async function scannerTransfers(db: Db, device: Device, now = new Date())
     .filter((t) => !out.includes(t) && !inc.includes(t) && (t.status !== "approved" || t.state !== "open"))
     .filter((t) => (t.receivedAt ?? t.pickedAt ?? t.updatedAt) >= since)
     .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
-  return { store: code, out: out.map(view), in: inc.map(view), done: done.map(view) };
+  // This store's stock next to each line's barcode (2026-12-10, the store while picking): from the product table the
+  // purchasing program publishes every day (null = product not published).
+  const eans = [...new Set([...out, ...inc].flatMap((t) => t.lines.map((l) => normEan(l.ean))).filter((e) => e))];
+  const stockOf = new Map<string, number>();
+  for (let k = 0; k < eans.length; k += 1000) {
+    const got = await db
+      .select({ ean: productInfo.ean, stock: productInfo.stock })
+      .from(productInfo)
+      .where(inArray(productInfo.ean, eans.slice(k, k + 1000)));
+    for (const p of got) {
+      const q = p.stock[String(code)];
+      if (typeof q === "number") stockOf.set(p.ean, q);
+    }
+  }
+  const withStock = (t: Row) => {
+    const v = view(t);
+    return { ...v, lines: v.lines.map((l) => ({ ...l, stock: stockOf.get(normEan(l.ean)) ?? null })) };
+  };
+  return { store: code, out: out.map(withStock), in: inc.map(withStock), done: done.map(view) };
 }
 
 /** For a card on the scanner's home: how many to pick, how many to receive. */

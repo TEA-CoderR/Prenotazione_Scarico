@@ -11,7 +11,8 @@ import org.json.JSONObject
  * then the boxes and who picked. The receiving store confirms with one tap, or counts only what differs.
  * A pick in progress is kept on the scanner (draft), so leaving the page or a restart loses nothing.
  */
-data class TLine(val ean: String, val code: String, val name: String, val dept: String, val qty: Int)
+/** stock = this store's pieces (from the product table the office publishes each day; null = not known). */
+data class TLine(val ean: String, val code: String, val name: String, val dept: String, val qty: Int, val stock: Double? = null)
 data class TPicked(val i: Int, val qty: Int, val reason: String?)
 data class TGot(val i: Int, val got: Int, val damaged: Int)
 
@@ -42,7 +43,8 @@ object Transfers {
         val lines = ArrayList<TLine>()
         o.optJSONArray("lines")?.let { a ->
             for (i in 0 until a.length()) a.optJSONObject(i)?.let {
-                lines.add(TLine(it.optString("ean"), it.optString("code"), it.optString("name"), it.optString("dept"), it.optInt("qty")))
+                lines.add(TLine(it.optString("ean"), it.optString("code"), it.optString("name"), it.optString("dept"), it.optInt("qty"),
+                    if (it.has("stock") && !it.isNull("stock")) it.optDouble("stock").takeIf { v -> !v.isNaN() } else null))
             }
         }
         val picked = o.optJSONArray("picked")?.let { a ->
