@@ -148,7 +148,7 @@ private fun MainActivity.sectionTitle(title: String, right: String = ""): View {
 internal fun MainActivity.homeTab(): View {
     loadArrivals()
     val body = ui.col()
-    body.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(NAV_RAISE + 24))
+    body.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(NAV_RAISE + 24 + 48))     // the last row clear of the search button
 
     // store · date (offline / test only when it is so)
     val top = ui.row()
