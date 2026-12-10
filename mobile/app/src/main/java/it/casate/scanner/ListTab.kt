@@ -108,10 +108,8 @@ internal fun MainActivity.listTab(): View {
         }
         body.addView(find.extra(r))
     }
-    // the end of the list: the numbers and the big «Rivedi e invia»
-    if (list.ordered.isNotEmpty() || sent) body.addView(find.extra(endCard(sent)), ui.lp(top = 14).apply {
-        marginStart = ui.dp(12); marginEnd = ui.dp(12)
-    })
+    // no «Fine lista» card any more (2026-12-10, the store: one more «Rivedi e invia» is too much): the «Invia» pill
+    // opens the review, the title says until when it can be changed
     body.addView(View(this), LinearLayout.LayoutParams(1, ui.dp(NAV_RAISE + 24)))
     val sv = ScrollView(this).keep("list").apply { addView(body) }
     // «Invia» always at hand (2026-12-10, the store chose «A»: a small pill at the bottom right, next to the search
@@ -170,41 +168,6 @@ private fun MainActivity.sendPill(sent: Boolean): View? {
         else showSend()
     }
 }
-
-/** Last card of the list: articles · boxes · not in Griglia, «Rivedi e invia» (or when it was sent). */
-private fun MainActivity.endCard(sent: Boolean): View {
-    val v = list.server
-    val c = ui.card(20)
-    c.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14))
-    c.addView(ui.caption("Fine lista"))
-    val nums = ui.row(Gravity.BOTTOM)
-    fun num(value: Int, label: String) {
-        val x = ui.col()
-        x.addView(ui.text("$value", 24f, C.INK, ui.bold))
-        x.addView(ui.text(label, 12f, C.MUTED).oneLine(), ui.lp(top = 1))
-        nums.addView(x, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = ui.dp(28) })
-    }
-    num(list.ordered.size, "articoli"); num(list.boxes, "colli")
-    if (list.urgent > 0) num(list.urgent, "non in Griglia")
-    c.addView(nums, ui.lp(top = 8))
-    if (sent) {
-        val ordered = v?.list?.status == "ordered"
-        val r = ui.row(Gravity.CENTER)
-        r.background = ui.bg(C.GREEN_SOFT, 16)
-        r.minimumHeight = ui.dp(52)
-        r.addView(ui.icon(Icons.CHECK, C.GREEN_INK, 18, 2.6f), ui.fixed(18, 18))
-        r.addView(ui.text(if (ordered) "Ordinata dall'ufficio" else "Inviata " + dayTime(v!!.list!!.submittedAt), 15f, C.GREEN_INK, ui.bold).oneLine(),
-            ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
-        c.addView(r, ui.lp(top = 14))
-    } else {
-        c.addView(ui.primary(if (list.submitted) "Invia le modifiche" else "Rivedi e invia", C.BLUE, icon = Icons.SEND) { showSend() },
-            ui.lp(top = 14))
-    }
-    if (v != null && v.deadline > System.currentTimeMillis() && v.list?.status != "ordered")
-        c.addView(ui.text("Si può modificare fino a " + shortDay(v.deadline), 13f, C.MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 10))
-    return c
-}
-
 
 /** One line: photo, name, what it is (or why to check it), − n + in place. Tap = its card. */
 private fun MainActivity.lineRow(l: Line, warn: MainActivity.Check?): View {

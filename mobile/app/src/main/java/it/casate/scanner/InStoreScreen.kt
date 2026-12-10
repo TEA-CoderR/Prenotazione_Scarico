@@ -173,11 +173,11 @@ internal fun MainActivity.monthBars(months: List<Double>, height: Int = 96, prev
     for ((i, v) in months.withIndex()) {
         val col = ui.col()
         col.gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
-        // the same month one year earlier first (2026-12-10, the store: last year before this year): grey number on top,
-        // grey bar on the left; this year's number under it, its bar on the right
-        if (pv != null) col.addView(ui.text(n(Math.round(pv[i]).toDouble()), 9f, C.MUTED, ui.medium).apply { gravity = Gravity.CENTER; maxLines = 1 })
+        // this year's number on top, the same month one year earlier (grey, smaller) under it, just above the bars
+        // (2026-12-10, the store); the bars stay: last year's grey on the left, this year's on the right
         col.addView(ui.text(if (v > 0) n(Math.round(v).toDouble()) else "0", 11f, if (i == months.size - 1) C.BLUE else if (v > 0) C.INK else C.FAINT, ui.bold)
             .apply { gravity = Gravity.CENTER; maxLines = 1 })
+        if (pv != null) col.addView(ui.text(n(Math.round(pv[i]).toDouble()), 9f, C.MUTED, ui.medium).apply { gravity = Gravity.CENTER; maxLines = 1 })
         val h = (v / max * (height - top)).toInt().coerceAtLeast(if (v > 0) 3 else 1)
         val bar = View(this).apply { background = ui.bg(if (i == months.size - 1) C.BLUE else 0xFFC9D7FF.toInt(), 3) }
         if (pv == null) col.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(h)).apply { topMargin = ui.dp(2) })
