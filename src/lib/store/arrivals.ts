@@ -1,11 +1,13 @@
-import { and, asc, desc, eq, gt, gte, inArray, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
 import {
   appUser,
   auditLog,
+  booking,
   storeOrder,
   storeReceipt,
+  storeReceiver,
   type ReceiptResult,
   type StoreOrderLine,
   type StoreOrderStatus,
@@ -13,7 +15,9 @@ import {
 } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/site-access";
 import { BookingError, PG_UNIQUE_VIOLATION, pgErrorCode } from "@/lib/booking/errors";
-import { localDate } from "@/lib/time";
+import { pathTo } from "@/lib/booking/erp";
+import { LIVE_STATUSES, transitionBooking } from "@/lib/booking/service";
+import { localDate, localTime } from "@/lib/time";
 import { assertCanAccessStore, isStoreRole } from "./access";
 
 /**
@@ -27,6 +31,10 @@ import { assertCanAccessStore, isStoreRole } from "./access";
  *    A receipt is never changed; a correction is a new receipt. Each carries the client's idempotency key,
  *    so a retried request (bad Wi-Fi) never books the same delivery twice.
  *
+ * Phase 2 (0015): the store books the unloading of an order (store-bookings.ts), adds an order the program does
+ * not know (manual: a snapshot never closes it), and a delivery is registered with the photo of its delivery note
+ * (bolla), the pallets / boxes that came, the amount on the note (optional) and who received it (names offered again).
+ *
  * Quantity sanity (project rule «数量 / 金额一定要有合理性检查»): a line can say at most MAX_LINE_BOXES boxes;
  * a store cannot count more than overLimit(ordered) boxes on a line (a typo like 120 for 12 is stopped,
  * a real small over-delivery is kept and shown).
@@ -37,6 +45,10 @@ export const MAX_LINE_BOXES = 5000;
 export const MAX_ORDER_LINES = 3000;
 export const MAX_ORDERS = 3000;
 export const RECENT_DAYS = 14;
+export const MAX_PALLETS = 60;
+export const MAX_COLLI = 5000;
+export const PHOTO_MAX = 1_500_000; // bytes of JPEG: a delivery note must stay readable
+export const DOC_TYPES = ["ddt", "fattura"] as const;
 export const REFUSE_REASONS = ["damaged", "wrong_goods", "wrong_qty", "no_ddt", "other"] as const;
 /** The most boxes a store may count on a line that ordered `ordered`. */
 export const overLimit = (ordered: number) => Math.max(ordered * 2, ordered + 10);
@@ -63,6 +75,8 @@ const orderSchema = z
     status: z.enum(OPEN_STATUSES as [StoreOrderStatus, ...StoreOrderStatus[]]),
     amount: z.number().finite().min(0).max(1_000_000).nullable().default(null),
     note: z.string().trim().max(500).nullable().default(null),
+    /** The order number the supplier got: a store booking carries it. */
+    orderNo: z.string().trim().max(60).nullable().default(null),
     lines: z.array(orderLineSchema).max(MAX_ORDER_LINES),
   })
   .refine((o) => o.lines.every((l) => l.ean || l.code), { message: "every line needs an EAN or a code" });
@@ -89,7 +103,11 @@ export async function publishOrders(db: Db, raw: unknown, now = new Date()) {
     ids.add(o.extId);
   }
   return db.transaction(async (tx) => {
-    const open = await tx.select({ id: storeOrder.id, extId: storeOrder.extId }).from(storeOrder).where(eq(storeOrder.isOpen, true));
+    // Orders the stores added themselves are not the program's: a snapshot never closes them.
+    const open = await tx
+      .select({ id: storeOrder.id, extId: storeOrder.extId })
+      .from(storeOrder)
+      .where(and(eq(storeOrder.isOpen, true), eq(storeOrder.manual, false)));
     if (!orders.length && open.length && !allowEmpty) {
       throw new BookingError("VALIDATION", "Empty snapshot: would close every open order (send allowEmpty to confirm)");
     }
@@ -119,6 +137,7 @@ export async function publishOrders(db: Db, raw: unknown, now = new Date()) {
         boxes: total,
         lines,
         note: o.note,
+        orderNo: o.orderNo,
         publishedAt: now,
         updatedAt: now,
       };
@@ -131,8 +150,35 @@ export async function publishOrders(db: Db, raw: unknown, now = new Date()) {
     }
     const gone = open.filter((r) => !ids.has(r.extId) && !fresh.has(r.extId)).map((r) => r.id);
     if (gone.length) await tx.update(storeOrder).set({ isOpen: false, status: "closed", updatedAt: now }).where(inArray(storeOrder.id, gone));
-    return { written, closed: gone.length };
+    return { written, closed: gone.length, bookings: await storeBookings(tx as unknown as Db) };
   });
+}
+
+/**
+ * The bookings the stores made for open orders, for the program's order tracking (it writes them on the order
+ * like the ones it finds by order number). Same fields as /api/erp/bookings.
+ */
+async function storeBookings(db: Db) {
+  const rows = await db
+    .select({
+      extId: storeOrder.extId,
+      id: booking.id,
+      code: booking.code,
+      status: booking.status,
+      startAt: booking.startAt,
+      endAt: booking.endAt,
+      slot: booking.slot,
+      carrierName: booking.carrierName,
+      driverPhone: booking.driverPhone,
+      vehicleType: booking.vehicleType,
+      pallets: booking.pallets,
+      parcels: booking.parcels,
+      notes: booking.notes,
+    })
+    .from(storeOrder)
+    .innerJoin(booking, eq(booking.id, storeOrder.bookingId))
+    .where(and(eq(storeOrder.isOpen, true), eq(storeOrder.manual, false)));
+  return rows.map(({ startAt, endAt, ...r }) => ({ ...r, date: localDate(startAt, TZ), time: localTime(startAt, TZ), endTime: localTime(endAt, TZ) }));
 }
 
 /** Receipts after the cursor, oldest first, for the program's order tracking. */
@@ -150,6 +196,15 @@ export async function receiptsAfter(db: Db, after: number, limit = 200) {
       lines: storeReceipt.lines,
       byName: storeReceipt.byName,
       at: storeReceipt.createdAt,
+      docType: storeReceipt.docType,
+      pallets: storeReceipt.pallets,
+      colli: storeReceipt.colli,
+      amount: storeReceipt.docAmount,
+      hasPhoto: sql<boolean>`${storeReceipt.photo} is not null`,
+      device: storeReceipt.device,
+      manual: storeOrder.manual,
+      orderNo: storeOrder.orderNo,
+      orderedOn: storeOrder.orderedOn,
     })
     .from(storeReceipt)
     .innerJoin(storeOrder, eq(storeOrder.id, storeReceipt.orderId))
@@ -190,7 +245,22 @@ async function arrivalsOf(db: Db, code: number, now: Date) {
     .orderBy(asc(storeOrder.expected), asc(storeOrder.orderedOn), asc(storeOrder.id));
   const receipts = orders.length
     ? await db
-        .select()
+        .select({
+          id: storeReceipt.id,
+          orderId: storeReceipt.orderId,
+          result: storeReceipt.result,
+          ddt: storeReceipt.ddt,
+          reason: storeReceipt.reason,
+          note: storeReceipt.note,
+          lines: storeReceipt.lines,
+          byName: storeReceipt.byName,
+          createdAt: storeReceipt.createdAt,
+          docType: storeReceipt.docType,
+          pallets: storeReceipt.pallets,
+          colli: storeReceipt.colli,
+          docAmount: storeReceipt.docAmount,
+          hasPhoto: sql<boolean>`${storeReceipt.photo} is not null`,
+        })
         .from(storeReceipt)
         .where(
           inArray(
@@ -200,6 +270,18 @@ async function arrivalsOf(db: Db, code: number, now: Date) {
         )
         .orderBy(desc(storeReceipt.id))
     : [];
+  const bookingIds = orders.map((o) => o.bookingId).filter((x): x is number => x != null);
+  const bookings = bookingIds.length
+    ? await db
+        .select({ id: booking.id, code: booking.code, status: booking.status, startAt: booking.startAt, endAt: booking.endAt, slot: booking.slot, pallets: booking.pallets, parcels: booking.parcels })
+        .from(booking)
+        .where(inArray(booking.id, bookingIds))
+    : [];
+  const bookingOf = (id: number | null) => {
+    const b = id == null ? null : bookings.find((x) => x.id === id);
+    if (!b || !LIVE_STATUSES.includes(b.status) && b.status !== "completed") return null;
+    return { id: b.id, code: b.code, status: b.status, date: localDate(b.startAt, TZ), slot: b.slot, time: localTime(b.startAt, TZ), endTime: localTime(b.endAt, TZ), pallets: b.pallets, parcels: b.parcels };
+  };
   const today = localDate(now, TZ);
   const view = orders.map((o) => ({
     id: o.id,
@@ -212,13 +294,31 @@ async function arrivalsOf(db: Db, code: number, now: Date) {
     amount: o.amount,
     boxes: o.boxes,
     note: o.note,
+    orderNo: o.orderNo,
+    manual: o.manual,
+    booking: bookingOf(o.bookingId),
     lines: o.lines,
     receipts: receipts
       .filter((r) => r.orderId === o.id)
-      .map((r) => ({ id: r.id, result: r.result, ddt: r.ddt, reason: r.reason, note: r.note, lines: r.lines, byName: r.byName, at: r.createdAt })),
+      .map((r) => ({
+        id: r.id,
+        result: r.result,
+        ddt: r.ddt,
+        reason: r.reason,
+        note: r.note,
+        lines: r.lines,
+        byName: r.byName,
+        at: r.createdAt,
+        docType: r.docType,
+        pallets: r.pallets,
+        colli: r.colli,
+        amount: r.docAmount,
+        hasPhoto: r.hasPhoto,
+      })),
   }));
   return {
     today,
+    receivers: await receiversOf(db, code),
     open: view.filter((o) => o.isOpen),
     recent: view.filter((o) => o.receipts.some((r) => r.at >= since)),
   };
@@ -234,6 +334,54 @@ export async function arrivalsCount(db: Db, code: number, now = new Date()) {
   return { open: rows.length, late: rows.filter((o) => lateOf(o, today)).length, refused: rows.filter((o) => o.status === "stuck").length };
 }
 
+const photoSchema = z
+  .string()
+  .max(Math.ceil((PHOTO_MAX * 4) / 3) + 8)
+  .transform((s, ctx) => {
+    const b = Buffer.from(s, "base64");
+    if (b.length < 100 || b[0] !== 0xff || b[1] !== 0xd8) {
+      ctx.addIssue({ code: "custom", message: "La foto deve essere un JPEG" });
+      return z.NEVER;
+    }
+    return b;
+  });
+
+/** Who registers: a signed-in store user (web) or the store's scanner. */
+export type ArrivalActor = SessionUser | { device: { id: number; name: string; entityCode: number | null } };
+
+/** Checks the actor may act for store `code`; → who it is, for the records. */
+export async function actorOf(db: Db, who: ArrivalActor, code: number): Promise<{ userId: number | null; device: string | null; label: string }> {
+  if ("device" in who) {
+    if (who.device.entityCode == null || who.device.entityCode !== code) throw new BookingError("FORBIDDEN", "Questo scanner non è di questo negozio");
+    return { userId: null, device: who.device.name, label: who.device.name };
+  }
+  assertCanAccessStore(who, code);
+  if (!isStoreRole(who.role) && who.role !== "admin") throw new BookingError("FORBIDDEN", "Only the store's people register deliveries");
+  const [me] = await db.select({ name: appUser.name }).from(appUser).where(eq(appUser.id, who.id));
+  return { userId: who.id, device: null, label: me?.name ?? `user ${who.id}` };
+}
+
+/** The names of who receives goods in this store, the most used lately first. */
+export async function receiversOf(db: Db, code: number) {
+  const rows = await db
+    .select({ name: storeReceiver.name })
+    .from(storeReceiver)
+    .where(eq(storeReceiver.entityCode, code))
+    .orderBy(desc(storeReceiver.lastUsedAt))
+    .limit(40);
+  return rows.map((r) => r.name);
+}
+
+/** The photo of a receipt's delivery note (JPEG), or null. `code` limits it to one store (null = any, for the office). */
+export async function receiptPhoto(db: Db, id: number, code: number | null) {
+  const [r] = await db
+    .select({ photo: storeReceipt.photo, entityCode: storeReceipt.entityCode })
+    .from(storeReceipt)
+    .where(eq(storeReceipt.id, id));
+  if (!r || (code != null && r.entityCode !== code)) return null;
+  return r.photo ?? null;
+}
+
 const receiptSchema = z
   .object({
     /** Idempotency key made by the page for this one confirmation (a retry sends the same key). */
@@ -244,8 +392,18 @@ const receiptSchema = z
     note: z.string().trim().max(500).optional(),
     /** What the store counted, by line (index into the order's lines). Missing lines = as ordered. */
     lines: z.array(z.object({ i: z.number().int().min(0), got: z.number().finite().min(0).max(MAX_LINE_BOXES) })).max(MAX_ORDER_LINES).default([]),
+    /** Who received the goods (a name of the store's list, or a new one: kept after the registration). */
+    receiver: z.string().trim().min(2, "Scegli chi ha ricevuto la merce").max(60),
+    docType: z.enum(DOC_TYPES).optional(),
+    pallets: z.number().int().min(0).max(MAX_PALLETS).default(0),
+    colli: z.number().int().min(0).max(MAX_COLLI).default(0),
+    amount: z.number().finite().min(0).max(1_000_000).optional(),
+    /** Photo of the delivery note (base64 JPEG): required unless the goods were refused. */
+    photo: photoSchema.optional(),
   })
   .superRefine((v, ctx) => {
+    if (v.result !== "refused" && !v.photo) ctx.addIssue({ code: "custom", message: "Fai la foto della bolla", path: ["photo"] });
+    if (v.result !== "refused" && v.pallets + v.colli === 0) ctx.addIssue({ code: "custom", message: "Quanti bancali o colli sono arrivati?", path: ["colli"] });
     if (v.result === "refused" && !v.reason) ctx.addIssue({ code: "custom", message: "Scegli il motivo del rifiuto", path: ["reason"] });
     if (v.result === "refused" && v.reason === "other" && !v.note) ctx.addIssue({ code: "custom", message: "Scrivi il motivo del rifiuto", path: ["note"] });
   });
@@ -255,14 +413,16 @@ const receiptSchema = z
  * counts as ordered); refused = nothing taken, with a reason. The result is recomputed from the counts:
  * «full» with a short line becomes partial, «partial» with every line complete becomes full.
  */
-export async function addReceipt(db: Db, user: SessionUser, code: number, orderId: number, raw: unknown, now = new Date()) {
-  assertCanAccessStore(user, code);
-  if (!isStoreRole(user.role) && user.role !== "admin") throw new BookingError("FORBIDDEN", "Only the store's people register deliveries");
+export async function addReceipt(db: Db, who: ArrivalActor, code: number, orderId: number, raw: unknown, now = new Date()) {
+  const actor = await actorOf(db, who, code);
   const parsed = receiptSchema.safeParse(raw);
   if (!parsed.success) throw new BookingError("VALIDATION", z.prettifyError(parsed.error));
   const v = parsed.data;
 
-  const [done] = await db.select().from(storeReceipt).where(eq(storeReceipt.idemKey, v.key));
+  const [done] = await db
+    .select({ id: storeReceipt.id, orderId: storeReceipt.orderId, result: storeReceipt.result })
+    .from(storeReceipt)
+    .where(eq(storeReceipt.idemKey, v.key));
   if (done) {
     if (done.orderId !== orderId) throw new BookingError("CONFLICT", "This key belongs to another delivery");
     return { id: done.id, result: done.result, repeated: true };
@@ -273,6 +433,11 @@ export async function addReceipt(db: Db, user: SessionUser, code: number, orderI
     .where(and(eq(storeOrder.id, orderId), eq(storeOrder.entityCode, code)));
   if (!o) throw new BookingError("NOT_FOUND", "Ordine non trovato");
   if (!o.isOpen) throw new BookingError("CONFLICT", "Questo ordine è già chiuso");
+  // Sanity (数量 / 金额合理性): boxes far over the order, an amount far over the order's are typos.
+  if (o.boxes > 0 && v.colli > overLimit(o.boxes) && v.colli > 20) throw new BookingError("VALIDATION", `${v.colli} colli su ${o.boxes} ordinati: controlla il numero`);
+  if (v.amount != null && o.amount != null && o.amount > 0 && v.amount > Math.max(o.amount * 3, o.amount + 500)) {
+    throw new BookingError("VALIDATION", `Importo € ${v.amount} contro € ${o.amount} dell'ordine: controlla il numero`);
+  }
 
   if (v.result === "partial" && !v.lines.length && !v.note) throw new BookingError("VALIDATION", "Indica cosa manca, riga per riga o nella nota");
   const got = new Map<number, number>();
@@ -291,12 +456,12 @@ export async function addReceipt(db: Db, user: SessionUser, code: number, orderI
     got: refused ? 0 : (got.get(i) ?? l.boxes),
   }));
   const short = lines.some((l) => l.got < l.ordered);
-  const result: ReceiptResult = refused ? "refused" : short ? "partial" : "full";
+  // An order without lines (added by the store) keeps what the store chose.
+  const result: ReceiptResult = refused ? "refused" : !o.lines.length ? v.result : short ? "partial" : "full";
 
-  const [me] = await db.select({ name: appUser.name }).from(appUser).where(eq(appUser.id, user.id));
   const status: StoreOrderStatus = result === "full" ? "arrived" : result === "partial" ? "partial" : "stuck";
   try {
-    return await db.transaction(async (tx) => {
+    const saved = await db.transaction(async (tx) => {
       const [r] = await tx
         .insert(storeReceipt)
         .values({
@@ -307,30 +472,64 @@ export async function addReceipt(db: Db, user: SessionUser, code: number, orderI
           reason: refused ? (v.reason ?? null) : null,
           note: v.note || null,
           lines,
-          byUserId: user.id,
-          byName: me?.name ?? `user ${user.id}`,
+          byUserId: actor.userId,
+          byName: v.receiver,
           idemKey: v.key,
+          docType: v.docType ?? null,
+          pallets: v.pallets || null,
+          colli: v.colli || null,
+          docAmount: v.amount ?? null,
+          photo: v.photo ?? null,
+          device: actor.device,
           createdAt: now,
         })
         .returning({ id: storeReceipt.id });
+      await tx.execute(sql`
+        insert into store_receiver (entity_code, name, created_at, last_used_at) values (${code}, ${v.receiver}, ${now}, ${now})
+        on conflict (entity_code, lower(name)) do update set last_used_at = excluded.last_used_at`);
       await tx
         .update(storeOrder)
         .set({ status, isOpen: result !== "full", updatedAt: now })
         .where(eq(storeOrder.id, orderId));
       await tx.insert(auditLog).values({
-        userId: user.id,
+        userId: actor.userId,
         action: "store.receipt",
         target: `store_order:${orderId}`,
-        details: { store: code, receipt: r.id, result, supplier: o.supplier, missing: lines.filter((l) => l.got < l.ordered).length },
+        details: {
+          store: code,
+          receipt: r.id,
+          result,
+          supplier: o.supplier,
+          missing: lines.filter((l) => l.got < l.ordered).length,
+          by: actor.label,
+          receiver: v.receiver,
+        },
       });
       return { id: r.id, result, repeated: false };
     });
+    if (o.bookingId) await closeBooking(db, o.bookingId, result, `${v.receiver} (${actor.label})`, v.reason ?? null, now);
+    return saved;
   } catch (e) {
     // Two taps at once with the same key: the first one won.
     if (pgErrorCode(e) === PG_UNIQUE_VIOLATION) {
-      const [r] = await db.select().from(storeReceipt).where(eq(storeReceipt.idemKey, v.key));
+      const [r] = await db.select({ id: storeReceipt.id, result: storeReceipt.result }).from(storeReceipt).where(eq(storeReceipt.idemKey, v.key));
       if (r) return { id: r.id, result: r.result, repeated: true };
     }
     throw e;
+  }
+}
+
+/** The store's booking of a delivered order is done: unloaded (full / partial) or refused. Best effort. */
+async function closeBooking(db: Db, bookingId: number, result: ReceiptResult, by: string, reason: string | null, now: Date) {
+  try {
+    const [b] = await db.select({ status: booking.status }).from(booking).where(eq(booking.id, bookingId));
+    if (!b || !LIVE_STATUSES.includes(b.status)) return;
+    const to = result === "refused" ? "refused" : "completed";
+    const path = pathTo(b.status, to);
+    if (!path) return;
+    const note = `Negozio · ${by}${reason ? ` · ${reason}` : ""}`.slice(0, 500);
+    for (const step of path) await transitionBooking(db, { bookingId, to: step, actor: { type: "system" }, note }, now);
+  } catch {
+    // the receipt is what counts; the warehouse board can still be corrected by hand
   }
 }

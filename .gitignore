@@ -56,3 +56,4 @@ mobile/app/build/
 mobile/local.properties
 *.jks
 *.keystore
+__pycache__/

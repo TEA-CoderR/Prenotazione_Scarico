@@ -11,6 +11,9 @@ import { storeOverview } from "@/lib/store/overview";
 import { zonedToUtc } from "@/lib/time";
 
 const url = process.env.TEST_DATABASE_URL;
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 7)]).toString("base64");
+/** What every registration carries now: who received, the photo of the delivery note, how many boxes. */
+const R = { receiver: "Ronaldo", photo: JPEG, colli: 6 };
 const NOW = zonedToUtc("2026-12-02", "10:00", "Europe/Rome");
 
 async function expectCode(p: Promise<unknown>, code: string) {
@@ -60,7 +63,7 @@ describe.skipIf(!url)("store arrivals (PostgreSQL)", () => {
 
   it("the program publishes the open orders; each store sees only its own", async () => {
     const r = await publishOrders(db, { seen: 0, orders: [order("O-1", 3), order("O-2", 3, { expected: "2026-12-10", supplier: "SOGEGROSS" }), order("O-3", 2)] }, NOW);
-    expect(r).toEqual({ written: 3, closed: 0 });
+    expect(r).toEqual({ written: 3, closed: 0, bookings: [] });
     const a = await storeArrivals(db, staff, 3, NOW);
     expect(a.open.map((o) => o.supplier)).toEqual(["MEGA CASH", "SOGEGROSS"]);
     expect(a.open[0]).toMatchObject({ boxes: 6, amount: 812.4, late: true });
@@ -89,14 +92,14 @@ describe.skipIf(!url)("store arrivals (PostgreSQL)", () => {
     const { open } = await storeArrivals(db, staff, 3, NOW);
     const o1 = open.find((o) => o.supplier === "MEGA CASH")!;
     // The office reads, the store registers.
-    await expectCode(addReceipt(db, buyer, 3, o1.id, { key: "k-buyer-0001", result: "full" }, NOW), "FORBIDDEN");
-    await expectCode(addReceipt(db, otherStore, 3, o1.id, { key: "k-other-0001", result: "full" }, NOW), "FORBIDDEN");
+    await expectCode(addReceipt(db, buyer, 3, o1.id, { ...R, key: "k-buyer-0001", result: "full" }, NOW), "FORBIDDEN");
+    await expectCode(addReceipt(db, otherStore, 3, o1.id, { ...R, key: "k-other-0001", result: "full" }, NOW), "FORBIDDEN");
     // 40 boxes counted on a line of 4: a typo, stopped.
-    await expectCode(addReceipt(db, staff, 3, o1.id, { key: "k-typo-00001", result: "partial", lines: [{ i: 0, got: 40 }] }, NOW), "VALIDATION");
+    await expectCode(addReceipt(db, staff, 3, o1.id, { ...R, key: "k-typo-00001", result: "partial", lines: [{ i: 0, got: 40 }] }, NOW), "VALIDATION");
     // Partial without saying what is missing.
-    await expectCode(addReceipt(db, staff, 3, o1.id, { key: "k-empty-0001", result: "partial" }, NOW), "VALIDATION");
+    await expectCode(addReceipt(db, staff, 3, o1.id, { ...R, key: "k-empty-0001", result: "partial" }, NOW), "VALIDATION");
 
-    const body = { key: "k-partial-001", result: "partial", ddt: "DDT 1234", lines: [{ i: 1, got: 1 }] };
+    const body = { ...R, key: "k-partial-001", result: "partial", ddt: "DDT 1234", lines: [{ i: 1, got: 1 }] };
     const first = await addReceipt(db, staff, 3, o1.id, body, NOW);
     const again = await addReceipt(db, staff, 3, o1.id, body, NOW);
     expect(first).toMatchObject({ result: "partial", repeated: false });
@@ -118,9 +121,9 @@ describe.skipIf(!url)("store arrivals (PostgreSQL)", () => {
   it("«full» with a short line is partial; a refusal needs a reason", async () => {
     const { open } = await storeArrivals(db, staff, 3, NOW);
     const o2 = open.find((o) => o.supplier === "SOGEGROSS")!;
-    await expectCode(addReceipt(db, staff, 3, o2.id, { key: "k-ref-000001", result: "refused" }, NOW), "VALIDATION");
-    await expectCode(addReceipt(db, staff, 3, o2.id, { key: "k-ref-000002", result: "refused", reason: "other" }, NOW), "VALIDATION");
-    const r = await addReceipt(db, staff, 3, o2.id, { key: "k-ref-000003", result: "refused", reason: "damaged", note: "Cartoni bagnati" }, NOW);
+    await expectCode(addReceipt(db, staff, 3, o2.id, { ...R, key: "k-ref-000001", result: "refused" }, NOW), "VALIDATION");
+    await expectCode(addReceipt(db, staff, 3, o2.id, { ...R, key: "k-ref-000002", result: "refused", reason: "other" }, NOW), "VALIDATION");
+    const r = await addReceipt(db, staff, 3, o2.id, { ...R, key: "k-ref-000003", result: "refused", reason: "damaged", note: "Cartoni bagnati" }, NOW);
     expect(r.result).toBe("refused");
     expect(await arrivalsCount(db, 3, NOW)).toEqual({ open: 2, late: 1, refused: 1 });
   });
@@ -128,8 +131,8 @@ describe.skipIf(!url)("store arrivals (PostgreSQL)", () => {
   it("the program reads receipts by cursor; its next snapshot does not undo what it has not read yet", async () => {
     const page = await receiptsAfter(db, 0);
     expect(page.receipts.map((r) => [r.extId, r.result, r.byName])).toEqual([
-      ["O-1", "partial", "Marco"],
-      ["O-2", "refused", "Marco"],
+      ["O-1", "partial", "Ronaldo"],
+      ["O-2", "refused", "Ronaldo"],
     ]);
     expect(page.receipts[1]).toMatchObject({ reason: "damaged", note: "Cartoni bagnati" });
     expect((await receiptsAfter(db, page.next)).receipts).toEqual([]);
@@ -147,6 +150,6 @@ describe.skipIf(!url)("store arrivals (PostgreSQL)", () => {
     expect(a.open.map((o) => o.supplier)).toEqual(["SOGEGROSS"]);
     // A closed order cannot get a receipt.
     const closed = a.recent.find((o) => !o.isOpen)!;
-    await expectCode(addReceipt(db, staff, 3, closed.id, { key: "k-late-00001", result: "full" }, NOW), "CONFLICT");
+    await expectCode(addReceipt(db, staff, 3, closed.id, { ...R, key: "k-late-00001", result: "full" }, NOW), "CONFLICT");
   });
 });

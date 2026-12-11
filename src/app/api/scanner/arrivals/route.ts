@@ -1,15 +1,6 @@
-import { getDb } from "@/db/client";
 import { scannerArrivals } from "@/lib/store/arrivals";
-import { bookingErrorResponse } from "../../errors";
-import { requireDevice } from "../auth";
+import { recentSuppliers } from "@/lib/store/store-bookings";
+import { deviceRoute } from "../handler";
 
-// GET /api/scanner/arrivals → {today, open: [orders on the way], recent: [received in the last 14 days]} (read only)
-export async function GET(request: Request) {
-  const device = await requireDevice(request);
-  if (device instanceof Response) return device;
-  try {
-    return Response.json(await scannerArrivals(getDb(), device));
-  } catch (err) {
-    return bookingErrorResponse(err);
-  }
-}
+// GET /api/scanner/arrivals → {today, receivers, suppliers, open: [orders on the way], recent: [received in the last 14 days]}
+export const GET = deviceRoute(async ({ db, device }) => ({ ...(await scannerArrivals(db, device)), suppliers: await recentSuppliers(db) }));
