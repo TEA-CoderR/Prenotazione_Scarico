@@ -135,7 +135,7 @@ fun Ui.stats(items: List<Stat>): View {
         val v = row(Gravity.BOTTOM)
         v.addView(num(s.value, 18f, s.color))
         if (s.unit.isNotEmpty()) v.addView(text(" " + s.unit, 11f, if (s.color == C.INK) C.MUTED else s.color, medium))
-        c.addView(v)
+        c.addView(v, lp(w = WRAP))          // centred like its label (a full-width row put the number on the left)
         c.addView(text(s.label, 11f, C.MUTED).oneLine(), lp(w = WRAP, top = 3))
         r.addView(c, lp(w = 0, weight = 1f))
     }
@@ -143,13 +143,15 @@ fun Ui.stats(items: List<Stat>): View {
 }
 
 /** List row: leading view, title (1 line), subtitle (1 line), trailing view. Tap = onClick. */
-fun Ui.listRow(lead: View?, title: CharSequence, sub: CharSequence?, subColor: Int = C.MUTED, trail: View? = null, onClick: (() -> Unit)? = null): LinearLayout {
+fun Ui.listRow(lead: View?, title: CharSequence, sub: CharSequence?, subColor: Int = C.MUTED, trail: View? = null,
+               code: CharSequence? = null, onClick: (() -> Unit)? = null): LinearLayout {
     val r = row()
     r.setPadding(dp(4), dp(10), dp(4), dp(10))
     r.minimumHeight = dp(60)
     if (lead != null) r.addView(lead)
     val c = col()
-    c.addView(text(title, 15f, C.INK, medium).oneLine())
+    c.addView(text(title, 15f, C.INK, medium).lines(if (code != null) 2 else 1))
+    if (!code.isNullOrEmpty()) c.addView(codeText(code), lp(top = 2))
     if (!sub.isNullOrEmpty()) c.addView(text(sub, 12f, subColor).oneLine(), lp(top = 3))
     r.addView(c, lp(w = 0, weight = 1f, start = if (lead != null) 12 else 0))
     if (trail != null) r.addView(trail, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
@@ -190,12 +192,15 @@ fun Ui.iconTap(spec: Icons.Spec, color: Int, desc: String, onDark: Boolean = fal
  */
 class Stepper(private val ui: Ui, private val get: () -> Int, private val set: (Int) -> Unit, private val min: Int,
               private val size: Int, private val numSize: Float, private val title: String,
-              private val onChange: () -> Unit, private val onDone: () -> Unit) {
+              private val onChange: () -> Unit, private val onDone: () -> Unit, pill: Boolean = size <= 40) {
     private val main = Handler(Looper.getMainLooper())
-    val num: TextView = ui.num("${get()}", numSize).apply { gravity = Gravity.CENTER }
+    val num: TextView = ui.text("${get()}", numSize, C.INK, ui.bold).apply { gravity = Gravity.CENTER; includeFontPadding = false }
     val view: LinearLayout = ui.row()
+    /** Small stepper of the list rows: one outlined pill (− n +); big one: two outlined keys. */
+    private val compact = pill
 
     init {
+        if (compact) view.background = ui.bg(C.CARD, 12, C.LINE2)
         view.addView(key(Icons.MINUS, -1, false), LinearLayout.LayoutParams(ui.dp(size), ui.dp(size)))
         val mid = FrameLayout(view.context)
         mid.addView(num, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER))
@@ -221,40 +226,64 @@ class Stepper(private val ui: Ui, private val get: () -> Int, private val set: (
 
     private fun key(spec: Icons.Spec, dir: Int, dark: Boolean): View {
         val f = FrameLayout(view.context)
-        f.background = ui.ripple(if (dark) ui.bg(C.NAVY, 16) else ui.bg(0xFFF1F4F8.toInt(), 16, C.LINE2), 16, dark)
-        f.addView(ui.icon(spec, if (dark) Color.WHITE else C.INK, size / 2 - 4, 2.4f),
+        f.background = ui.ripple(if (compact) ui.bg(0x00FFFFFF, 12) else ui.bg(C.CARD, 18, C.LINE2), if (compact) 12 else 18, false)
+        f.addView(ui.icon(spec, C.BLUE, size / 2 - 4, 2.2f),
             FrameLayout.LayoutParams(ui.dp(size / 2 - 4), ui.dp(size / 2 - 4), Gravity.CENTER))
         f.contentDescription = if (dir > 0) "Aggiungi" else "Togli"
         f.isClickable = true
         var n = 0
+        var changed = false
+        var holding = false
+        var x0 = 0f; var y0 = 0f
+        val slop = android.view.ViewConfiguration.get(view.context).scaledTouchSlop
         val repeat = object : Runnable {
             override fun run() {
                 n++
                 val s = when { n > 24 -> 10; n > 14 -> 5; n > 6 -> 2; else -> 1 }
-                if (step(dir * s)) main.postDelayed(this, 110)
+                if (step(dir * s)) { changed = true; main.postDelayed(this, 110) }
             }
+        }
+        // held still for a moment: from now on the finger belongs to − / + (the list must not scroll away), the
+        // number goes up / down and keeps going faster
+        val hold = Runnable {
+            holding = true
+            f.parent?.requestDisallowInterceptTouchEvent(true)
+            n = 0
+            if (step(dir)) { changed = true; f.haptic() }
+            main.postDelayed(repeat, 350)
         }
         f.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {}
-            override fun onViewDetachedFromWindow(v: View) { main.removeCallbacks(repeat) }   // page redrawn while held
+            override fun onViewDetachedFromWindow(v: View) { main.removeCallbacks(repeat); main.removeCallbacks(hold) }   // page redrawn while held
         })
         @Suppress("ClickableViewAccessibility")
         f.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    // the page must not scroll away (and cancel the press) while the finger is on − / +
-                    v.parent?.requestDisallowInterceptTouchEvent(true)
-                    v.drawableHotspotChanged(e.x, e.y); v.isPressed = true; n = 0
-                    if (step(dir)) v.haptic()
-                    main.postDelayed(repeat, 450)
+                    // nothing changes yet (2026-12-11, the store: scrolling the list over a «−» asked to remove the
+                    // item): a tap counts when the finger is lifted without moving, a hold after 400 ms
+                    x0 = e.x; y0 = e.y; changed = false; holding = false
+                    v.drawableHotspotChanged(e.x, e.y); v.isPressed = true
+                    main.postDelayed(hold, 400)
+                }
+                MotionEvent.ACTION_MOVE -> if (!holding && (Math.abs(e.x - x0) > slop || Math.abs(e.y - y0) > slop)) {
+                    // the finger moves: it is a scroll, not a tap (the list takes it over with ACTION_CANCEL)
+                    v.isPressed = false
+                    main.removeCallbacks(hold)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val wasPressed = v.isPressed
                     v.isPressed = false
+                    main.removeCallbacks(hold)
                     main.removeCallbacks(repeat)
-                    if (e.actionMasked == MotionEvent.ACTION_UP) v.performClick()
+                    if (e.actionMasked == MotionEvent.ACTION_UP && wasPressed && !holding) {
+                        if (step(dir)) { changed = true; v.haptic() }
+                        v.performClick()
+                    }
+                    holding = false
                     // onDone usually rebuilds the page: never inside the touch dispatch (removing the view that is
                     // being touched made Android crash, e.g. when the scroll view cancelled the press)
-                    main.post { onDone() }
+                    if (changed) main.post { onDone() }
                 }
             }
             true
@@ -263,20 +292,7 @@ class Stepper(private val ui: Ui, private val get: () -> Int, private val set: (
     }
 
     private fun type() {
-        val ctx = view.context
-        val e = EditText(ctx).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setText("${get()}")
-            selectAll()
-            textSize = 24f
-            gravity = Gravity.CENTER
-        }
-        val d = android.app.AlertDialog.Builder(ctx).setTitle(title).setView(e)
-            .setPositiveButton("OK") { _, _ -> e.text.toString().toIntOrNull()?.let { set(it.coerceIn(min, 9999)); refresh(); onChange(); main.post { onDone() } } }
-            .setNegativeButton("Annulla", null).create()
-        d.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
-        d.show()
-        e.requestFocus()
+        ui.askNumber(title, null, get(), min, 9999) { n -> set(n); refresh(); onChange(); main.post { onDone() } }
     }
 }
 
@@ -323,3 +339,9 @@ fun Ui.holdButton(label: String, color: Int, dark: Int, onDone: () -> Unit): Fra
 
 /** Gradient helper (header glow). */
 fun vertical(top: Int, bottom: Int) = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bottom))
+
+/** The item's code · barcode under its name, in every list (no need to open the photo to read it). */
+fun Ui.codeText(s: CharSequence): TextView = text(s, 12f, C.MUTED, mono).oneLine().apply { letterSpacing = 0.02f; typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.NORMAL) }
+
+/** «12345 · 8001234567890» (empty parts left out). */
+fun codeEan(code: String?, ean: String?): String = listOfNotNull(code?.ifEmpty { null }, ean?.ifEmpty { null }).joinToString(" · ")

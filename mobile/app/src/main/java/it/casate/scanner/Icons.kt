@@ -28,6 +28,7 @@ object Icons {
     val CLOCK = spec("M12 7.5V12l3 2", floatArrayOf(12f, 12f, 8.5f))
     val BAN = spec("M6 6l12 12", floatArrayOf(12f, 12f, 8.5f))
     val BOLT = spec("M13 3L5 13h6l-1 8 8-10h-6z")
+    val CART = spec("M3 4h2l2.2 11h11l2-8H6.3", floatArrayOf(9f, 19.5f, 1.3f), floatArrayOf(17f, 19.5f, 1.3f))
     val TRUCK = spec("M3 7h11v9H3zM14 10h4l3 3v3h-7", floatArrayOf(7f, 18f, 1.6f), floatArrayOf(17f, 18f, 1.6f))
     val SEARCH = spec("M20 20l-3.5-3.5", floatArrayOf(11f, 11f, 7f))
     val BARCODE = spec("M4 6v12M7 6v12M10 6v12M13 6v12M16 6v12M19 6v12")
@@ -49,6 +50,16 @@ object Icons {
     val REFRESH = spec("M4 18v-6h6") { it.addArc(RectF(4f, 4f, 20f, 20f), 180f, 290f) }
     val MORE = spec("M12 5.5h.01M12 12h.01M12 18.5h.01")
     val TAG = spec("M3 12V4h8l10 10-8 8z", floatArrayOf(7.5f, 7.5f, 1.2f))
+    // the module shell (ModulesScreen.kt)
+    val HOME = spec("M3 10.5L12 3l9 7.5V21h-6v-6H9v6H3z")
+    val CHAT = spec("M4 5h16v11H10l-5 4v-4H4z")
+    val BOTTLE = spec("M9 3h6v3l2 3v12H7V9l2-3zM7 13h10")
+    val SCAN = spec("M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M7 12h10")
+    val HASH = spec("M5 9h14M5 15h14M10 3L8 21M16 3l-2 18")
+    val EXCL = spec("M12 6v8M12 18v.5")
+    val LEAFLET = spec("M4 5h16v14H4zM4 10h16")
+    val CALENDAR = spec("M4 6h16v14H4zM4 10h16M8 3v5M16 3v5")
+    val FILE = spec("M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6")
 
     /** A small SVG path reader: M L H V C Z (absolute and relative). Enough for line icons. */
     fun parse(d: String, p: Path = Path()): Path {

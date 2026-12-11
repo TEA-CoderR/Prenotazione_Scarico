@@ -46,7 +46,7 @@ internal fun MainActivity.tasksTab(): View {
                 showCount(it.ean, it.name, sys, after = { counted -> render(); toast("Segnalato: $counted pz") }, back = { render() })
             })
             c.addView(ui.listRow(ui.photo(it.ean, it.name, 40, C.AMBER_INK), it.name.ifEmpty { it.ean },
-                if (sys != null) "A sistema ${n(sys.stock)} pz" else "Dati del negozio non pubblicati", C.MUTED, trail))
+                if (sys != null) "A sistema ${n(sys.stock)} pz" else "Dati del negozio non pubblicati", C.MUTED, trail, code = it.ean))
         }
     }
 
@@ -56,7 +56,7 @@ internal fun MainActivity.tasksTab(): View {
             if (i > 0) c.addView(ui.divider(52))
             val fg = when (k.level) { 1 -> C.BLUE_INK; 2 -> C.RED_INK; else -> C.AMBER_INK }
             c.addView(ui.listRow(ui.photo(k.line.ean, k.line.name, 40, fg), k.line.name, k.text, fg,
-                ui.num("${k.line.boxes}", 15f)) { openItem(k.line.origEan ?: k.line.ean) })
+                ui.num("${k.line.boxes}", 15f), code = k.line.ean) { openItem(k.line.origEan ?: k.line.ean) })
         }
     }
 
@@ -65,7 +65,7 @@ internal fun MainActivity.tasksTab(): View {
         for ((i, l) in back.withIndex()) {
             if (i > 0) c.addView(ui.divider(52))
             c.addView(ui.listRow(ui.photo(l.ean, l.name, 40, C.GREEN), l.name, "L'avevi chiesto: ora si può ordinare", C.GREEN_INK,
-                ui.icon(Icons.NEXT, C.FAINT, 18, 2.2f)) { openItem(l.ean) })
+                ui.icon(Icons.NEXT, C.FAINT, 18, 2.2f), code = l.ean) { openItem(l.ean) })
         }
     }
 
@@ -80,7 +80,7 @@ internal fun MainActivity.tasksTab(): View {
             val fill = if (fg == C.AMBER_INK) C.AMBER_SOFT else if (fg == C.RED_INK) C.RED_SOFT else C.GREEN_SOFT
             val sub = if (r.answer.isNotEmpty()) r.answer else Requests.title(r)
             c.addView(ui.listRow(ui.photo(r.ean, r.name, 40, fg), "● " + r.name.ifEmpty { r.ean }, sub, C.INK,
-                ui.chip(Requests.chip(r), fg, fill, 10f)) { openItem(r.ean) })
+                ui.chip(Requests.chip(r), fg, fill, 10f), code = r.ean) { openItem(r.ean) })
         }
         if (reqs.isNotEmpty()) c.addView(ui.divider())
         val waiting = Requests.counts(allReqs)[Requests.Filter.WAITING] ?: 0
@@ -100,7 +100,7 @@ internal fun MainActivity.tasksTab(): View {
             }
             c.addView(ui.listRow(ui.photo(r.ean, r.name, 40, fg), r.name.ifEmpty { r.ean },
                 "${n(r.systemQty)} → ${r.counted} pz · " + dayTime(r.createdAt) + (if (r.answer.isNotEmpty()) " · ${r.answer}" else ""),
-                C.MUTED, ui.chip(lbl, fg, fill, 10f)) { openItem(r.ean) })
+                C.MUTED, ui.chip(lbl, fg, fill, 10f), code = r.ean) { openItem(r.ean) })
         }
     }
 
@@ -129,7 +129,7 @@ internal fun MainActivity.tasksTab(): View {
                 val got = fb.boxes[l.ean]
                 val fg = if (got != null && got <= 0) C.RED_INK else C.AMBER_INK
                 c.addView(ui.listRow(ui.photo(l.ean, l.name, 40, fg), l.name, fb.notes[l.ean] ?: "Chiesti ${l.boxes}", C.MUTED,
-                    ui.num("${l.boxes} → ${got ?: l.boxes}", 14f, fg)) { openItem(l.ean) })
+                    ui.num("${l.boxes} → ${got ?: l.boxes}", 14f, fg), code = l.ean) { openItem(l.ean) })
             }
             for (d in fb.deliveries) {
                 c.addView(ui.divider())

@@ -75,6 +75,11 @@ object DataWedge {
         return (listOfNotNull(res, info).joinToString(" · ") + if (codes.isEmpty()) "" else " · " + codes.joinToString(", ")) to active
     }
 
+    /** Starts (or stops) a scan as if the yellow key were pressed (Zebra DataWedge soft trigger). */
+    fun softScan(ctx: Context, start: Boolean = true) {
+        send(ctx, Intent(DW).putExtra("com.symbol.datawedge.api.SOFT_SCAN_TRIGGER", if (start) "START_SCANNING" else "STOP_SCANNING"))
+    }
+
     private fun plugin(name: String, params: Bundle) = Bundle().apply {
         putString("PLUGIN_NAME", name)
         putString("RESET_CONFIG", "true")

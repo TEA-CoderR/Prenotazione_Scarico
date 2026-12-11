@@ -18,6 +18,35 @@ object Guide {
     data class Release(val id: String, val title: String, val pages: List<Page>)
 
     val RELEASES = listOf(
+        Release("2026-12-11", "Nuovo aspetto", listOf(
+            Page("guide_new_oggi", "Quattro voci in basso", listOf(
+                "In basso: Oggi · Acquisti · Scansiona · Ordini · Ufficio, come nel programma dell'ufficio.",
+                "Oggi: DETERSIVI, Trasferimenti e «Da fare». La lente accanto al nome cerca qualsiasi prodotto; tocca il nome del negozio per il menu dello scanner (aggiorna, novità…).",
+                "Il pulsante blu Scansiona (o il tasto giallo) legge un codice: in DETERSIVI apre l'articolo della lista, altrove la scheda del prodotto.")),
+            Page("guide_new_acquisti", "Acquisti", listOf(
+                "In alto: DETERSIVI | Altri fornitori (gli altri fornitori arrivano più avanti).",
+                "La lista della settimana, il Volantino e gli Ordini passati sono qui.")),
+            Page("guide_new_list", "La lista", listOf(
+                "In basso «Cerca nella lista» e «Invia» sulla stessa riga. Scorrendo in giù la riga si nasconde, scorrendo un po' in su torna.",
+                "− e + cambiano i colli quando alzi il dito; tieni premuto per andare veloce. Scorrere sopra − / + non cambia niente.")),
+            Page("guide_new_product", "Scheda del prodotto", listOf(
+                "Per ogni prodotto: giacenza di tutti i negozi, venduti negli ultimi 30 giorni e gli arrivi.",
+                "«Vendite mese per mese»: in alto il numero di quest'anno, sotto in grigio quello di un anno prima.")),
+        )),
+        Release("2026-12-08", "Trasferimenti tra negozi", listOf(
+            Page("guide_transfers", "Trasferimenti tra negozi", listOf(
+                "Sulla prima pagina compare «Trasferimenti tra negozi» quando l'ufficio ne approva uno: da preparare o in arrivo.",
+                "Il negozio che manda la merce la prepara qui. Poi, sul sito del negozio («Trasferimenti»), scarica la lista, importala in ITO e fai il DDT: il DDT va con la merce.",
+                "Il negozio che la riceve conferma qui, con un tocco.")),
+            Page("guide_transfer_pick", "Preparare un trasferimento", listOf(
+                "Gli articoli sono in ordine di reparto. Premi il tasto giallo su ogni articolo: ogni lettura è un pezzo nel collo. " +
+                    "Non si può metterne più di quelli richiesti. Accanto al codice a barre c'è la giacenza del tuo negozio.",
+                "Se ne trovi meno, tocca l'articolo: dal basso si apre una finestra con foto e codice; scegli quanti ne hai messi e perché (non c'è sullo scaffale, rotto).",
+                "Quando tutti gli articoli sono a posto: «Pronto», quanti colli (o bancali) e chi ha preparato.")),
+            Page("guide_transfer_receive", "Ricevere un trasferimento", listOf(
+                "Se è arrivato tutto: «Tutto arrivato» e chi ha ricevuto.",
+                "Se qualcosa manca o è rotto, tocca (o leggi) quell'articolo e scrivi quanti ne sono arrivati e quanti rotti: l'ufficio acquisti sistema il gestionale.")),
+        )),
         Release("2026-12-01", "Cerca nelle liste", listOf(
             Page("guide_list_search", "Cerca nella lista", listOf(
                 "In basso a destra c'è la lente: toccala per cercare nella lista (Volantino, Lista, Ordini passati, Richieste). " +
@@ -154,6 +183,6 @@ internal fun MainActivity.showGuide(r: Guide.Release, start: Int = 0) {
     }, ui.lp(w = 0, h = ui.dp(50), weight = if (i > 0) 1.4f else 1f, start = if (i > 0) 8 else 0))
     bar.addView(btns)
     root.addView(bar)
-    showFull(root, dark = true)
+    showFull(root, dark = false)
     Guide.open = true
 }

@@ -163,6 +163,11 @@ class Api(private val ctx: Context) {
         get() = prefs.getString("list_folded", "") ?: ""
         set(v) = prefs.edit().putString("list_folded", v).apply()
 
+    /** Products opened from the search page, newest first (RecentSearches.save()). */
+    var recentSearches: String
+        get() = prefs.getString("recent_searches", "") ?: ""
+        set(v) = prefs.edit().putString("recent_searches", v).apply()
+
     /** Quick sentences for the office, learned from what this scanner sends (JSON sentence → uses; see Phrases). */
     var phrases: String
         get() = prefs.getString("phrases", "") ?: ""
@@ -179,6 +184,42 @@ class Api(private val ctx: Context) {
             .put("counted", counted).put("countedBy", by).put("shelf", true).put("backroom", true)
         return parseReport(JSONObject(request("POST", "/api/scanner/stock-report", body).second))
     }
+
+    // ---- transfers between stores (Transfers.kt / TransfersScreen.kt)
+    fun fetchArrivals(): ArrivalsView = Arrivals.parseView(JSONObject(request("GET", "/api/scanner/arrivals").second))
+    /** The product card (any product): null = the office has not published it. */
+    fun fetchProduct(ean: String): ProductCard? = try {
+        Products.parse(JSONObject(request("GET", "/api/scanner/product?ean=" + java.net.URLEncoder.encode(ean, "UTF-8")).second))
+    } catch (e: ApiError) { if (e.status == 404) null else throw e }
+    /** Products by name or code (every product the office publishes; at most 30). */
+    fun searchProducts(q: String): List<ProductHit> {
+        val a = JSONObject(request("GET", "/api/scanner/products?q=" + java.net.URLEncoder.encode(q, "UTF-8")).second).optJSONArray("items")
+        return (0 until (a?.length() ?: 0)).mapNotNull { a!!.optJSONObject(it) }.map {
+            ProductHit(it.optString("ean"), it.optString("code"), it.optString("name"), it.optString("dept"))
+        }
+    }
+    fun fetchCalendar(): List<CalDay> = Arrivals.parseCalendar(JSONObject(request("GET", "/api/scanner/arrivals/calendar").second))
+    fun bookArrival(id: Int, date: String, slot: String, pallets: Int) {
+        request("POST", "/api/scanner/arrivals/$id/booking", JSONObject().put("date", date).put("slot", slot).put("pallets", pallets))
+    }
+    fun cancelArrivalBooking(id: Int) { request("DELETE", "/api/scanner/arrivals/$id/booking") }
+    fun addManualOrder(supplier: String, orderNo: String, note: String) {
+        val b = JSONObject().put("supplier", supplier.trim())
+        if (orderNo.isNotBlank()) b.put("orderNo", orderNo.trim())
+        if (note.isNotBlank()) b.put("note", note.trim())
+        request("POST", "/api/scanner/arrivals/manual", b)
+    }
+    /** Registers a delivery (body as /api/scanner/arrivals/:id; photo = JPEG of the delivery note). */
+    fun registerArrival(id: Int, body: JSONObject, photo: ByteArray?) {
+        if (photo != null) body.put("photo", android.util.Base64.encodeToString(photo, android.util.Base64.NO_WRAP))
+        request("POST", "/api/scanner/arrivals/$id", body)
+    }
+    fun fetchTransfers(): TransferView = Transfers.parseView(JSONObject(request("GET", "/api/scanner/transfers").second))
+    fun pickTransfer(id: Int, body: JSONObject) { request("POST", "/api/scanner/transfers/$id/pick", body) }
+    fun receiveTransfer(id: Int, body: JSONObject) { request("POST", "/api/scanner/transfers/$id/receive", body) }
+    /** A pick in progress (PickDraft.save), kept until it is sent. */
+    fun pickDraft(id: Int): String? = prefs.getString("pick_$id", null)
+    fun savePickDraft(id: Int, s: String?) { prefs.edit().apply { if (s == null) remove("pick_$id") else putString("pick_$id", s) }.apply() }
 
     /** Asks the purchasing office about an item (replaces the store's open request of the same item). */
     fun askOffice(ean: String, name: String, kind: String, reason: String, boxes: Int?, note: String, photo: ByteArray?): ProductRequest {
@@ -282,6 +323,8 @@ class Api(private val ctx: Context) {
                 week = o.optString("week"), deadline = time(o.optString("deadline")),
                 list = parseList(o.optJSONObject("list")), previous = parseList(o.optJSONObject("previous")),
                 reminders = rem, fetchedAt = System.currentTimeMillis(), stockReports = reps, requests = reqs,
+                toPick = o.optJSONObject("transfers")?.optInt("toPick") ?: 0,
+                toReceive = o.optJSONObject("transfers")?.optInt("toReceive") ?: 0,
             )
         }
 
@@ -338,7 +381,8 @@ class Api(private val ctx: Context) {
                     bestSource = r.optInt(9, -1).let { k -> if (k >= 0) sources.optString(k, "") else "" },
                 )
             }
-            // This store's numbers: [ean, stock, sold30, transitBoxes, suggestBoxes, cost, price, promoPrice, promoEnd, pack]
+            // This store's numbers: [ean, stock, sold30, transitBoxes, suggestBoxes, cost, price, promoPrice, promoEnd, pack,
+            //   lastSaleDays, suspect, arrivals, months, others, vol, [sold60, sold90]]
             val st = o.optJSONArray("store") ?: JSONArray()
             val info = HashMap<String, StoreInfo>(st.length() * 2)
             for (i in 0 until st.length()) {
@@ -362,6 +406,8 @@ class Api(private val ctx: Context) {
                         VolItem(num(x, 0), x.optDouble(1, 0.0), x.optInt(2, 2), if (x.isNull(3)) "" else x.optString(3),
                             num(x, 4)?.toInt(), x.optInt(5) == 1, if (x.length() > 6 && !x.isNull(6)) x.optString(6).trim() else "")
                     },
+                    sold60 = r.optJSONArray(16)?.let { num(it, 0) }, sold90 = r.optJSONArray(16)?.let { num(it, 1) },
+                    prev = r.optJSONArray(17)?.let { a -> (0 until a.length()).map { k -> a.optDouble(k, 0.0) } }?.takeIf { it.size == 12 },
                 )
             }
             val adv = o.optJSONObject("advice")

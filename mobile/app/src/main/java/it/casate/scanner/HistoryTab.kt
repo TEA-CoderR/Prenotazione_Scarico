@@ -321,6 +321,7 @@ private fun MainActivity.historyRow(item: History.Item): View {
     row.addView(ui.photo(item.ean, item.name, 44, fg))
     val c = ui.col()
     c.addView(ui.text(item.name.ifEmpty { item.ean }, 15f, C.INK, ui.medium).oneLine())
+    if (item.ean.isNotEmpty()) c.addView(ui.codeText(item.ean), ui.lp(top = 2))
     c.addView(ui.text(item.detail, 12f, fg, if (item.outcome == History.Outcome.OK) null else ui.bold).lines(2), ui.lp(top = 3))
     row.addView(c, ui.lp(w = 0, weight = 1f, start = 12))
     val q = ui.col()

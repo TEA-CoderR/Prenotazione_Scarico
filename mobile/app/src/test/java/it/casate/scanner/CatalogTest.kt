@@ -121,4 +121,18 @@ class CatalogTest {
         assertFalse(KeyScan.looksScanned("8001280307621", 4000))
         assertFalse(KeyScan.looksScanned("DIXAN", 10))
     }
+
+    @Test
+    fun soldIn60And90DaysExactOrEstimatedFromMonths() {
+        val today = java.time.LocalDate.of(2026, 12, 15)
+        val months = List(9) { 0.0 } + listOf(31.0, 60.0, 30.0)   // … ottobre 31, novembre 60, dicembre (15 giorni) 30
+        val est = StoreInfo(sold30 = 40.0, months = months)
+        assertEquals(40.0 to false, est.sold(30, today))
+        assertEquals(105.0, est.sold(60, today).first!!, 0.01)      // 30 + 60 + 15 giorni di ottobre
+        assertTrue(est.sold(60, today).second)                      // circa
+        val exact = est.copy(sold60 = 70.0, sold90 = 99.0)
+        assertEquals(70.0 to false, exact.sold(60, today))
+        assertEquals(99.0 to false, exact.sold(90, today))
+        assertEquals(null, StoreInfo(sold30 = 3.0).sold(90, today).first)
+    }
 }

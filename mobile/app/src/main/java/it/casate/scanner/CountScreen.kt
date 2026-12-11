@@ -1,6 +1,5 @@
 package it.casate.scanner
 
-import android.app.AlertDialog
 import android.graphics.Color
 import android.text.InputType
 import android.view.Gravity
@@ -23,7 +22,7 @@ internal fun MainActivity.showCount(ean: String, name: String, sys: StoreInfo, a
 
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
-    root.addView(topBar(back = true) { countBack = null; back() })
+    root.addView(header("Conta la giacenza", name, C.MUTED) { countBack = null; back() })
 
     val body = ui.col()
     body.setPadding(ui.dp(18), ui.dp(16), ui.dp(18), ui.dp(16))
@@ -123,7 +122,7 @@ internal fun MainActivity.showCount(ean: String, name: String, sys: StoreInfo, a
         }
     }
     refresh()
-    showFull(root, dark = true)
+    showFull(root, dark = false)
 }
 
 private fun MainActivity.sendCount(ean: String, name: String, sys: StoreInfo, counted: Int, by: String, after: (Int) -> Unit) {
@@ -141,9 +140,7 @@ private fun MainActivity.sendCount(ean: String, name: String, sys: StoreInfo, co
                     after(counted)
                 }
                 e is ApiError && e.status == 401 -> unpaired()
-                else -> AlertDialog.Builder(this).setTitle("Non inviata")
-                    .setMessage(if (e is ApiError) (e.message ?: e.code) else "Serve la connessione: riprova con il Wi-Fi.")
-                    .setPositiveButton("OK") { _, _ -> back() }.show()
+                else -> ui.notice("Non inviata", if (e is ApiError) (e.message ?: e.code) else "Serve la connessione: riprova con il Wi-Fi.") { back() }
             }
         }
     }

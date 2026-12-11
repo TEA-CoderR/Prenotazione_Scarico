@@ -1,0 +1,149 @@
+package it.casate.scanner
+
+import android.content.Intent
+
+/**
+ * Only in the TEST app («CASA&TE Test»): lets the screenshot job open a page without touching the screen.
+ *   adb shell am start -S -n it.casate.scanner.test/it.casate.scanner.MainActivity \
+ *     --es pairUrl http://127.0.0.1:8080 --es page home [--es scan 8000000000017]
+ * pairUrl: the platform to pair with (the fake one of mobile/shots/server.py), once.
+  * page: scansearch · searchrecent · detsearch · listclosing · listsearch · send · sendconfirm · sent · thread · instore (+scan) · prodsales (+scan) · pick / treceive (+scan = EANs, comma) · tddt · home · orders · suppliers · det · scan · list · tasks · requests · history · volantino · transfers
+ * scan: a barcode, as if scanned (opens the item card) once the catalog is there.
+ * In the real app (isTest = false) this does nothing.
+ */
+/** A window to open on top of the page (pick: menu · qty; home: device). */
+internal object TestHook { var open: String? = null }
+
+internal fun MainActivity.testHook(i: Intent?) {
+    if (!isTest || i == null) return
+    val url = i.getStringExtra("pairUrl")
+    val page = i.getStringExtra("page")
+    val scan = i.getStringExtra("scan")
+    if (url == null && page == null && scan == null) return
+    api.guideSeen = Guide.latest.id
+    fun open() {
+        TestHook.open = i.getStringExtra("open")
+        when (page) {
+            "transfers" -> { tab = MainActivity.Tab.HOME; showTransfers() }
+            "scansearch" -> { tab = MainActivity.Tab.HOME; render(); showSearchPage(); return }
+            "searchrecent" -> {
+                // three products «searched» before: the page before anything is typed
+                val c = catalog
+                if (c != null) {
+                    val r = RecentSearches()
+                    val now = System.currentTimeMillis()
+                    listOf("8000000000031", "8000000000055", "8000000000017").forEachIndexed { k, e ->
+                        c.find(e)?.let { r.add(it.ean, it.name, true, now - (3 - k) * 3_600_000L * (if (k == 0) 9 else 1)) }
+                    }
+                    api.recentSearches = r.save()
+                }
+                tab = MainActivity.Tab.HOME; render(); showSearchPage(); return
+            }
+            "detsearch" -> { tab = MainActivity.Tab.SCAN; render(); showSearchPage(detOnly = true); return }
+            "listclosing" -> {
+                // the list closes in 2h 10m and is not sent: the yellow banner
+                list.server = list.server?.copy(deadline = System.currentTimeMillis() + 130 * 60_000L + 30_000L)
+                tab = MainActivity.Tab.LIST; render(); return
+            }
+            "listchanged" -> {
+                // sent, then changed: «Invia modifiche · n colli» leaves little room, the search is only the magnifier
+                val now = System.currentTimeMillis()
+                list.server = list.server?.let { v -> v.copy(list = (v.list ?: ListState()).copy(status = "submitted", submittedAt = now - 3_600_000L, updatedAt = now)) }
+                tab = MainActivity.Tab.LIST; render(); return
+            }
+            "listsearch" -> { tab = MainActivity.Tab.LIST; render(); main.postDelayed({ finder?.openSearch() }, 600); return }
+            "history" -> { tab = MainActivity.Tab.SCAN; openHistory() }
+            "send" -> { tab = MainActivity.Tab.LIST; render(); showSend() }
+            "sendconfirm" -> { tab = MainActivity.Tab.LIST; render(); showSend(); main.postDelayed({ confirmSend { showSent() } }, 500); return }
+            "thread" -> { tab = MainActivity.Tab.REQUESTS; render(); list.server?.requests?.firstOrNull()?.let { openThread(it) } }
+            "sent" -> { tab = MainActivity.Tab.LIST; render(); showSent() }
+            "pick", "tddt", "treceive", "ready" -> {
+                tab = MainActivity.Tab.HOME; render()
+                io.execute {
+                    val v = runCatching { api.fetchTransfers() }.getOrNull()
+                    main.post {
+                        when (page) {
+                            "tddt" -> v?.out?.firstOrNull { it.status == "picked" }?.let { showDdt(it) }
+                            "treceive" -> v?.inc?.firstOrNull()?.let { showReceive(it) }
+                            "ready" -> v?.out?.firstOrNull { it.status == "approved" }?.let { t ->
+                                // two lines short, the rest all there: the «Pronto da spedire» page
+                                val d = PickDraft(t, "test-ready")
+                                for (i in t.lines.indices) if (i < 2) { d.short(t, i, "not_found"); d.qty[i] = i * 3 } else d.all(t, i)
+                                api.savePickDraft(t.id, d.save())
+                                showReadyTest(t, d)
+                            }
+                            else -> v?.out?.firstOrNull { it.status == "approved" }?.let { showPick(it) }
+                        }
+                        // scan = EANs (comma separated) read on the page, one after the other
+                        scan?.split(',')?.forEachIndexed { k, e -> main.postDelayed({ onScan(e.trim()) }, 300L + 150L * k) }
+                    }
+                }
+                return
+            }
+            "prodsales" -> {
+                // the month-by-month sales of any product (published sales, not the DETERSIVI catalog)
+                val e = scan ?: ""
+                io.execute {
+                    val c = runCatching { api.fetchProduct(e) }.getOrNull()
+                    main.post { c?.let { Products.storeInfo(it) }?.let { showInStore(e, c.name, it, null, salesOnly = true) { render() } } }
+                }
+                return
+            }
+            "instore" -> {
+                tab = MainActivity.Tab.SCAN; render()
+                val c = catalog; val e = scan ?: ""
+                val it0 = c?.find(e); val inf = c?.info(e)
+                if (it0 != null && inf != null) showInStore(e, it0.name, inf, it0.pack) { render() }
+                return
+            }
+            "device" -> { tab = MainActivity.Tab.HOME; render(); main.postDelayed({ menu() }, 600); return }
+            "scanpage" -> { tab = MainActivity.Tab.HOME; render(); showScanPage(); return }
+            "orders" -> if (TestHook.open != null) {
+                tab = MainActivity.Tab.ORDERS; render()
+                io.execute {
+                    val v = runCatching { api.fetchArrivals() }.getOrNull()
+                    main.post {
+                        arrivals = v
+                        val o = v?.open?.firstOrNull() ?: return@post
+                        when (TestHook.open) {
+                            "actions" -> { render(); arrivalActions(o) }
+                            "book" -> showBookArrival(v.open[1])
+                            "book2" -> { showBookArrival(o); TestHook.open = "book2" }
+                            "register" -> registerTest(o)
+                        }
+                    }
+                }
+                return
+            } else { tab = MainActivity.Tab.ORDERS; render() }
+            null -> {}
+            else -> {
+                tab = when (page) {
+                    "orders" -> MainActivity.Tab.ORDERS
+                    "suppliers" -> MainActivity.Tab.SUPPLIERS
+                    "det", "scan" -> MainActivity.Tab.SCAN
+                    "list" -> MainActivity.Tab.LIST
+                    "tasks" -> MainActivity.Tab.TASKS
+                    "requests" -> MainActivity.Tab.REQUESTS
+                    "history" -> MainActivity.Tab.HISTORY
+                    "volantino" -> MainActivity.Tab.VOLANTINO
+                    else -> MainActivity.Tab.HOME
+                }
+                render()
+            }
+        }
+        if (scan != null) main.postDelayed({ if (catalog != null) onScan(scan) }, 600)
+    }
+    if (url != null && (!api.paired || api.baseUrl != url)) {
+        api.baseUrl = url
+        io.execute {
+            val ok = runCatching { api.pair("TEST") }.isSuccess
+            main.post {
+                if (isDestroyed) return@post                   // restarted meanwhile (the next shot)
+                if (!ok) return@post toast("Test: pairing failed")
+                refreshCatalog(false)
+                sync(quiet = true)
+                main.postDelayed({ open() }, 1500)
+            }
+        }
+    } else main.postDelayed({ open() }, 300)
+}

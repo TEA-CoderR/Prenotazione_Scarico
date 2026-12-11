@@ -1,6 +1,5 @@
 package it.casate.scanner
 
-import android.app.AlertDialog
 import android.graphics.Color
 import android.view.Gravity
 import android.view.View
@@ -150,12 +149,10 @@ internal fun MainActivity.volantinoTab(): View {
             val boxes = add.sumOf { it.boxes ?: 0 }
             bar.addView(ui.primary("Aggiungi i ${add.size} consigliati · $boxes colli", C.BLUE, true, Icons.PLUS) {
                 val left = shown.size - add.size
-                AlertDialog.Builder(this).setTitle("Aggiungere ${add.size} articoli alla lista?")
-                    .setMessage("$boxes colli in tutto, con il motivo «VOLANTINO»." +
+                ui.ask("Aggiungere ${add.size} articoli alla lista?", "$boxes colli in tutto, con il motivo «VOLANTINO»." +
                         (if (find.query.isNotBlank()) "\nSolo quelli trovati con «${find.query.trim()}»." else "") +
-                        (if (left > 0) "\n$left articoli da guardare uno per uno (quantità grandi o da controllare) restano qui." else ""))
-                    .setPositiveButton("Aggiungi") { _, _ -> for (r in add) addVol(v, r, r.boxes ?: 0, quiet = true); toast("In lista: ${add.size} articoli"); render() }
-                    .setNegativeButton("Annulla", null).show()
+                        (if (left > 0) "\n$left articoli da guardare uno per uno (quantità grandi o da controllare) restano qui." else ""),
+                    "Aggiungi", C.BLUE, Icons.PLUS) { for (r in add) addVol(v, r, r.boxes ?: 0, quiet = true); toast("In lista: ${add.size} articoli"); render() }
             })
         }
         fill()
@@ -218,14 +215,9 @@ private fun MainActivity.volRow(v: VolantinoInfo, r: Volantino.Row): View {
 /** «Aggiungi»: the boxes (suggestion already in), changeable, then in the list with the reason «VOLANTINO». */
 private fun MainActivity.askVol(v: VolantinoInfo, r: Volantino.Row, name: String) {
     var n = r.boxes ?: 1
-    val c = ui.col(20)
-    c.addView(ui.text(name, 16f, C.INK, ui.bold).lines(2))
-    c.addView(ui.text("Consigliati ${r.boxes} colli per il volantino" + (if (r.vol.warn) " · quantità da controllare" else ""), 12f,
-        if (r.vol.warn) C.AMBER_INK else C.MUTED).lines(2), ui.lp(top = 4))
-    c.addView(Stepper(ui, { n }, { n = it }, 1, 52, 30f, "Quanti colli?", onChange = {}, onDone = {}).view, ui.lp(top = 14))
-    AlertDialog.Builder(this).setView(c)
-        .setPositiveButton("Aggiungi") { _, _ -> addVol(v, r, n, quiet = false); render() }
-        .setNegativeButton("Annulla", null).show()
+    val st = Stepper(ui, { n }, { n = it }, 1, 56, 30f, "Quanti colli?", onChange = {}, onDone = {})
+    ui.form(name, "Consigliati ${r.boxes} colli per il volantino" + (if (r.vol.warn) " · quantità da controllare" else ""),
+        ui.leadPhoto(r.ean, name), st.view, "Aggiungi", C.BLUE, Icons.PLUS) { addVol(v, r, n, quiet = false); render(); true }
 }
 
 private fun MainActivity.addVol(v: VolantinoInfo, r: Volantino.Row, boxes: Int, quiet: Boolean) {
@@ -248,7 +240,7 @@ private fun MainActivity.addVol(v: VolantinoInfo, r: Volantino.Row, boxes: Int, 
 }
 
 /** A department chip: name + number (selected = dark, like the filters of «Ordini passati»). */
-private fun MainActivity.catChip(label: String, n: Int, on: Boolean, onClick: () -> Unit): View {
+internal fun MainActivity.catChip(label: String, n: Int, on: Boolean, onClick: () -> Unit): View {
     val r = ui.row()
     r.minimumHeight = ui.dp(36)
     r.background = if (on) ui.bg(C.INK, 999) else ui.bg(C.CARD, 999, C.LINE2)

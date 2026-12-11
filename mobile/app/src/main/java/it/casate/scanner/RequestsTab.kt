@@ -23,7 +23,7 @@ internal fun MainActivity.requestsTab(): View {
         if (toLook > 0) "$toLook da guardare" else null,
         if (waiting > 0) "$waiting in attesa" else null,
     ).joinToString(" · ").ifEmpty { if (all.isEmpty()) "Nessuna richiesta" else "Tutte lette" }
-    root.addView(header("Richieste all'ufficio", sub, if (toLook > 0) C.YELLOW else C.ON_NAVY_MUTED) { reqFilter = null; go(MainActivity.Tab.SCAN) })
+    root.addView(header("Richieste all'ufficio", sub, if (toLook > 0) C.YELLOW else C.ON_NAVY_MUTED, null))    // an entry of the bottom bar: no back (2026-12-10)
 
     // views: one segmented bar as wide as the screen (number on top, name below), nothing goes off screen
     val seg = ui.row()
@@ -51,7 +51,7 @@ internal fun MainActivity.requestsTab(): View {
 
     val find = Finder(this, "req").also { finder = it }
     val body = ui.col()
-    body.setPadding(ui.dp(18), ui.dp(10), ui.dp(18), ui.dp(20))
+    body.setPadding(ui.dp(18), ui.dp(10), ui.dp(18), ui.dp(NAV_RAISE + 20))
     val rows = Requests.page(all, f)
     if (rows.isEmpty()) {
         val e = ui.col(32)
@@ -107,6 +107,7 @@ private fun MainActivity.requestRow(r: ProductRequest): View {
     if (r.unseen) top.addView(ui.dot(C.AMBER, 8), LinearLayout.LayoutParams(ui.dp(8), ui.dp(8)).apply { marginEnd = ui.dp(6) })
     top.addView(ui.text(r.name.ifEmpty { r.ean }, 15f, C.INK, if (r.unseen) ui.bold else ui.medium).oneLine(), ui.lp(w = 0, weight = 1f))
     c.addView(top)
+    if (r.ean.isNotEmpty()) c.addView(ui.codeText(r.ean), ui.lp(top = 2))
     c.addView(ui.text(if (r.status == "cancelled") "Annullata dal negozio" else Requests.title(r), 12f, fg, ui.bold).oneLine(), ui.lp(top = 3))
     val detail = when {
         r.status == "open" || r.answer.isEmpty() ->

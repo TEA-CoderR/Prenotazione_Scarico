@@ -36,7 +36,7 @@
         <!-- the camera app writes the photo of a request to the office here (Photos.kt) -->
         <provider
             android:name=".PhotoProvider"
-            android:authorities="it.casate.scanner.photo"
+            android:authorities="${applicationId}.photo"
             android:exported="false"
             android:grantUriPermissions="true" />
         <receiver

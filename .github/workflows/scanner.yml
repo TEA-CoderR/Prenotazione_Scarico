@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths: ["mobile/**", ".github/workflows/scanner.yml"]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths: ["mobile/**", ".github/workflows/scanner.yml"]
   workflow_dispatch:
 
@@ -42,11 +43,13 @@ jobs:
       - name: Test and build
         run: |
           set -o pipefail
-          gradle -p mobile --no-daemon testReleaseUnitTest assembleRelease 2>&1 | tee build.log || {
+          gradle -p mobile --no-daemon testReleaseUnitTest assembleRelease assembleBeta 2>&1 | tee build.log || {
             grep -E "^e: |error:|What went wrong|FAILED" -A2 build.log | head -40 | sed 's/^/::error::/'
             exit 1
           }
           cp mobile/app/build/outputs/apk/release/app-release.apk casate-scanner.apk
+          # test build of the new look (separate app «CASA&TE Test»): only in the artifact, never published
+          cp mobile/app/build/outputs/apk/beta/app-beta.apk casate-scanner-test.apk
           # what the app asks to update itself (via <site>/app/version): version, checksum, size
           SHA=$(sha256sum casate-scanner.apk | cut -d' ' -f1)
           SIZE=$(stat -c%s casate-scanner.apk)
@@ -60,6 +63,7 @@ jobs:
           name: casate-scanner
           path: |
             casate-scanner.apk
+            casate-scanner-test.apk
             version.json
       - name: Publish release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -71,3 +75,56 @@ jobs:
             --title "CASA&TE Scanner 1.0.${BUILD_NUMBER}" \
             --notes "App per i terminali Zebra dei negozi. La prima volta installare casate-scanner.apk sul dispositivo; poi l'app si aggiorna da sola." \
             --latest=false
+      # a pull request with the label "scanner-test": its test build is downloadable at <site>/app/test
+      # (pre-release "scanner-test"; the real app, /app and the self-update only use "scanner-latest")
+      - name: Publish test build
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'scanner-test')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh release delete scanner-test --yes --cleanup-tag || true
+          gh release create scanner-test casate-scanner-test.apk \
+            --target "${{ github.event.pull_request.head.sha }}" \
+            --title "CASA&TE Test 1.0.${BUILD_NUMBER} (PR #${PR})" \
+            --notes "Versione di PROVA (si installa accanto all'app vera, non si aggiorna da sola). Non per i negozi." \
+            --prerelease --latest=false
+
+  # screenshots of the TEST app on an emulator with a fake platform (mobile/shots): to compare with the design
+  # before anyone tests it. Published as the pre-release «scanner-shots» (pull requests labelled "scanner-test").
+  shots:
+    needs: apk
+    timeout-minutes: 30
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'scanner-test')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: casate-scanner
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash mobile/shots/run.sh casate-scanner-test.apk shots
+      - name: Publish screenshots
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          cd shots && zip -q ../scanner-shots.zip * && cd ..
+          gh release delete scanner-shots --yes --cleanup-tag || true
+          gh release create scanner-shots scanner-shots.zip \
+            --target "${{ github.event.pull_request.head.sha }}" \
+            --title "Screenshots CASA&TE Test (PR #${PR})" --notes "Schermate dell'app di prova con dati finti (non sono dati veri)." \
+            --prerelease --latest=false

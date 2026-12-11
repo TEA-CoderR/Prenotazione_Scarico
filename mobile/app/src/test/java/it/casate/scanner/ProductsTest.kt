@@ -1,0 +1,47 @@
+package it.casate.scanner
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.time.YearMonth
+
+class ProductsTest {
+    private val json = """{"ean":"8001","code":"77","name":"SVELTO","dept":"","supplier":"","price":1.5,"promo":null,"promoEnd":null,
+        "stock":[{"code":3,"name":"SAN FILIPPO","qty":4,"mine":true},{"code":1,"name":"MARLIA","qty":9,"mine":false}],
+        "sales":[{"code":3,"name":"SAN FILIPPO","months":[${(1..24).joinToString(",")}],"d30":20,"mine":true},
+                 {"code":1,"name":"MARLIA","months":[${List(24) { 0 }.joinToString(",")}],"d30":2,"mine":false}],
+        "salesMonth":"2026-12","dataDate":"2026-12-09"}"""
+
+    @Test
+    fun salesOfEveryStoreAreRead() {
+        val c = Products.parse(JSONObject(json))
+        assertEquals(2, c.sales.size)
+        assertEquals(24.0, c.sales[0].months.last(), 0.0)
+        assertEquals(2.0, c.sales[1].d30, 0.0)
+        assertEquals("2026-12", c.salesMonth)
+        // an older platform: no sales at all
+        val old = Products.parse(JSONObject("""{"ean":"1","stock":[]}"""))
+        assertEquals(0, old.sales.size)
+        assertNull(old.salesMonth)
+    }
+
+    @Test
+    fun thisStoreInfoFromTheSales() {
+        val c = Products.parse(JSONObject(json))
+        val i = Products.storeInfo(c, YearMonth.of(2026, 12))!!
+        assertEquals((13..24).map { it.toDouble() }, i.months)
+        assertEquals((1..12).map { it.toDouble() }, i.prev)
+        assertEquals(20.0, i.sold30!!, 0.0)
+        assertEquals(4.0, i.stock!!, 0.0)
+        assertEquals(listOf("MARLIA" to 9.0), i.others)
+        // data one month old: the last month is 0, the 30 days are not known
+        val late = Products.storeInfo(c, YearMonth.of(2027, 1))!!
+        assertEquals(0.0, late.months!!.last(), 0.0)
+        assertEquals(24.0, late.months!![10], 0.0)
+        assertNull(late.sold30)
+        // too old, or this store sold nothing
+        assertNull(Products.storeInfo(c, YearMonth.of(2027, 4)))
+        assertNull(Products.storeInfo(c.copy(sales = c.sales.drop(1))))
+    }
+}

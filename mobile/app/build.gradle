@@ -36,6 +36,13 @@ android {
             minifyEnabled false
             signingConfig = hasKey ? signingConfigs.release : signingConfigs.debug
         }
+        // test build of the new look: installs next to the real app («CASA&TE Test»), never updates itself
+        beta {
+            initWith release
+            applicationIdSuffix '.test'
+            versionNameSuffix '-test'
+            matchingFallbacks = ['release']
+        }
     }
 
     compileOptions {
@@ -49,4 +56,6 @@ android {
 
 dependencies {
     testImplementation 'junit:junit:4.13.2'
+    // the real org.json (android.jar only has stubs that throw in unit tests)
+    testImplementation 'org.json:json:20240303'
 }

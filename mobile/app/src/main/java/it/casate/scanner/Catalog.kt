@@ -47,7 +47,36 @@ data class StoreInfo(
     val others: List<Pair<String, Double>> = emptyList(),
     /** This item in the next VOLANTINO (null = not in it / no VOLANTINO published). */
     val vol: VolItem? = null,
+    /** Pieces sold in the last 60 / 90 days (null = not published yet: estimated from [months]). */
+    val sold60: Double? = null,
+    val sold90: Double? = null,
+    /** The same 12 months one year earlier (pairs with [months]; null = nothing sold then / not published). */
+    val prev: List<Double>? = null,
 ) {
+    /**
+     * Pieces sold in the last [days] (30, 60 or 90) and whether it is only an estimate («circa»): before the office
+     * publishes the 60 / 90 days, they are taken from the monthly sales (this month so far + whole earlier months +
+     * the needed part of the oldest one).
+     */
+    fun sold(days: Int, today: java.time.LocalDate = java.time.LocalDate.now()): Pair<Double?, Boolean> {
+        val exact = when (days) { 60 -> sold60; 90 -> sold90; else -> return sold30 to false }
+        if (exact != null) return exact to false
+        val m = months?.takeIf { it.size == 12 } ?: return null to false
+        var left = days.toDouble()
+        var sum = 0.0
+        var d = today
+        for (k in 11 downTo 0) {
+            val inMonth = if (k == 11) today.dayOfMonth.toDouble() else d.lengthOfMonth().toDouble()
+            val take = minOf(left, inMonth)
+            sum += m[k] * take / inMonth
+            left -= take
+            if (left <= 0) break
+            d = d.withDayOfMonth(1).minusDays(1)
+        }
+        val s = sold30
+        return (if (s != null) maxOf(sum, s) else sum) to true
+    }
+
     /** Days the stock lasts at the last 30 days' sales (null = no sales). */
     fun coverDays(extraPieces: Double = 0.0): Int? {
         val s = sold30 ?: return null

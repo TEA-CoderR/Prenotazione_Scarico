@@ -27,16 +27,16 @@ object C {
     const val NAVY_LINE = 0xFF23314F.toInt()
     const val ON_NAVY = 0xFFC9D3E8.toInt()
     const val ON_NAVY_MUTED = 0xFF9AA6BF.toInt()
-    const val CANVAS = 0xFFF3F5F9.toInt()
+    const val CANVAS = 0xFFF3F4F7.toInt()
     const val CARD = Color.WHITE
-    const val LINE = 0xFFE1E6EF.toInt()
+    const val LINE = 0xFFE6E8EE.toInt()
     const val LINE2 = 0xFFD5DBE6.toInt()
     const val INK = 0xFF0B1220.toInt()
     const val MUTED = 0xFF5B6478.toInt()
     const val FAINT = 0xFF8A93A6.toInt()
-    const val BLUE = 0xFF2F6BFF.toInt()
-    const val BLUE_SOFT = 0xFFEAF0FF.toInt()
-    const val BLUE_INK = 0xFF1D4FD8.toInt()
+    const val BLUE = 0xFF2F5BFF.toInt()
+    const val BLUE_SOFT = 0xFFE3E9FF.toInt()
+    const val BLUE_INK = 0xFF1E3FCC.toInt()
     const val GREEN = 0xFF0E9F6E.toInt()
     const val GREEN_SOFT = 0xFFDCF7EC.toInt()
     const val GREEN_INK = 0xFF0B6B4B.toInt()
@@ -56,6 +56,15 @@ object C {
     const val ORANGE_SOFT = 0xFFFFEDD5.toInt()
     /** the next VOLANTINO (red = the offer running now) */
     const val VIOLET = 0xFF6D28D9.toInt()
+    const val VIOLET_INK = 0xFF5B21B6.toInt()
+    const val VIOLET_SOFT = 0xFFEEE6FD.toInt()
+    // module colours (only on a module's icon and name, never for a state)
+    const val TEAL = 0xFF0F6E66.toInt()
+    const val TEAL_SOFT = 0xFFD9F2EE.toInt()
+    const val BROWN = 0xFF9A4A00.toInt()
+    const val BROWN_SOFT = 0xFFFDEBD3.toInt()
+    const val SLATE = 0xFF334155.toInt()
+    const val SLATE_SOFT = 0xFFE8ECF2.toInt()
 }
 
 class Ui(private val a: Activity) {
@@ -285,12 +294,12 @@ class Ui(private val a: Activity) {
     /** One small stat tile: label over a number. */
     fun tile(label: String, value: String, unit: String = "", fill: Int = C.CARD, line: Int = C.LINE, fg: Int = C.INK, labelFg: Int = C.MUTED): View {
         val c = col()
-        c.background = bg(fill, 12, line)
-        c.setPadding(dp(9), dp(8), dp(6), dp(8))
-        c.addView(text(label, 11f, labelFg, medium).apply { maxLines = 1 })
+        c.background = bg(fill, 14, line)
+        c.setPadding(dp(10), dp(9), dp(6), dp(10))
+        c.addView(text(label, 12f, labelFg).apply { maxLines = 1 })
         val r = row(Gravity.BOTTOM)
-        r.addView(num(value, 18f, fg))
-        if (unit.isNotEmpty()) r.addView(text(" $unit", 11f, labelFg))
+        r.addView(text(value, 20f, fg, bold).apply { includeFontPadding = false })
+        if (unit.isNotEmpty()) r.addView(text(" $unit", 12f, labelFg))
         c.addView(r, lp(top = 3))
         return c
     }

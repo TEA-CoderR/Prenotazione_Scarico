@@ -1,7 +1,6 @@
 package it.casate.scanner
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -51,8 +50,20 @@ class MainActivity : Activity() {
     internal val main = Handler(Looper.getMainLooper())
     private var tones: ToneGenerator? = null
 
-    internal enum class Tab { SCAN, LIST, TASKS, REQUESTS, VOLANTINO, HISTORY }
-    internal var tab = Tab.SCAN
+    internal enum class Tab { HOME, ORDERS, SUPPLIERS, SCAN, LIST, TASKS, REQUESTS, VOLANTINO, HISTORY }
+    internal var tab = Tab.HOME
+    /** «Ordini e arrivi» (ModulesScreen.kt): last answer of the server, when, and why it failed. */
+    internal var arrivals: ArrivalsView? = null
+    internal var arrivalsAt = 0L
+    internal var arrivalsBusy = false
+    internal var arrivalsErr: String? = null
+    internal var ordersSeg = 0
+    /** Days of sales on the item card's «Venduti» tile (30 / 60 / 90; tap the tile to switch, remembered). */
+    internal var soldDays: Int
+        get() = getSharedPreferences("scanner_ui", MODE_PRIVATE).getInt("soldDays", 30).takeIf { it in setOf(30, 60, 90) } ?: 30
+        set(v) { getSharedPreferences("scanner_ui", MODE_PRIVATE).edit().putInt("soldDays", v).apply() }
+    /** The test build (CASA&TE Test): no self-update, «PROVA» on the home page. */
+    internal val isTest by lazy { resources.getBoolean(R.bool.is_test) }
     /** A full-screen page over the tabs (pairing, counting): scans are ignored there. */
     internal var fullScreen = false
     internal lateinit var root: FrameLayout
@@ -188,6 +199,29 @@ class MainActivity : Activity() {
     }
 
     /** Scanner in keystroke mode (default Profile0): catch the typed code even when no field has focus. */
+    // ---- the finger on the screen (2026-12-11, the store: the list «stutters a little» while scrolling): the background
+    // sync redrew the whole page every minute, also in the middle of a scroll / fling. Now it waits until the screen
+    // has been still for a moment.
+    private var fingerDown = false
+    private var lastTouch = 0L
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> fingerDown = true
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> fingerDown = false
+        }
+        lastTouch = android.os.SystemClock.uptimeMillis()
+        return super.dispatchTouchEvent(ev)
+    }
+    private val idleRender = object : Runnable {
+        override fun run() {
+            val still = android.os.SystemClock.uptimeMillis() - lastTouch
+            if (fingerDown || still < SCROLL_SETTLE_MS) { main.postDelayed(this, SCROLL_SETTLE_MS - still.coerceAtMost(SCROLL_SETTLE_MS) + 50); return }
+            if (!fullScreen && !sheet.isOpen && !typing) render()
+        }
+    }
+    /** Redraw after a background update, but never under a moving list (finger on it or a fling still going). */
+    private fun renderWhenStill() { main.removeCallbacks(idleRender); idleRender.run() }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (currentFocus !is android.widget.EditText || (::sink.isInitialized && currentFocus === sink)) {
             val code = event.keyCode
@@ -237,13 +271,23 @@ class MainActivity : Activity() {
         root.addView(sheet.layer, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         makeSink()
         setContentView(root)
+        root.viewTreeObserver.addOnGlobalLayoutListener { checkIme() }
         window.navigationBarColor = Color.WHITE
+        // no grey scrim over the white bottom bars (gesture navigation)
+        if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         if (api.paired) {
             catalog = api.loadCatalog()
             useImageUrl()
             render()
         } else showPairing(null)
         showLastCrash()
+        testHook(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        testHook(intent)
     }
 
     // ================================================================== crashes
@@ -272,9 +316,7 @@ class MainActivity : Activity() {
         // the error and where it happened in this app's code (what is worth a photo)
         val ours = lines.filter { it.contains("it.casate.scanner") }.take(6)
         val short = (lines.take(2) + ours).joinToString("\n").take(1200)
-        AlertDialog.Builder(this).setTitle("L'app si era chiusa per un errore")
-            .setMessage("Fai una foto a questa schermata e mandala all'ufficio acquisti:\n\n$short")
-            .setPositiveButton("OK", null).show()
+        ui.notice("L'app si era chiusa per un errore", "Fai una foto a questa schermata e mandala all'ufficio acquisti:\n\n$short")
     }
 
     override fun onResume() {
@@ -321,7 +363,8 @@ class MainActivity : Activity() {
             finder?.back() == true -> {}
             tab == Tab.SCAN && searchExit != null -> searchExit!!()
             tab == Tab.HISTORY -> historyBack()
-            tab != Tab.SCAN -> { reqFilter = null; go(Tab.SCAN) }
+            tab == Tab.LIST || tab == Tab.TASKS || tab == Tab.VOLANTINO || tab == Tab.SUPPLIERS -> go(Tab.SCAN)
+            tab != Tab.HOME -> { reqFilter = null; go(Tab.HOME) }
             else -> super.onBackPressed()
         }
     }
@@ -339,19 +382,34 @@ class MainActivity : Activity() {
         fullScreen = false
         Guide.open = false
         countBack = null
+        scanHook = null
         finder = null
+        imeHook = null
         val col = ui.col()
         col.setBackgroundColor(C.CANVAS)
         val content = when (tab) {
-            Tab.SCAN -> scanTab()
+            Tab.HOME -> homeTab()
+            Tab.ORDERS -> ordersTab()
+            Tab.SUPPLIERS -> suppliersTab()
+            Tab.SCAN -> detHome()
             Tab.LIST -> listTab()
             Tab.TASKS -> tasksTab()
             Tab.REQUESTS -> requestsTab()
             Tab.VOLANTINO -> volantinoTab()
             Tab.HISTORY -> historyTab()
         }
-        col.addView(content, ui.lp(h = 0, weight = 1f))
-        statusBar(dark = true)
+        val light = tab == Tab.HOME || tab == Tab.ORDERS || tab == Tab.SUPPLIERS || tab == Tab.SCAN || tab == Tab.LIST
+        if (light || tab == Tab.REQUESTS) {
+            // the bar lies over the bottom of the page: the raised scan button sticks out over the page
+            val f = FrameLayout(this)
+            f.addView(content, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply { bottomMargin = if (imeOpen) 0 else ui.dp(NAV_BAR) })
+            val nav = bottomNav()
+            if (imeOpen) nav.visibility = View.GONE
+            f.addView(nav)
+            navParts = content to nav
+            col.addView(f, ui.lp(h = 0, weight = 1f))
+        } else { navParts = null; col.addView(content, ui.lp(h = 0, weight = 1f)) }
+        statusBar(dark = false)
         saveScrolls(page)
         page.removeAllViews()
         page.addView(col)
@@ -363,6 +421,26 @@ class MainActivity : Activity() {
     }
 
     internal var afterRender: (() -> Unit)? = null
+
+    // ---- the keyboard is up: the bottom bar and the raised scan button go away (2026-12-10, the store: with the
+    // keyboard, the bar and the button the list had a few lines left). The page takes their room back.
+    internal var imeOpen = false
+        private set
+    /** The page wants to know when the keyboard comes up / goes away (the list's bottom row). */
+    internal var imeHook: ((Boolean) -> Unit)? = null
+    private var navParts: Pair<View, View>? = null
+    private fun checkIme() {
+        val r = android.graphics.Rect()
+        root.getWindowVisibleDisplayFrame(r)
+        val h = root.rootView.height
+        val open = h > 0 && h - r.bottom > h / 4
+        if (open == imeOpen) return
+        imeOpen = open
+        imeHook?.invoke(open)
+        val (content, nav) = navParts ?: return
+        nav.visibility = if (open) View.GONE else View.VISIBLE
+        (content.layoutParams as? FrameLayout.LayoutParams)?.let { it.bottomMargin = if (open) 0 else ui.dp(NAV_BAR); content.layoutParams = it }
+    }
     /** The search of the list on screen (ListFind.kt), null on pages without one. */
     internal var finder: Finder? = null
     /** Not now: the store is typing in a search field (a redraw would close the keyboard). */
@@ -371,10 +449,12 @@ class MainActivity : Activity() {
     /** Full-screen page without tabs (pairing, counting). */
     internal fun showFull(v: View, dark: Boolean) {
         fullScreen = true
+        scanHook = null
         Guide.open = false
         statusBar(dark)
         saveScrolls(page)
         finder = null
+        navParts = null
         page.removeAllViews()
         page.addView(v)
     }
@@ -413,36 +493,38 @@ class MainActivity : Activity() {
     }
 
     /** Navy header with a back arrow, a title and a line under it (List, To do). */
-    internal fun header(title: String, sub: String?, subColor: Int, onBack: () -> Unit): LinearLayout {
+    /**
+     * Header of the inner pages (new look, light): round back button, title, a line under it.
+     * Structure kept for the pages that add to it: head(col) → row(back, col(title, sub)).
+     * Colours meant for the old navy header are mapped: yellow → amber, light grey → grey.
+     */
+    internal fun header(title: String, sub: String?, subColor: Int, onBack: (() -> Unit)?): LinearLayout {
         val head = ui.col()
-        head.setBackgroundColor(C.NAVY)
-        head.setPadding(ui.dp(14), ui.dp(12), ui.dp(18), ui.dp(14))
+        head.setBackgroundColor(C.CANVAS)
+        head.setPadding(ui.dp(16), ui.dp(14), ui.dp(18), ui.dp(12))
         val t = ui.row()
-        val b = ui.icon(Icons.BACK, Color.WHITE, 36, 2.2f).apply {
-            setPadding(ui.dp(9), ui.dp(9), ui.dp(9), ui.dp(9))
-            background = ui.bg(C.NAVY3, 10)
-            contentDescription = "Indietro"
-        }
-        ui.tap(b, 10, true) { onBack() }
-        t.addView(b, ui.fixed(36, 36))
+        if (onBack != null) t.addView(roundBack { onBack() }, ui.fixed(40, 40))
         val tc = ui.col()
-        tc.addView(ui.text(title, 18f, Color.WHITE, ui.bold).oneLine())
-        if (!sub.isNullOrEmpty()) tc.addView(ui.text(sub, 12f, subColor, ui.medium).oneLine(), ui.lp(top = 2))
-        t.addView(tc, ui.lp(w = 0, weight = 1f, start = 10))
+        tc.addView(ui.text(title, 22f, C.INK, ui.bold).apply { letterSpacing = -0.01f }.oneLine())
+        val fg = when (subColor) { C.YELLOW -> C.AMBER_INK; C.ON_NAVY_MUTED, C.ON_NAVY -> C.MUTED; else -> subColor }
+        if (!sub.isNullOrEmpty()) tc.addView(ui.text(sub, 13f, fg, ui.medium).oneLine(), ui.lp(top = 1))
+        t.addView(tc, ui.lp(w = 0, weight = 1f, start = if (onBack != null) 12 else 2))
         head.addView(t)
         return head
     }
 
     // ================================================================== scanning
     internal fun onScan(raw: String) {
+        // a page that reads the scans itself (picking / receiving a transfer)
+        scanHook?.let { if (it(raw)) return }
         if (fullScreen && Guide.open) { api.guideSeen = Guide.latest.id; render() }
         if (fullScreen) return
+        // every module shows its own result: outside DETERSIVI the product card (any product, stock of every store)
+        if (!inDetersivi()) { if (sheet.isOpen) sheet.close(); return showProduct(raw) }
         val cat = catalog
         if (cat == null) {
             beep(Kind.UNKNOWN)
-            AlertDialog.Builder(this).setTitle("Catalogo mancante")
-                .setMessage("Collega lo scanner al Wi-Fi: il catalogo si scarica da solo.")
-                .setPositiveButton("Aggiorna ora") { _, _ -> refreshCatalog(true) }.setNegativeButton("Chiudi", null).show()
+            ui.ask("Catalogo mancante", "Collega lo scanner al Wi-Fi: il catalogo si scarica da solo.", "Aggiorna ora", C.BLUE, Icons.REFRESH, "Chiudi") { refreshCatalog(true) }
             return
         }
         val key = Catalog.keys(raw).firstOrNull() ?: return
@@ -584,7 +666,7 @@ class MainActivity : Activity() {
                     }
                 }
                 // never redraw under the user's thumb (open card, count, typing)
-                if (!fullScreen && !sheet.isOpen && !typing && (e == null || was != offline)) render()
+                if (!fullScreen && !sheet.isOpen && !typing && (e == null || was != offline)) renderWhenStill()
             }
         }
     }
@@ -598,6 +680,7 @@ class MainActivity : Activity() {
     }
 
     internal fun refreshCatalog(manual: Boolean) {
+        if (io.isShutdown) return          // the page was closed meanwhile (a late post after onDestroy)
         io.execute {
             val r = runCatching { api.refreshCatalog() }
             val loaded = if (r.getOrNull() == true || catalog == null) api.loadCatalog() else catalog
@@ -618,19 +701,17 @@ class MainActivity : Activity() {
     }
 
     internal fun menu() {
-        val items = arrayOf("Aggiorna catalogo e lista", "Controlla aggiornamenti dell'app", "Novità e guida", "Stato dello scanner", "Scollega questo scanner")
-        AlertDialog.Builder(this).setTitle(api.deviceName.ifEmpty { "Scanner" } + " · app " + Updater.installedName(this)).setItems(items) { _, w ->
-            when (w) {
-                0 -> { refreshCatalog(true); sync(false) }
-                1 -> checkUpdate(true)
-                2 -> showGuide(Guide.latest)
-                3 -> scannerStatus()
-                4 -> AlertDialog.Builder(this).setTitle("Scollegare lo scanner?")
-                    .setMessage("Servirà un nuovo codice dall'ufficio acquisti." +
-                        (if (list.pending.isNotEmpty()) "\n${list.pending.size} modifiche non ancora inviate andranno perse." else ""))
-                    .setPositiveButton("Scollega") { _, _ -> unpaired() }.setNegativeButton("Annulla", null).show()
-            }
-        }.show()
+        ui.choose(api.deviceName.ifEmpty { "Scanner" }, "$store · app " + Updater.installedName(this), null, listOf(
+            Opt("Aggiorna catalogo", "Scarica subito le ultime novità dall'ufficio", Icons.REFRESH, C.BLUE, C.BLUE_SOFT) { refreshCatalog(true); sync(false) },
+            Opt("Aggiorna l'app", "Installa la nuova versione se c'è", Icons.DOWN, C.GREEN, C.GREEN_SOFT) { checkUpdate(true) },
+            Opt("Novità e guida", "Cosa c'è di nuovo e come si usa", Icons.SPARK, C.VIOLET, C.VIOLET_SOFT) { showGuide(Guide.latest) },
+            Opt("Stato scanner", "Se il lettore non legge i codici", Icons.SCAN, C.SLATE, C.SLATE_SOFT) { scannerStatus() },
+            Opt("Scollega scanner", "Servirà un nuovo codice dall'ufficio", Icons.CLOSE, danger = true) {
+                ui.ask("Scollegare lo scanner?", "Servirà un nuovo codice dall'ufficio acquisti." +
+                    (if (list.pending.isNotEmpty()) "\n${list.pending.size} modifiche non ancora inviate andranno perse." else ""),
+                    "Scollega", C.RED, Icons.CLOSE) { unpaired() }
+            },
+        ))
     }
 
     /** What DataWedge says and how the last scans arrived: tells a device problem from an app problem. */
@@ -654,14 +735,13 @@ class MainActivity : Activity() {
             append("\nLetture: ").append(scansIntent).append(" dirette · ").append(scansKeys).append(" da tastiera · ")
                 .append(scansField).append(" scritte nel campo")
         }
-        AlertDialog.Builder(this).setTitle("Stato dello scanner").setMessage(msg)
-            .setPositiveButton("Ripristina lo scanner") { _, _ ->
+        ui.ask("Stato dello scanner", msg, "Ripristina lo scanner", C.NAVY, Icons.REFRESH, "Chiudi") {
                 dwTries = 0; dwResult = null; dwActive = null; api.dwOk = false
                 if (Scanners.isHoneywell) { Scanners.release(this); main.postDelayed({ Scanners.claim(this) }, 500) }
                 else DataWedge.configure(this)
                 focusSink()
                 main.postDelayed({ scannerStatus() }, 2500)
-            }.setNegativeButton("Chiudi", null).show()
+            }
     }
 
     // ================================================================== app update
@@ -670,6 +750,7 @@ class MainActivity : Activity() {
 
     internal fun checkUpdate(manual: Boolean) {
         updateAt = System.currentTimeMillis()
+        if (isTest) { if (manual) toast("Versione di prova: si aggiorna a mano"); return }
         Thread {
             val u = Updater.latest(api.baseUrl)
             val mine = Updater.installed(this)
@@ -688,20 +769,18 @@ class MainActivity : Activity() {
 
     internal fun startUpdate(u: AppUpdate) {
         if (!Updater.canInstall(this)) {
-            AlertDialog.Builder(this).setTitle("Permetti gli aggiornamenti")
-                .setMessage("Solo la prima volta: attiva «Consenti da questa fonte», poi torna qui e tocca di nuovo «Aggiorna».")
-                .setPositiveButton("Apri impostazioni") { _, _ -> Updater.openInstallPermission(this) }
-                .setNegativeButton("Annulla", null).show()
+            ui.ask("Permetti gli aggiornamenti", "Solo la prima volta: attiva «Consenti da questa fonte», poi torna qui e tocca di nuovo «Aggiorna».",
+                "Apri impostazioni", C.BLUE) { Updater.openInstallPermission(this) }
             return
         }
         api.savePending(list)
         val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
         val pct = ui.text("0%", 13f, C.MUTED)
-        val c = ui.col(20)
+        val c = ui.col()
         c.addView(ui.text("Versione ${Updater.installedName(this)} → ${u.versionName}", 14f, C.INK, ui.medium))
         c.addView(bar, ui.lp(top = 14))
         c.addView(pct, ui.lp(top = 6))
-        val dlg = AlertDialog.Builder(this).setTitle("Aggiornamento").setView(c).setCancelable(false).show()
+        val dlg = ui.busy("Aggiornamento", c)
         Thread {
             val r = runCatching {
                 val f = Updater.download(this, api.baseUrl, u) { p -> main.post { bar.progress = p; pct.text = "$p%" } }
@@ -709,11 +788,8 @@ class MainActivity : Activity() {
                 Updater.install(this, f)
             }
             main.post {
-                dlg.dismiss()
-                r.exceptionOrNull()?.let { e ->
-                    AlertDialog.Builder(this).setTitle("Aggiornamento non riuscito")
-                        .setMessage((e.message ?: "Errore") + "\nRiprova con il Wi-Fi.").setPositiveButton("OK", null).show()
-                }
+                dlg.close()
+                r.exceptionOrNull()?.let { e -> ui.notice("Aggiornamento non riuscito", (e.message ?: "Errore") + "\nRiprova con il Wi-Fi.") }
             }
         }.start()
     }
@@ -737,4 +813,9 @@ class MainActivity : Activity() {
     // ================================================================== count screen state
     /** Where Back goes from the count screen. */
     internal var countBack: (() -> Unit)? = null
+    /** Set by a full-screen page that handles scans itself; true = the scan was taken. */
+    internal var scanHook: ((String) -> Boolean)? = null
 }
+
+/** How long the screen must be still before a background update redraws the page (a fling lasts about 1 s). */
+private const val SCROLL_SETTLE_MS = 1200L

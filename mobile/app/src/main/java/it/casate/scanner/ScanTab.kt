@@ -28,10 +28,15 @@ internal fun MainActivity.scanTab(): View {
     head.setBackgroundColor(C.NAVY)
     head.setPadding(ui.dp(18), ui.dp(16), ui.dp(18), ui.dp(18))
     val top = ui.row()
-    top.addView(ui.text("C&T", 12f, Color.WHITE, ui.bold).apply { gravity = Gravity.CENTER; background = ui.bg(C.BLUE, 10) }, ui.fixed(34, 34))
+    // DETERSIVI is one module of the app now: the arrow goes back to «Oggi»
+    val home = ui.icon(Icons.BACK, Color.WHITE, 34, 2.4f).apply {
+        setPadding(ui.dp(7), ui.dp(7), ui.dp(7), ui.dp(7)); background = ui.bg(C.BLUE, 10); contentDescription = "Oggi"
+    }
+    ui.tap(home, 10, true) { go(MainActivity.Tab.HOME) }
+    top.addView(home, ui.fixed(34, 34))
     val who = ui.col()
-    who.addView(ui.text(store, 16f, Color.WHITE, ui.bold).oneLine())
-    who.addView(ui.text(api.deviceName, 12f, C.ON_NAVY_MUTED).oneLine(), ui.lp(top = 2))
+    who.addView(ui.text("DETERSIVI", 11f, C.ON_NAVY_MUTED, ui.bold).apply { letterSpacing = 0.08f }.oneLine())
+    who.addView(ui.text(store, 16f, Color.WHITE, ui.bold).oneLine(), ui.lp(top = 2))
     top.addView(who, ui.lp(w = 0, weight = 1f, start = 10))
     val pill = ui.row()
     pill.background = ui.bg(C.NAVY3, 999)
@@ -167,6 +172,7 @@ internal fun MainActivity.scanTab(): View {
         ui.tap(r, 16) { reqFilter = null; go(MainActivity.Tab.REQUESTS) }
         rest.addView(r, ui.lp(bottom = 12))
     }
+    transfersCard()?.let { rest.addView(it, ui.lp(bottom = 12)) }
     if (catalog != null) rest.addView(volantinoCard(), ui.lp(bottom = 12))
     if (list.server?.previous != null) rest.addView(historyCard(), ui.lp(bottom = 12))
 
@@ -363,8 +369,9 @@ private fun searchLabel(item: Item, k: Kind): String = when (k) {
     Kind.UNKNOWN -> "Sconosciuto"
 }
 
-/** One search result: photo (tap = open, not zoom) · full name on two lines · what it is · barcode. */
-private fun MainActivity.searchRow(item: Item, onClick: () -> Unit): View {
+/** One search result: photo (tap = open, not zoom) · full name on two lines · what it is · barcode.
+ *  Also the results of the «Scansiona» page (ProductScreen.showScanPage): a DETERSIVI item says if it can be ordered. */
+internal fun MainActivity.searchRow(item: Item, onClick: () -> Unit): View {
     val k = Catalog.judgeItem(item).kind
     val fg = kindColor(k)
     val r = ui.row()
@@ -377,7 +384,7 @@ private fun MainActivity.searchRow(item: Item, onClick: () -> Unit): View {
     sub.addView(ui.dot(fg, 7), LinearLayout.LayoutParams(ui.dp(7), ui.dp(7)).apply { marginEnd = ui.dp(6) })
     sub.addView(ui.text(searchLabel(item, k), 12f, fg, ui.bold).oneLine(), ui.lp(w = 0, weight = 1f))
     c.addView(sub, ui.lp(top = 4))
-    c.addView(ui.num(item.ean, 11f, C.FAINT), ui.lp(top = 2))
+    c.addView(ui.codeText(item.ean), ui.lp(top = 2))
     r.addView(c, ui.lp(w = 0, weight = 1f, start = 12))
     r.addView(ui.icon(Icons.NEXT, C.FAINT, 18, 2.2f), LinearLayout.LayoutParams(ui.dp(18), ui.dp(18)).apply { marginStart = ui.dp(6) })
     ui.tap(r, 12) { onClick() }
