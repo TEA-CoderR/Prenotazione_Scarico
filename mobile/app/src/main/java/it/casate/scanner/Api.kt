@@ -217,6 +217,15 @@ class Api(private val ctx: Context) {
     fun fetchTransfers(): TransferView = Transfers.parseView(JSONObject(request("GET", "/api/scanner/transfers").second))
     fun pickTransfer(id: Int, body: JSONObject) { request("POST", "/api/scanner/transfers/$id/pick", body) }
     fun receiveTransfer(id: Int, body: JSONObject) { request("POST", "/api/scanner/transfers/$id/receive", body) }
+    // ---- «Distribuzione BMS» (Bms.kt / BmsScreen.kt), only the BMS warehouse
+    fun fetchBms(): BmsView = Bms.parseView(JSONObject(request("GET", "/api/scanner/bms").second))
+    /** One event of the warehouse → the order as the server has it now. */
+    fun postBms(id: Int, e: JSONObject): BSplit? =
+        JSONObject(request("POST", "/api/scanner/bms/$id/event", e).second).optJSONObject("split")?.let(Bms::parse)
+    /** Events not sent yet (BmsQueue). */
+    var bmsQueue: String
+        get() = prefs.getString("bms_queue", "") ?: ""
+        set(v) = prefs.edit().putString("bms_queue", v).apply()
     /** A pick in progress (PickDraft.save), kept until it is sent. */
     fun pickDraft(id: Int): String? = prefs.getString("pick_$id", null)
     fun savePickDraft(id: Int, s: String?) { prefs.edit().apply { if (s == null) remove("pick_$id") else putString("pick_$id", s) }.apply() }

@@ -118,16 +118,22 @@ internal fun MainActivity.bottomNav(): View {
     // the store; transfers are reached from Oggi
     val buying = tab == MainActivity.Tab.SCAN || tab == MainActivity.Tab.LIST || tab == MainActivity.Tab.TASKS ||
         tab == MainActivity.Tab.VOLANTINO || tab == MainActivity.Tab.HISTORY || tab == MainActivity.Tab.SUPPLIERS
-    bar.addView(item(Icons.HOME, "Oggi", tab == MainActivity.Tab.HOME, 0) { go(MainActivity.Tab.HOME) }, ui.lp(w = 0, weight = 1f))
-    bar.addView(item(Icons.CART, "Acquisti", buying, 0) { go(MainActivity.Tab.SCAN) }, ui.lp(w = 0, weight = 1f))
     // under the raised button: only its label
     val mid = ui.col()
     mid.gravity = Gravity.CENTER_HORIZONTAL
     mid.addView(ui.text("Scansiona", 11f, C.MUTED, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 30 + 4))     // same line as the other labels
-    bar.addView(mid, ui.lp(w = 0, weight = 1.1f))
-    bar.addView(item(Icons.TRUCK, "Ordini", tab == MainActivity.Tab.ORDERS, 0) { go(MainActivity.Tab.ORDERS) }, ui.lp(w = 0, weight = 1f))
-    val toRead = Requests.counts(list.server?.requests.orEmpty())[Requests.Filter.TODO] ?: 0
-    bar.addView(item(Icons.CHAT, "Ufficio", tab == MainActivity.Tab.REQUESTS, toRead) { reqFilter = null; go(MainActivity.Tab.REQUESTS) }, ui.lp(w = 0, weight = 1f))
+    bar.addView(item(Icons.HOME, "Oggi", tab == MainActivity.Tab.HOME, 0) { go(MainActivity.Tab.HOME) }, ui.lp(w = 0, weight = 1f))
+    if (isBms) {
+        // the BMS warehouse (2026-12-11): Oggi · [Scansiona] · Negozi
+        bar.addView(mid, ui.lp(w = 0, weight = 1.1f))
+        bar.addView(item(Icons.LIST, "Negozi", tab == MainActivity.Tab.STORES, 0) { go(MainActivity.Tab.STORES) }, ui.lp(w = 0, weight = 1f))
+    } else {
+        bar.addView(item(Icons.CART, "Acquisti", buying, 0) { go(MainActivity.Tab.SCAN) }, ui.lp(w = 0, weight = 1f))
+        bar.addView(mid, ui.lp(w = 0, weight = 1.1f))
+        bar.addView(item(Icons.TRUCK, "Ordini", tab == MainActivity.Tab.ORDERS, 0) { go(MainActivity.Tab.ORDERS) }, ui.lp(w = 0, weight = 1f))
+        val toRead = Requests.counts(list.server?.requests.orEmpty())[Requests.Filter.TODO] ?: 0
+        bar.addView(item(Icons.CHAT, "Ufficio", tab == MainActivity.Tab.REQUESTS, toRead) { reqFilter = null; go(MainActivity.Tab.REQUESTS) }, ui.lp(w = 0, weight = 1f))
+    }
     wrap.addView(bar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(NAV_BAR - 1), Gravity.BOTTOM))
     // the yellow key scans everywhere (each module its own result); the button opens the scan page
     val b = FrameLayout(this)
@@ -135,7 +141,7 @@ internal fun MainActivity.bottomNav(): View {
     b.elevation = ui.dpf(8f)
     b.addView(ui.icon(Icons.SCAN, Color.WHITE, 26, 2.2f), FrameLayout.LayoutParams(ui.dp(26), ui.dp(26), Gravity.CENTER))
     b.contentDescription = "Scansiona"
-    ui.tap(b, 22, true) { showScanPage() }
+    ui.tap(b, 22, true) { if (isBms) { DataWedge.softScan(this); toast("Punta lo scanner sul codice a barre") } else showScanPage() }
     wrap.addView(b, FrameLayout.LayoutParams(ui.dp(SCAN_BTN), ui.dp(SCAN_BTN), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
     wrap.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(NAV_BAR + NAV_RAISE), Gravity.BOTTOM)
     return wrap

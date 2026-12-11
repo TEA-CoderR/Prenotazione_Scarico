@@ -15,9 +15,25 @@ import android.widget.ScrollView
  */
 object Guide {
     data class Page(val image: String, val title: String, val points: List<String>)
-    data class Release(val id: String, val title: String, val pages: List<Page>)
+    /** bms = only for the scanners of the BMS warehouse (their own app); the others only for the stores. */
+    data class Release(val id: String, val title: String, val pages: List<Page>, val bms: Boolean = false)
 
     val RELEASES = listOf(
+        Release("2026-12-12-bms", "Distribuzione BMS", listOf(
+            Page("guide_bms_oggi", "Gli ordini da distribuire", listOf(
+                "Qui ci sono gli ordini arrivati in BMS che l'ufficio ha già controllato e mandato allo scanner.",
+                "Ogni ordine mostra quanti pezzi sono già nei negozi. «Pronti per DDT»: i negozi completi.",
+                "In basso: Oggi · Scansiona · Negozi.")),
+            Page("guide_bms_scan", "Scansiona un articolo", listOf(
+                "Premi il tasto giallo su un articolo: si apre dove va, un riquadro per negozio con i pezzi (e i colli).",
+                "Metti i pezzi al posto del negozio e tocca il riquadro: diventa verde. «Messo tutto» segna tutti i negozi insieme.",
+                "Se i pezzi non sono quelli previsti: «Quantità diversa», cambia i numeri e salva. Vale subito, non serve rifarlo in ufficio. " +
+                    "Per una domanda: «Chiedi all'ufficio».")),
+            Page("guide_bms_store", "Pronto per il DDT", listOf(
+                "In «Negozi» tocca un negozio: tutti i suoi articoli, con la spunta verde quelli già messi. Toccane uno per segnarlo o toglierlo.",
+                "Quando sono tutti a posto: «Pronto · fai il DDT» e chi ha preparato.",
+                "L'ufficio lo vede subito, prepara la lista per ITO e fa il DDT.")),
+        ), bms = true),
         Release("2026-12-11", "Nuovo aspetto", listOf(
             Page("guide_new_oggi", "Quattro voci in basso", listOf(
                 "In basso: Oggi · Acquisti · Scansiona · Ordini · Ufficio, come nel programma dell'ufficio.",
@@ -117,7 +133,8 @@ object Guide {
         )),
     )
 
-    val latest get() = RELEASES.first()
+    val latest get() = RELEASES.first { !it.bms }
+    val latestBms get() = RELEASES.first { it.bms }
 
     /** The guide is on screen: a scan closes it (marked as seen) and is handled normally. */
     var open = false
@@ -125,9 +142,12 @@ object Guide {
 
 /** Shows the guide of the newest release once (after an update or the first pairing). */
 internal fun MainActivity.maybeShowGuide() {
-    if (!api.paired || api.guideSeen == Guide.latest.id || fullScreen || sheet.isOpen) return
-    showGuide(Guide.latest)
+    if (!api.paired || api.guideSeen == guideNow().id || fullScreen || sheet.isOpen) return
+    showGuide(guideNow())
 }
+
+/** The newest guide of this scanner (the BMS warehouse has its own). */
+internal fun MainActivity.guideNow() = if (isBms) Guide.latestBms else Guide.latest
 
 internal fun MainActivity.showGuide(r: Guide.Release, start: Int = 0) {
     countBack = { api.guideSeen = r.id; render() }

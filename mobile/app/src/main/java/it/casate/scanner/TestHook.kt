@@ -7,7 +7,7 @@ import android.content.Intent
  *   adb shell am start -S -n it.casate.scanner.test/it.casate.scanner.MainActivity \
  *     --es pairUrl http://127.0.0.1:8080 --es page home [--es scan 8000000000017]
  * pairUrl: the platform to pair with (the fake one of mobile/shots/server.py), once.
-  * page: scansearch · searchrecent · detsearch · listclosing · listsearch · send · sendconfirm · sent · thread · instore (+scan) · prodsales (+scan) · pick / treceive (+scan = EANs, comma) · tddt · home · orders · suppliers · det · scan · list · tasks · requests · history · volantino · transfers
+  * page: scansearch · searchrecent · detsearch · listclosing · listsearch · send · sendconfirm · sent · thread · instore (+scan) · prodsales (+scan) · pick / treceive (+scan = EANs, comma) · tddt · home · orders · suppliers · det · scan · list · tasks · requests · history · volantino · transfers · bms · bmsstores · bmsorder · bmsitem (+open qty) · bmsstore (+store)
  * scan: a barcode, as if scanned (opens the item card) once the catalog is there.
  * In the real app (isTest = false) this does nothing.
  */
@@ -20,11 +20,32 @@ internal fun MainActivity.testHook(i: Intent?) {
     val page = i.getStringExtra("page")
     val scan = i.getStringExtra("scan")
     if (url == null && page == null && scan == null) return
-    api.guideSeen = Guide.latest.id
     fun open() {
+        api.guideSeen = guideNow().id
         TestHook.open = i.getStringExtra("open")
         when (page) {
             "transfers" -> { tab = MainActivity.Tab.HOME; showTransfers() }
+            // the BMS warehouse (pairCode BMS): home · stores · an order · a product's card (open qty = «Quantità diversa») · a store
+            "bms", "bmsstores", "bmsorder", "bmsitem", "bmsstore" -> {
+                tab = if (page == "bmsstores") MainActivity.Tab.STORES else MainActivity.Tab.HOME
+                BmsState.at = 0
+                io.execute {
+                    val v = runCatching { api.fetchBms() }.getOrNull()
+                    main.post {
+                        BmsState.view = v
+                        BmsState.at = System.currentTimeMillis()
+                        render()
+                        val t = v?.open?.firstOrNull() ?: return@post
+                        when (page) {
+                            "bmsorder" -> showBmsOrder(t.id)
+                            "bmsitem" -> showBmsOrder(t.id, t.lines.firstOrNull { !t.done(it) }?.key)
+                            "bmsstore" -> showBmsStore(i.getStringExtra("store") ?: "3")
+                        }
+                        scan?.let { e -> main.postDelayed({ onScan(e) }, 700) }
+                    }
+                }
+                return
+            }
             "scansearch" -> { tab = MainActivity.Tab.HOME; render(); showSearchPage(); return }
             "searchrecent" -> {
                 // three products «searched» before: the page before anything is typed
@@ -133,10 +154,12 @@ internal fun MainActivity.testHook(i: Intent?) {
         }
         if (scan != null) main.postDelayed({ if (catalog != null) onScan(scan) }, 600)
     }
-    if (url != null && (!api.paired || api.baseUrl != url)) {
+    // pairCode BMS: the fake platform pairs the scanner with the BMS warehouse (store 0)
+    val code = i.getStringExtra("pairCode") ?: "TEST"
+    if (url != null && (!api.paired || api.baseUrl != url || (code == "BMS") != isBms)) {
         api.baseUrl = url
         io.execute {
-            val ok = runCatching { api.pair("TEST") }.isSuccess
+            val ok = runCatching { api.pair(code) }.isSuccess
             main.post {
                 if (isDestroyed) return@post                   // restarted meanwhile (the next shot)
                 if (!ok) return@post toast("Test: pairing failed")
