@@ -18,6 +18,21 @@ object Guide {
     data class Release(val id: String, val title: String, val pages: List<Page>)
 
     val RELEASES = listOf(
+        Release("2026-12-11", "Nuovo aspetto", listOf(
+            Page("guide_new_oggi", "Quattro voci in basso", listOf(
+                "In basso: Oggi · Acquisti · Scansiona · Ordini · Ufficio, come nel programma dell'ufficio.",
+                "Oggi: DETERSIVI, Trasferimenti e «Da fare». La lente accanto al nome cerca qualsiasi prodotto; tocca il nome del negozio per il menu dello scanner (aggiorna, novità…).",
+                "Il pulsante blu Scansiona (o il tasto giallo) legge un codice: in DETERSIVI apre l'articolo della lista, altrove la scheda del prodotto.")),
+            Page("guide_new_acquisti", "Acquisti", listOf(
+                "In alto: DETERSIVI | Altri fornitori (gli altri fornitori arrivano più avanti).",
+                "La lista della settimana, il Volantino e gli Ordini passati sono qui.")),
+            Page("guide_new_list", "La lista", listOf(
+                "In basso «Cerca nella lista» e «Invia» sulla stessa riga. Scorrendo in giù la riga si nasconde, scorrendo un po' in su torna.",
+                "− e + cambiano i colli quando alzi il dito; tieni premuto per andare veloce. Scorrere sopra − / + non cambia niente.")),
+            Page("guide_new_product", "Scheda del prodotto", listOf(
+                "Per ogni prodotto: giacenza di tutti i negozi, venduti negli ultimi 30 giorni e gli arrivi.",
+                "«Vendite mese per mese»: in alto il numero di quest'anno, sotto in grigio quello di un anno prima.")),
+        )),
         Release("2026-12-08", "Trasferimenti tra negozi", listOf(
             Page("guide_transfers", "Trasferimenti tra negozi", listOf(
                 "Sulla prima pagina compare «Trasferimenti tra negozi» quando l'ufficio ne approva uno: da preparare o in arrivo.",
