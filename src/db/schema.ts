@@ -536,6 +536,72 @@ export const storeTransferEvent = pgTable("store_transfer_event", {
   createdAt: tstz("created_at").notNull().defaultNow(),
 });
 
+// ------------------------------------------------------------------ BMS split (0017)
+/**
+ * One arrived product of a BMS order and where its pieces go: `alloc` pieces per store ("1".."5"), `bms` stay in the
+ * warehouse. `arrived` is what the goods-in said; `counted` is set once the warehouse counted a different number.
+ * `sup` / `supCode` / `stock` only fill the store lists the office imports in the ERP for the DDT.
+ */
+export type BmsLine = {
+  key: string;
+  ean: string;
+  code: string;
+  name: string;
+  dept?: string;
+  pack: number;
+  arrived: number;
+  counted?: number | null;
+  alloc: Record<string, number>;
+  bms: number;
+  sup?: string;
+  supCode?: string;
+  /** Who changed the quantities on the scanner (empty: as the office sent them). */
+  by?: string;
+};
+export type BmsReady = { by: string; at: string };
+export type BmsSplitState = "open" | "closed" | "cancelled";
+export type BmsEventKind = "placed" | "unplaced" | "qty" | "ready" | "unready" | "note";
+
+export const bmsSplit = pgTable("bms_split", {
+  id: serial("id").primaryKey(),
+  extId: text("ext_id").notNull().unique(),
+  supplier: text("supplier").notNull().default(""),
+  orderDate: date("order_date", { mode: "string" }),
+  arrivedOn: date("arrived_on", { mode: "string" }),
+  note: text("note"),
+  stores: jsonb("stores").$type<string[]>().notNull().default([]),
+  lines: jsonb("lines").$type<BmsLine[]>().notNull().default([]),
+  /** line key → stores whose pieces were put in their place. */
+  placed: jsonb("placed").$type<Record<string, string[]>>().notNull().default({}),
+  /** store → who said it is complete. */
+  ready: jsonb("ready").$type<Record<string, BmsReady>>().notNull().default({}),
+  /** store → the day the office made its DDT (from the program). */
+  ddt: jsonb("ddt").$type<Record<string, string>>().notNull().default({}),
+  state: text("state").$type<BmsSplitState>().notNull().default("open"),
+  sentBy: text("sent_by"),
+  publishedAt: tstz("published_at").notNull().defaultNow(),
+  createdAt: tstz("created_at").notNull().defaultNow(),
+  updatedAt: tstz("updated_at").notNull().defaultNow(),
+});
+
+export const bmsSplitEvent = pgTable("bms_split_event", {
+  id: serial("id").primaryKey(),
+  splitId: integer("split_id")
+    .notNull()
+    .references(() => bmsSplit.id),
+  kind: text("kind").$type<BmsEventKind>().notNull(),
+  lineKey: text("line_key"),
+  stores: jsonb("stores").$type<string[]>().notNull().default([]),
+  alloc: jsonb("alloc").$type<Record<string, number> | null>(),
+  bms: integer("bms"),
+  counted: integer("counted"),
+  text: text("text"),
+  byName: text("by_name").notNull(),
+  device: text("device"),
+  idemKey: text("idem_key").notNull().unique(),
+  createdAt: tstz("created_at").notNull().defaultNow(),
+});
+
 // ------------------------------------------------------------------ product card of the scanner (0015)
 /** Stock by store code ("0".."5") in pieces. */
 export type ProductStock = Record<string, number>;
