@@ -66,6 +66,16 @@ start --es page treceive;   shot 13d-ricevi 5
 start --es page suppliers;  shot 14-altri-fornitori
 start --es page history;    shot 15-ordini-passati
 start --es page volantino;  shot 16-volantino
+# the BMS warehouse scanner (pairCode BMS): its own app (2026-12-11)
+start --es page bms --es pairCode BMS; sleep 6
+start --es page bms --es pairCode BMS;        shot 18-bms-oggi 5
+start --es page bmsorder --es pairCode BMS;   shot 18b-bms-ordine 5
+start --es page bmsitem --es pairCode BMS;    shot 18c-bms-articolo 6
+start --es page bmsitem --es pairCode BMS --es open qty; shot 18d-bms-quantita-diversa 7
+start --es page bmsstores --es pairCode BMS;  shot 18e-bms-negozi 5
+start --es page bmsstore --es pairCode BMS --es store 3; shot 18f-bms-negozio 5
+start --es page bmsstore --es pairCode BMS --es store 1; shot 18g-bms-negozio-pronto 5
+start --es page bmsorder --es pairCode BMS --es scan 8001234500024; shot 18h-bms-scansione 6
 adb logcat -d -t 400 '*:E' > "$OUT/logcat-errors.txt" || true
 ls -la "$OUT"
 kill $SRV 2>/dev/null || true

@@ -50,7 +50,8 @@ class MainActivity : Activity() {
     internal val main = Handler(Looper.getMainLooper())
     private var tones: ToneGenerator? = null
 
-    internal enum class Tab { HOME, ORDERS, SUPPLIERS, SCAN, LIST, TASKS, REQUESTS, VOLANTINO, HISTORY }
+    /** STORES = «Negozi» of the BMS warehouse scanner (BmsScreen.kt). */
+    internal enum class Tab { HOME, ORDERS, SUPPLIERS, SCAN, LIST, TASKS, REQUESTS, VOLANTINO, HISTORY, STORES }
     internal var tab = Tab.HOME
     /** «Ordini e arrivi» (ModulesScreen.kt): last answer of the server, when, and why it failed. */
     internal var arrivals: ArrivalsView? = null
@@ -251,7 +252,7 @@ class MainActivity : Activity() {
             val now = System.currentTimeMillis()
             // the office's answers: every 20 s while «Richieste all'ufficio» is open, every minute elsewhere
             val every = if (tab == Tab.REQUESTS) 20_000L else 60_000L
-            if (now - lastTick >= every - 1_000 && !fullScreen && !sheet.isOpen) { lastTick = now; sync(quiet = true) }
+            if (now - lastTick >= every - 1_000 && (isBms || !fullScreen) && !sheet.isOpen) { lastTick = now; sync(quiet = true) }
             main.postDelayed(this, 20_000)
         }
     }
@@ -387,8 +388,10 @@ class MainActivity : Activity() {
         imeHook = null
         val col = ui.col()
         col.setBackgroundColor(C.CANVAS)
-        val content = when (tab) {
-            Tab.HOME -> homeTab()
+        // the BMS warehouse has its own app: the orders to split among the stores (BmsScreen.kt)
+        if (isBms && tab != Tab.HOME && tab != Tab.STORES) tab = Tab.HOME
+        val content = if (isBms) (if (tab == Tab.STORES) bmsStoresTab() else bmsHome()) else when (tab) {
+            Tab.HOME, Tab.STORES -> homeTab()
             Tab.ORDERS -> ordersTab()
             Tab.SUPPLIERS -> suppliersTab()
             Tab.SCAN -> detHome()
@@ -398,7 +401,7 @@ class MainActivity : Activity() {
             Tab.VOLANTINO -> volantinoTab()
             Tab.HISTORY -> historyTab()
         }
-        val light = tab == Tab.HOME || tab == Tab.ORDERS || tab == Tab.SUPPLIERS || tab == Tab.SCAN || tab == Tab.LIST
+        val light = tab == Tab.HOME || tab == Tab.STORES || tab == Tab.ORDERS || tab == Tab.SUPPLIERS || tab == Tab.SCAN || tab == Tab.LIST
         if (light || tab == Tab.REQUESTS) {
             // the bar lies over the bottom of the page: the raised scan button sticks out over the page
             val f = FrameLayout(this)
@@ -417,7 +420,7 @@ class MainActivity : Activity() {
         afterRender?.invoke()
         afterRender = null
         main.post { focusSink() }
-        if (api.guideSeen != Guide.latest.id) main.postDelayed({ if (!fullScreen && !sheet.isOpen && tab == Tab.SCAN) maybeShowGuide() }, 600)
+        if (api.guideSeen != guideNow().id) main.postDelayed({ if (!fullScreen && !sheet.isOpen && (tab == Tab.SCAN || isBms)) maybeShowGuide() }, 600)
     }
 
     internal var afterRender: (() -> Unit)? = null
@@ -517,7 +520,8 @@ class MainActivity : Activity() {
     internal fun onScan(raw: String) {
         // a page that reads the scans itself (picking / receiving a transfer)
         scanHook?.let { if (it(raw)) return }
-        if (fullScreen && Guide.open) { api.guideSeen = Guide.latest.id; render() }
+        if (fullScreen && Guide.open) { api.guideSeen = guideNow().id; render() }
+        if (isBms) { if (!fullScreen) { if (sheet.isOpen) sheet.close(); bmsScan(raw) }; return }
         if (fullScreen) return
         // every module shows its own result: outside DETERSIVI the product card (any product, stock of every store)
         if (!inDetersivi()) { if (sheet.isOpen) sheet.close(); return showProduct(raw) }
@@ -644,6 +648,7 @@ class MainActivity : Activity() {
     /** Sends this scanner's changes and picks up the other scanners' ones. */
     internal fun sync(quiet: Boolean) {
         if (!api.paired || syncing) return
+        if (isBms) return loadBms(force = !quiet)
         syncing = true
         val sent = list.pending.values.toList()
         io.execute {
@@ -704,7 +709,7 @@ class MainActivity : Activity() {
         ui.choose(api.deviceName.ifEmpty { "Scanner" }, "$store · app " + Updater.installedName(this), null, listOf(
             Opt("Aggiorna catalogo", "Scarica subito le ultime novità dall'ufficio", Icons.REFRESH, C.BLUE, C.BLUE_SOFT) { refreshCatalog(true); sync(false) },
             Opt("Aggiorna l'app", "Installa la nuova versione se c'è", Icons.DOWN, C.GREEN, C.GREEN_SOFT) { checkUpdate(true) },
-            Opt("Novità e guida", "Cosa c'è di nuovo e come si usa", Icons.SPARK, C.VIOLET, C.VIOLET_SOFT) { showGuide(Guide.latest) },
+            Opt("Novità e guida", "Cosa c'è di nuovo e come si usa", Icons.SPARK, C.VIOLET, C.VIOLET_SOFT) { showGuide(guideNow()) },
             Opt("Stato scanner", "Se il lettore non legge i codici", Icons.SCAN, C.SLATE, C.SLATE_SOFT) { scannerStatus() },
             Opt("Scollega scanner", "Servirà un nuovo codice dall'ufficio", Icons.CLOSE, danger = true) {
                 ui.ask("Scollegare lo scanner?", "Servirà un nuovo codice dall'ufficio acquisti." +

@@ -128,6 +128,43 @@ def transfers():
                       "receivedBy": "Giulia", "receivedAt": iso(NOW - timedelta(days=3))}]}
 
 
+def bms():
+    """«Distribuzione BMS» of the BMS warehouse scanner: two orders the office sent, the first half done."""
+    def L(key, ean, name, pack, alloc, bms=0, counted=None, by=""):
+        have = sum(alloc.values()) + bms
+        return {"key": key, "ean": ean, "code": key[1:], "name": name, "pack": pack, "arrived": have if counted is None else have + 6,
+                "counted": counted, "alloc": alloc, "bms": bms, "by": by}
+    globo = [
+        L("c1001", "8001234500017", "BORSETTA PRINCIPESSA", 6, {"3": 6, "4": 6, "5": 6}),
+        L("c1002", "8001234500024", "ELICOTTERO SOCCORSO", 4, {"3": 4, "4": 8}),
+        L("c1003", "8001234500031", "MOTO POLICE", 6, {"4": 6}),
+        L("c1004", "8001234500048", "DENTISTA KIT", 4, {"3": 4, "4": 4, "5": 4}),
+        L("c1005", "8001234500055", "CUCINA ROSA 32 PZ", 2, {"3": 2, "5": 2}, bms=2),
+        L("c1006", "8001234500062", "ZAINO UNICORNO", 4, {"3": 4, "4": 4}, counted=8, by="Luca"),
+    ]
+    placed_g = {"c1004": ["3", "4", "5"], "c1006": ["3", "4"], "c1001": ["3"]}
+    nuncas = [
+        L("c2001", "8001704402284", "WOOL 2 LANA DELICATI", 12, {"1": 12, "3": 6, "5": 12}),
+        L("c2002", "8001704402291", "NUNCAS SGRASSATORE", 12, {"1": 12, "2": 12, "5": 12}),
+        L("c2003", "8001704402307", "BRILLANTANTE PIATTI", 6, {"2": 6, "5": 6}),
+    ]
+
+    def split(id_, ext, sup, arrived, lines, placed, stores, ready=(), ddt=()):
+        st = []
+        for s in stores:
+            mine = [l for l in lines if l["alloc"].get(s, 0) > 0]
+            st.append({"store": s, "pieces": sum(l["alloc"][s] for l in mine), "products": len(mine),
+                       "todo": sum(1 for l in mine if s not in placed.get(l["key"], [])),
+                       "ready": {"by": "Luca", "at": iso(NOW)} if s in ready else None, "ddt": TODAY.isoformat() if s in ddt else None})
+        return {"id": id_, "extId": ext, "supplier": sup, "orderDate": day(-20), "arrivedOn": day(-arrived),
+                "note": None, "state": "open", "lines": lines, "placed": placed, "stores": st, "sentBy": "采购部", "updatedAt": iso(NOW)}
+    return {"names": {"0": "BMS", "1": "FOIANO", "2": "MARLIA", "3": "S.FILIPPO", "4": "S.MARCO", "5": "S.CONCORDIO"},
+            "open": [split(11, "g552a0d1fa996", "GLOBO SPA", 7, globo, placed_g, ["3", "4", "5"]),
+                     split(12, "g77", "NUNCAS", 1, nuncas, {"c2001": ["1"], "c2002": ["1"]}, ["1", "2", "3", "5"], ready=["1"])],
+            "done": [split(9, "g40", "FHP VILEDA", 9, [L("c3001", "8001234500079", "PANNO MICROFIBRA", 10, {"2": 10, "4": 10})],
+                           {"c3001": ["2", "4"]}, ["2", "4"], ready=["2", "4"], ddt=["2", "4"]) | {"state": "closed"}]}
+
+
 def calendar():
     days = []
     for i in range(61):
@@ -185,7 +222,13 @@ class H(BaseHTTPRequestHandler):
     def route(self):
         p = self.path.split("?")[0]
         if p == "/api/scanner/pair":
+            if getattr(self, "body", b"").find(b'"BMS"') >= 0:
+                return self.send({"token": "test-token", "device": {"name": "TC22 BMS", "entityCode": 0}})
             return self.send({"token": "test-token", "device": {"name": "TC22 S.FILIPPO", "entityCode": 3}})
+        if p == "/api/scanner/bms":
+            return self.send(bms())
+        if p.startswith("/api/scanner/bms/"):
+            return self.send({"id": 1, "repeated": False, "split": bms()["open"][0]})
         if p == "/api/scanner/catalog":
             return self.send(catalog())
         if p.startswith("/api/scanner/list"):
@@ -219,8 +262,7 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
-        if n:
-            self.rfile.read(n)
+        self.body = self.rfile.read(n) if n else b""
         self.route()
 
     def log_message(self, *a):
