@@ -232,34 +232,58 @@ class Stepper(private val ui: Ui, private val get: () -> Int, private val set: (
         f.contentDescription = if (dir > 0) "Aggiungi" else "Togli"
         f.isClickable = true
         var n = 0
+        var changed = false
+        var holding = false
+        var x0 = 0f; var y0 = 0f
+        val slop = android.view.ViewConfiguration.get(view.context).scaledTouchSlop
         val repeat = object : Runnable {
             override fun run() {
                 n++
                 val s = when { n > 24 -> 10; n > 14 -> 5; n > 6 -> 2; else -> 1 }
-                if (step(dir * s)) main.postDelayed(this, 110)
+                if (step(dir * s)) { changed = true; main.postDelayed(this, 110) }
             }
+        }
+        // held still for a moment: from now on the finger belongs to − / + (the list must not scroll away), the
+        // number goes up / down and keeps going faster
+        val hold = Runnable {
+            holding = true
+            f.parent?.requestDisallowInterceptTouchEvent(true)
+            n = 0
+            if (step(dir)) { changed = true; f.haptic() }
+            main.postDelayed(repeat, 350)
         }
         f.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {}
-            override fun onViewDetachedFromWindow(v: View) { main.removeCallbacks(repeat) }   // page redrawn while held
+            override fun onViewDetachedFromWindow(v: View) { main.removeCallbacks(repeat); main.removeCallbacks(hold) }   // page redrawn while held
         })
         @Suppress("ClickableViewAccessibility")
         f.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    // the page must not scroll away (and cancel the press) while the finger is on − / +
-                    v.parent?.requestDisallowInterceptTouchEvent(true)
-                    v.drawableHotspotChanged(e.x, e.y); v.isPressed = true; n = 0
-                    if (step(dir)) v.haptic()
-                    main.postDelayed(repeat, 450)
+                    // nothing changes yet (2026-12-11, the store: scrolling the list over a «−» asked to remove the
+                    // item): a tap counts when the finger is lifted without moving, a hold after 400 ms
+                    x0 = e.x; y0 = e.y; changed = false; holding = false
+                    v.drawableHotspotChanged(e.x, e.y); v.isPressed = true
+                    main.postDelayed(hold, 400)
+                }
+                MotionEvent.ACTION_MOVE -> if (!holding && (Math.abs(e.x - x0) > slop || Math.abs(e.y - y0) > slop)) {
+                    // the finger moves: it is a scroll, not a tap (the list takes it over with ACTION_CANCEL)
+                    v.isPressed = false
+                    main.removeCallbacks(hold)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val wasPressed = v.isPressed
                     v.isPressed = false
+                    main.removeCallbacks(hold)
                     main.removeCallbacks(repeat)
-                    if (e.actionMasked == MotionEvent.ACTION_UP) v.performClick()
+                    if (e.actionMasked == MotionEvent.ACTION_UP && wasPressed && !holding) {
+                        if (step(dir)) { changed = true; v.haptic() }
+                        v.performClick()
+                    }
+                    holding = false
                     // onDone usually rebuilds the page: never inside the touch dispatch (removing the view that is
                     // being touched made Android crash, e.g. when the scroll view cancelled the press)
-                    main.post { onDone() }
+                    if (changed) main.post { onDone() }
                 }
             }
             true

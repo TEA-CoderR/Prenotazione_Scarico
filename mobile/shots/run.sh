@@ -42,6 +42,12 @@ start --es page list; sleep 4; adb shell input swipe 540 1700 540 300 300; adb s
 start --es page list; sleep 4; adb shell input swipe 540 1500 540 900 400; shot 10i-lista-scorre 2
 start --es page listchanged; shot 10j-lista-invia-modifiche 4
 start --es page listchanged; sleep 4; adb shell input tap 70 1940; shot 10k-lista-modifiche-cerca 3
+# scrolling that starts on the «−» of a line with 1 box: the list scrolls, nothing is removed (2026-12-11)
+start --es page list; sleep 4; adb shell input swipe 751 1143 751 450 350; shot 10l-lista-scorri-sul-meno 2
+# smoothness: frames of 6 flings up and down the list (emulator numbers: compare runs, not real devices)
+start --es page list; sleep 4; adb shell dumpsys gfxinfo $PKG reset > /dev/null
+for i in 1 2 3; do adb shell input swipe 540 1700 540 500 150; sleep 1; adb shell input swipe 540 600 540 1800 150; sleep 1; done
+adb shell dumpsys gfxinfo $PKG > "$OUT/gfx-lista.txt" 2>&1 || true
 start --es page send;       shot 10b-invia
 start --es page sendconfirm; shot 10b2-invia-conferma 5
 start --es page sent;       shot 10c-inviata

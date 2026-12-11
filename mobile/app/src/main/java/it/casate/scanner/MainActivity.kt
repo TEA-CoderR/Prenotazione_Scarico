@@ -199,6 +199,29 @@ class MainActivity : Activity() {
     }
 
     /** Scanner in keystroke mode (default Profile0): catch the typed code even when no field has focus. */
+    // ---- the finger on the screen (2026-12-11, the store: the list «stutters a little» while scrolling): the background
+    // sync redrew the whole page every minute, also in the middle of a scroll / fling. Now it waits until the screen
+    // has been still for a moment.
+    private var fingerDown = false
+    private var lastTouch = 0L
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> fingerDown = true
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> fingerDown = false
+        }
+        lastTouch = android.os.SystemClock.uptimeMillis()
+        return super.dispatchTouchEvent(ev)
+    }
+    private val idleRender = object : Runnable {
+        override fun run() {
+            val still = android.os.SystemClock.uptimeMillis() - lastTouch
+            if (fingerDown || still < SCROLL_SETTLE_MS) { main.postDelayed(this, SCROLL_SETTLE_MS - still.coerceAtMost(SCROLL_SETTLE_MS) + 50); return }
+            if (!fullScreen && !sheet.isOpen && !typing) render()
+        }
+    }
+    /** Redraw after a background update, but never under a moving list (finger on it or a fling still going). */
+    private fun renderWhenStill() { main.removeCallbacks(idleRender); idleRender.run() }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (currentFocus !is android.widget.EditText || (::sink.isInitialized && currentFocus === sink)) {
             val code = event.keyCode
@@ -643,7 +666,7 @@ class MainActivity : Activity() {
                     }
                 }
                 // never redraw under the user's thumb (open card, count, typing)
-                if (!fullScreen && !sheet.isOpen && !typing && (e == null || was != offline)) render()
+                if (!fullScreen && !sheet.isOpen && !typing && (e == null || was != offline)) renderWhenStill()
             }
         }
     }
@@ -793,3 +816,6 @@ class MainActivity : Activity() {
     /** Set by a full-screen page that handles scans itself; true = the scan was taken. */
     internal var scanHook: ((String) -> Boolean)? = null
 }
+
+/** How long the screen must be still before a background update redraws the page (a fling lasts about 1 s). */
+private const val SCROLL_SETTLE_MS = 1200L
