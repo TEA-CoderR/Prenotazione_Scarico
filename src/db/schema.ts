@@ -416,6 +416,13 @@ export const storeOrder = pgTable("store_order", {
   boxes: numeric("boxes", { precision: 10, scale: 2, mode: "number" }).notNull().default(0),
   lines: jsonb("lines").$type<StoreOrderLine[]>().notNull().default([]),
   note: text("note"),
+  /** The order number the supplier got (FO-2111-3F9A): the booking carries it, so the program finds it. */
+  orderNo: text("order_no"),
+  /** The unloading booking the store made for this order (0015). */
+  bookingId: bigint("booking_id", { mode: "number" }).references(() => booking.id),
+  /** Added by the store (an order the program does not know): a snapshot never closes it. */
+  manual: boolean("manual").notNull().default(false),
+  createdBy: text("created_by"),
   publishedAt: tstz("published_at").notNull().defaultNow(),
   createdAt: tstz("created_at").notNull().defaultNow(),
   updatedAt: tstz("updated_at").notNull().defaultNow(),
@@ -437,12 +444,43 @@ export const storeReceipt = pgTable("store_receipt", {
   byUserId: integer("by_user_id").references(() => appUser.id),
   byName: text("by_name").notNull(),
   idemKey: text("idem_key").notNull().unique(),
+  /** 0015: the delivery note — kind (ddt / fattura), photo (JPEG), pallets and boxes, amount; which scanner. */
+  docType: text("doc_type"),
+  pallets: integer("pallets"),
+  colli: integer("colli"),
+  docAmount: numeric("doc_amount", { precision: 12, scale: 2, mode: "number" }),
+  photo: bytea("photo"),
+  device: text("device"),
   createdAt: tstz("created_at").notNull().defaultNow(),
 });
 
+/** Who receives goods in a store: names the store typed once, offered again next time. */
+export const storeReceiver = pgTable("store_receiver", {
+  id: serial("id").primaryKey(),
+  entityCode: smallint("entity_code")
+    .notNull()
+    .references(() => entity.code),
+  name: text("name").notNull(),
+  createdAt: tstz("created_at").notNull().defaultNow(),
+  lastUsedAt: tstz("last_used_at").notNull().defaultNow(),
+});
+
 // ------------------------------------------------------------------ transfers between stores (0013)
-/** A line the program asks to move, in pieces. `dept` orders the picking route on the scanner. */
-export type TransferLine = { ean: string; code: string; name: string; dept: string; qty: number };
+/**
+ * A line the program asks to move, in pieces. `dept` (department name) orders the picking route on the scanner.
+ * `sup` / `supCode` / `stock` (supplier id and code, stock of the sending store) only fill the DDT list the
+ * store downloads for the ERP import.
+ */
+export type TransferLine = {
+  ean: string;
+  code: string;
+  name: string;
+  dept: string;
+  qty: number;
+  sup?: string;
+  supCode?: string;
+  stock?: number | null;
+};
 /** What the sending store picked: `qty` pieces of line `i`; less than asked carries a reason. */
 export type TransferPickLine = { i: number; qty: number; reason: TransferShortReason | null };
 export type TransferShortReason = "not_found" | "damaged";
@@ -469,6 +507,7 @@ export const storeTransfer = pgTable("store_transfer", {
   status: text("status").$type<TransferStatus>().notNull().default("approved"),
   picked: jsonb("picked").$type<TransferPickLine[] | null>(),
   colli: integer("colli"),
+  pallets: integer("pallets"),
   pickedBy: text("picked_by"),
   pickedAt: tstz("picked_at"),
   received: jsonb("received").$type<TransferGotLine[] | null>(),
@@ -490,8 +529,32 @@ export const storeTransferEvent = pgTable("store_transfer_event", {
     .references(() => entity.code),
   lines: jsonb("lines").$type<TransferPickLine[] | TransferGotLine[]>().notNull().default([]),
   colli: integer("colli"),
+  pallets: integer("pallets"),
   byName: text("by_name").notNull(),
   device: text("device"),
   idemKey: text("idem_key").notNull().unique(),
   createdAt: tstz("created_at").notNull().defaultNow(),
+});
+
+// ------------------------------------------------------------------ product card of the scanner (0015)
+/** Stock by store code ("0".."5") in pieces. */
+export type ProductStock = Record<string, number>;
+/** {store: {m: monthly quantities, oldest first (the last = product_info.sales_month), d30: sold in the last 30 days}} */
+export type ProductSales = Record<string, { m: number[]; d30: number }>;
+
+export const productInfo = pgTable("product_info", {
+  ean: text("ean").primaryKey(),
+  code: text("code").notNull().default(""),
+  name: text("name").notNull().default(""),
+  dept: text("dept").notNull().default(""),
+  supplier: text("supplier").notNull().default(""),
+  price: numeric("price", { precision: 10, scale: 2, mode: "number" }),
+  promo: numeric("promo", { precision: 10, scale: 2, mode: "number" }),
+  promoEnd: text("promo_end"),
+  stock: jsonb("stock").$type<ProductStock>().notNull().default({}),
+  upload: text("upload").notNull(),
+  dataDate: text("data_date"),
+  sales: jsonb("sales").$type<ProductSales>(),
+  salesMonth: text("sales_month"),
+  updatedAt: tstz("updated_at").notNull().defaultNow(),
 });

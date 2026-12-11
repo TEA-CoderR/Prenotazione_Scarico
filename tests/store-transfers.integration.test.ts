@@ -4,12 +4,15 @@ import { createDb, type Db } from "@/db/client";
 import { runMigrations } from "@/db/migrate";
 import { seed } from "@/db/seed";
 import { BookingError } from "@/lib/booking/errors";
+import { putProductsPart } from "@/lib/products";
 import {
   pickTransfer,
   publishTransfers,
   receiveTransfer,
   scannerTransfers,
+  storeTransfers,
   transferByExt,
+  transferDdtFile,
   transferEventsAfter,
   transfersCount,
 } from "@/lib/store/transfers";
@@ -67,6 +70,18 @@ describe.skipIf(!url)("store transfers (PostgreSQL)", () => {
     expect(s.out.map((t) => t.status)).toEqual(["approved"]);
     expect((await scannerTransfers(db, concordio, NOW)).in).toEqual([]); // nothing picked yet
     expect(await transfersCount(db, 3)).toEqual({ toPick: 1, toReceive: 0 });
+  });
+
+  it("shows this store's stock next to each line (from the published product table)", async () => {
+    await putProductsPart(db, {
+      upload: "up-tr-01",
+      part: 0,
+      parts: 1,
+      rows: [["08001090213465", "198486", "VIT BOBINA", "CARTA", "X", 1, null, null, { "3": 40, "5": 2 }]],
+    });
+    await publishTransfers(db, { seen: 0, transfers: [tr("T1")] }, NOW);
+    const s = await scannerTransfers(db, filippo, NOW);
+    expect(s.out[0].lines.map((l) => l.stock)).toEqual([40, null]); // leading zero ignored · not published = null
   });
 
   it("pick → DDT → receive, with checks at each step, and events read back by cursor", async () => {
@@ -129,5 +144,32 @@ describe.skipIf(!url)("store transfers (PostgreSQL)", () => {
     expect((await scannerTransfers(db, concordio, NOW)).in).toEqual([]);
     expect(await transfersCount(db, 5)).toEqual({ toPick: 0, toReceive: 0 });
     await expectCode(scannerTransfers(db, { name: "x", entityCode: null }, NOW), "FORBIDDEN");
+  });
+
+  it("on pallets (no boxes); the store web lists it and gives the DDT list with the ERP details", async () => {
+    const lines = [
+      { ean: "8001090213465", code: "198486", name: "VIT BOBINA", dept: "CARTA", qty: 24, sup: "301", supCode: "VB-1", stock: 80 },
+      { ean: "8001480000017", code: "59047", name: "DOTS BICCH.", dept: "CASA", qty: 6 },
+    ];
+    await publishTransfers(db, { seen: 0, transfers: [tr("T1", { lines })] }, NOW);
+    const id = (await transferByExt(db, "T1"))!.id;
+    await expectCode(transferDdtFile(db, 3, id), "CONFLICT"); // not picked yet
+    const pick = { key: "pick-0001", by: "Marco", colli: 0, pallets: 1, lines: [{ i: 0, qty: 24 }, { i: 1, qty: 2, reason: "not_found" }] };
+    await expectCode(pickTransfer(db, filippo, id, { ...pick, pallets: 0 }, NOW), "VALIDATION"); // neither boxes nor pallets
+    await expectCode(pickTransfer(db, filippo, id, { ...pick, pallets: 60 }, NOW), "VALIDATION");
+    await pickTransfer(db, filippo, id, pick, NOW);
+    expect((await transferByExt(db, "T1"))!.pallets).toBe(1);
+    expect((await transferEventsAfter(db, 0)).events.map((e) => [e.colli, e.pallets])).toEqual([[0, 1]]);
+    // a later snapshot may fill in the DDT details of the same rows, never change the rows
+    await publishTransfers(db, { seen: 1, transfers: [tr("T1", { lines: [lines[0], { ...lines[1], sup: "77", stock: 5 }] })] }, NOW);
+    expect((await transferByExt(db, "T1"))!.lines[1]).toMatchObject({ ean: "8001480000017", sup: "77", stock: 5, qty: 6 });
+
+    const web = await storeTransfers(db, 3, NOW);
+    expect(web.out.map((t) => [t.toName, t.status, t.ddtRows])).toEqual([[expect.any(String), "picked", 2]]);
+    expect((await storeTransfers(db, 5, NOW)).in.map((t) => t.id)).toEqual([id]);
+    await expectCode(transferDdtFile(db, 5, id), "FORBIDDEN"); // only the sending store
+    const { file, name } = await transferDdtFile(db, 3, id);
+    expect(name).toMatch(/^DDT_.+\.xlsx$/);
+    expect(file.subarray(0, 2).toString()).toBe("PK");
   });
 });

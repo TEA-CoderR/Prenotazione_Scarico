@@ -30,6 +30,7 @@ interface Ctx {
   /** GET /api/store/<path>?store=<code> */
   get: <T>(path: string, params?: Record<string, string>) => ReturnType<typeof api<T>>;
   post: <T>(path: string, body: unknown) => ReturnType<typeof api<T>>;
+  del: <T>(path: string) => ReturnType<typeof api<T>>;
 }
 const StoreCtx = createContext<Ctx | null>(null);
 export function useStore(): Ctx {
@@ -43,6 +44,7 @@ const STORE_KEY = "negozioStore";
 const NAV = [
   { href: "/negozio", label: "Oggi", icon: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" },
   { href: "/negozio/arrivi", label: "Arrivi", icon: "M3 7h11v9H3zM14 10h4l3 3v3h-7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4M17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4" },
+  { href: "/negozio/trasferimenti", label: "Trasferimenti", icon: "M4 8h13l-3-3M20 16H7l3 3" },
   { href: "/negozio/storico", label: "Ordini passati", icon: "M4 5h16M4 12h16M4 19h10" },
   { href: "/negozio/richieste", label: "Richieste", icon: "M4 5h16v11H8l-4 4z" },
   { href: "/negozio/personale", label: "Personale", icon: "M16 19v-1a4 4 0 0 0-8 0v1M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6", managerOnly: true },
@@ -97,6 +99,7 @@ export function StoreShell({ children }: { children: ReactNode }) {
     [code],
   );
   const post = useCallback(<T,>(p: string, body: unknown) => api<T>("POST", `/api/store/${p}?store=${code}`, body), [code]);
+  const del = useCallback(<T,>(p: string) => api<T>("DELETE", `/api/store/${p}?store=${code}`), [code]);
 
   if (error) return <div className="p-6 text-red-700">{error}</div>;
   if (!me) return <div className="p-6 text-slate-500">Caricamento…</div>;
@@ -132,7 +135,7 @@ export function StoreShell({ children }: { children: ReactNode }) {
     );
 
   return (
-    <StoreCtx.Provider value={{ me, store, get, post }}>
+    <StoreCtx.Provider value={{ me, store, get, post, del }}>
       <div className="flex min-h-screen bg-slate-50 dark:bg-slate-950">
         {/* Left rail (computer / tablet) */}
         <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-slate-200 bg-white px-4 py-5 md:flex dark:border-slate-800 dark:bg-slate-900">
