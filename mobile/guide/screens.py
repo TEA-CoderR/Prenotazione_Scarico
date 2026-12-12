@@ -523,16 +523,38 @@ SCREENS["guide_newtr_main"] = (
 SCREENS["guide_newtr_continue"] = (
     '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">Trasferimenti</div>'
     '<div class="s">Tra negozi · S.FILIPPO</div></div></div>'
-    '<div style="padding:12px 14px 0"><div class="btn" style="background:#6D3FD1">＋ Nuovo trasferimento</div></div>'
-    '<div data-mk="1" style="margin:10px 14px 0;border:1px solid #E1E6EF;border-radius:18px;padding:12px;display:flex;gap:12px;align-items:center">'
-    '<div class="ph" style="width:46px;height:46px;background:#F1ECFF;color:#4C2A9E">▣</div><div class="grow">'
-    '<div class="nm">Ultimo registrato · 12/12 17:04</div><div class="sb">FOIANO · MARLIA · 205 pz</div></div>'
-    + _tbtn("Continua", "#4C2A9E").replace('style="', 'data-mk="2" style="', 1) + '</div>'
-    + _tcap("PRONTI · FAI IL DDT", "2", "#7A5300")
-    + _TBOX + ln("≡", "o", "Per FOIANO", "23 articoli · 165 pz · preparato da Ronaldo", "am", '<div style="color:#8A93A6">›</div>')
-    + ln("≡", "o", "Per MARLIA", "9 articoli · 40 pz · preparato da Ronaldo", "am", '<div style="color:#8A93A6">›</div>') + '</div>'
-    '<div style="margin:14px 14px 0;padding:10px 12px;border-radius:14px;background:#F1ECFF;color:#4C2A9E;font-size:13px" data-mk="3">'
-    'Nella bozza: «Modifica del 12/12 17:04» · in basso «Aggiorna · 2 negozi»</div>'
+    '<div style="padding:12px 14px 0" data-mk="1"><div class="btn" style="background:#6D3FD1">＋ Nuovo trasferimento</div></div>'
+    '<div style="margin:10px 14px 0;border:1.5px solid #F2C14E;border-radius:18px;padding:12px;display:flex;gap:12px;align-items:center">'
+    '<div class="ph" style="width:46px;height:46px;background:#FFF4DB;color:#7A5300">▣</div><div class="grow">'
+    '<div class="nm">Riordino Natale</div><div class="sb">3 articoli · 40 pz · MA SM</div></div></div>'
+    '<div data-mk="2" style="margin:10px 14px 0;border:1px solid #E1E6EF;border-radius:18px;padding:12px;display:flex;gap:12px;align-items:center">'
+    '<div class="ph" style="width:46px;height:46px;background:#FFF4DB;color:#7A5300">▣</div><div class="grow">'
+    '<div class="nm">In corso</div><div class="sb">di Anna · 5 articoli · 32 pz · FO SC</div></div></div>'
+    '<div data-mk="3" style="margin:10px 14px 0;border:1px solid #E1E6EF;border-radius:18px;padding:12px;display:flex;gap:12px;align-items:center">'
+    '<div class="ph" style="width:40px;height:40px">≡</div><div class="grow"><div class="nm">I miei trasferimenti</div>'
+    '<div class="sb" style="color:#B42318">1 lista da riscaricare per ITO</div></div><div style="color:#8A93A6;font-size:22px">›</div></div>'
+)
+
+def _mstore(s, nm, pz, lbl, fg, bg):
+    c = _NT.get(s, ("#0F766E", "#DDF4F1"))
+    return (f'<div style="display:flex;align-items:center;gap:8px;margin-top:8px"><span style="background:{c[1]};color:{c[0]};border-radius:999px;'
+            f'padding:2px 8px;font-weight:700;font-size:12px;width:28px;text-align:center">{ {1: 'FO', 2: 'MA', 4: 'SM', 5: 'SC'}[s] }</span><span class="grow" style="font-size:13px">{nm} · {pz} pz</span>'
+            f'<span style="background:{bg};color:{fg};border-radius:999px;padding:3px 9px;font-weight:700;font-size:12px">{lbl}</span></div>')
+
+
+SCREENS["guide_newtr_edit"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">I miei trasferimenti</div>'
+    '<div class="s">Da S.FILIPPO · ultimi 30 giorni</div></div></div>'
+    + _tcap("REGISTRATI", "2")
+    + '<div data-mk="1" style="margin:0 14px;border:1px solid #E1E6EF;border-radius:18px;padding:12px">'
+    '<div class="nm">Scaffale candele</div><div class="sb">12/12 17:04 · Ronaldo · 205 pz · modificato 12/12 18:10</div>'
+    + _mstore(1, "FOIANO", 165, "Lista da riscaricare", "#B42318", "#FEE4E2") + _mstore(2, "MARLIA", 40, "Da fare DDT", "#7A5300", "#FFF4DB") + '</div>'
+    '<div data-mk="2" style="margin:10px 14px 0;border:1px solid #E1E6EF;border-radius:18px;padding:12px">'
+    '<div class="nm">Trasferimento del 11/12 14:20</div><div class="sb">Marco · 64 pz</div>'
+    + _mstore(4, "S.MARCO", 30, "Partito", "#1D4FD8", "#E3E9FF") + _mstore(5, "S.CONCORDIO", 34, "Ricevuto", "#0B6B4B", "#DCF7EC")
+    + '<div class="sb" style="margin-top:8px">Non si può più modificare: il negozio 5 ha già la merce</div></div>'
+    '<div data-mk="3" style="margin:14px 14px 0;padding:10px 12px;border-radius:14px;background:#F1ECFF;color:#4C2A9E;font-size:13px">'
+    'Tocca un trasferimento → «Modifica» → in basso «Aggiorna · 2 negozi»</div>'
 )
 
 SCREENS["guide_newtr_alloc"] = (

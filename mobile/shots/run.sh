@@ -66,6 +66,10 @@ start --es page newtr --es scan 8003670000015; shot 13n-nuovo-schermo-tc22 7
 start --es page newtr --es scan 8000000000017; shot 13o-nuovo-schermo-tc22-collo 7
 adb shell wm size reset; adb shell wm density reset
 start --es page newtr --es open register; shot 13k-nuovo-registra 6
+start --es page transfers;  shot 13p-trasferimenti-in-corso 6
+start --es page made;       shot 13q-miei-trasferimenti 6
+start --es page made;       sleep 6; adb shell input swipe 540 1700 540 500 300; shot 13r-miei-trasferimenti-sotto 2
+start --es page newtr --es draft 43; shot 13s-modifica 6
 start --es page pick --es scan 8000000000017,8000000000017,8000000000055;  shot 13b-prepara 6
 start --es page pick --es open menu; shot 13e-scelta 6
 start --es page pick --es open short; shot 13f-ne-mancano 6
