@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- the app updates itself (Updater.kt): download the new APK and hand it to the system installer -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- the night update job (AutoUpdate in Updater.kt) survives a restart of the scanner -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Honeywell: needed to claim the scanner and get each scan as an intent (Scanners.kt); ignored elsewhere -->
     <uses-permission android:name="com.honeywell.decode.permission.DECODE" />
 
@@ -42,5 +44,9 @@
         <receiver
             android:name=".InstallReceiver"
             android:exported="false" />
+        <service
+            android:name=".AutoUpdateJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>

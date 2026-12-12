@@ -282,6 +282,7 @@ class MainActivity : Activity() {
             render()
         } else showPairing(null)
         showLastCrash()
+        if (!isTest) AutoUpdate.schedule(this)
         testHook(intent)
     }
 

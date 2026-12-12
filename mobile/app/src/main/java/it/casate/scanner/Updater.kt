@@ -1,12 +1,18 @@
 package it.casate.scanner
 
 import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
 import org.json.JSONObject
@@ -38,6 +44,7 @@ data class AppUpdate(val versionCode: Long, val versionName: String, val sha256:
  */
 object Updater {
     const val ACTION = "it.casate.scanner.INSTALL_RESULT"
+    const val EXTRA_AUTO = "auto"
     const val GITHUB = "https://github.com/TEA-CoderR/Prenotazione_Scarico/releases/download/scanner-latest/"
 
     @Suppress("DEPRECATION")
@@ -127,8 +134,16 @@ object Updater {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    /** Hands the APK to the system installer; the result arrives in [InstallReceiver]. */
-    fun install(ctx: Context, apk: File) {
+    /**
+     * Android installs an update without asking only when this app is the one that installed itself last time.
+     * After a manual install (APK from the browser / file manager) the first update asks once; then never again.
+     */
+    fun installsItself(ctx: Context): Boolean = Build.VERSION.SDK_INT >= 31 && runCatching {
+        ctx.packageManager.getInstallSourceInfo(ctx.packageName).installingPackageName == ctx.packageName
+    }.getOrDefault(false)
+
+    /** Hands the APK to the system installer; the result arrives in [InstallReceiver]. auto = the night update (nobody to ask). */
+    fun install(ctx: Context, apk: File, auto: Boolean = false) {
         val pi = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(ctx.packageName)
@@ -139,7 +154,7 @@ object Updater {
                 apk.inputStream().use { it.copyTo(o) }
                 s.fsync(o)
             }
-            val intent = Intent(ctx, InstallReceiver::class.java).setAction(ACTION)
+            val intent = Intent(ctx, InstallReceiver::class.java).setAction(ACTION).putExtra(EXTRA_AUTO, auto)
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
             s.commit(PendingIntent.getBroadcast(ctx, id, intent, flags).intentSender)
         }
@@ -151,6 +166,8 @@ class InstallReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         when (val st = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                // night update: nobody is there to confirm → the morning banner «Aggiorna» does it with one tap
+                if (intent.getBooleanExtra(Updater.EXTRA_AUTO, false)) return
                 @Suppress("DEPRECATION")
                 val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
                 ctx.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -168,4 +185,60 @@ class InstallReceiver : BroadcastReceiver() {
             }
         }
     }
+}
+
+/**
+ * Night update (2026-12-12, user: «the scanners used to update by themselves at night»): about every hour Android
+ * runs [AutoUpdateJob]; when it is night, the screen is off (nobody is using the scanner) and there is a newer
+ * version, it downloads it, checks it and installs it without questions. The list is saved at every change, so
+ * nothing is lost. If Android would ask (first update after a manual install, Android < 12, permission missing)
+ * it does nothing: the «Aggiorna» banner stays for the morning, and after that one tap the next ones are automatic.
+ */
+object AutoUpdate {
+    const val JOB_ID = 7301
+    private const val HOUR = 3600_000L
+
+    /** 21:00–06:00: the stores are closed. */
+    fun quietHour(hour: Int) = hour >= 21 || hour < 6
+
+    /** Can this update be installed now with nobody there? */
+    fun canRunNow(night: Boolean, screenOn: Boolean, paired: Boolean, mayInstall: Boolean, itself: Boolean) =
+        night && !screenOn && paired && mayInstall && itself
+
+    fun schedule(ctx: Context) {
+        val js = ctx.getSystemService(JobScheduler::class.java) ?: return
+        if (js.getPendingJob(JOB_ID) != null) return
+        val job = JobInfo.Builder(JOB_ID, ComponentName(ctx, AutoUpdateJob::class.java))
+            .setPeriodic(HOUR, 20 * 60_000L)
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setPersisted(true)
+            .build()
+        runCatching { js.schedule(job) }
+    }
+
+    /** One try (on a background thread). */
+    fun run(ctx: Context) {
+        val api = Api(ctx)
+        val pm = ctx.getSystemService(PowerManager::class.java)
+        val ok = canRunNow(quietHour(java.time.LocalTime.now().hour), pm?.isInteractive != false, api.paired,
+            Updater.canInstall(ctx), Updater.installsItself(ctx))
+        if (!ok) return
+        val u = Updater.latest(api.baseUrl) ?: return
+        if (!AppUpdate.isNewer(u, Updater.installed(ctx))) return
+        val f = Updater.download(ctx, api.baseUrl, u) {}
+        if (pm?.isInteractive == true) return   // someone picked it up during the download: next time
+        Updater.install(ctx, f, auto = true)
+    }
+}
+
+class AutoUpdateJob : JobService() {
+    override fun onStartJob(params: JobParameters): Boolean {
+        Thread {
+            runCatching { AutoUpdate.run(applicationContext) }
+            jobFinished(params, false)
+        }.start()
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters) = true
 }
