@@ -109,6 +109,14 @@ def list_view():
     }
 
 
+def new_draft():
+    """«Nuovo trasferimento»: the draft of S.FILIPPO (3), three products for MARLIA and S.MARCO"""
+    return {"store": 3, "updatedBy": "Marco", "updatedAt": TODAY.isoformat(), "lines": [
+        {"ean": "8000000000017", "code": "173783", "name": "SVELTO PIATTI LIMONE 1L", "dept": "DETERSIVI", "alloc": {"2": 6, "4": 4}, "by": "Marco", "stock": 14},
+        {"ean": "8000000000055", "code": "59047", "name": "DOTS C/6 BICCH.ACQUA 25 CL", "dept": "CASA", "alloc": {"2": 12}, "by": "Marco", "stock": 16},
+        {"ean": "8000000000031", "code": "192671", "name": "STENDINO JOLLY SILVER MT.18", "dept": "CASA", "alloc": {"2": 8, "4": 10}, "by": "Marco", "stock": 15}]}
+
+
 def transfers():
     def L(pairs):
         dept = {e: d for (e, _n, _g, _s, _sb, _sn, _d, _p, d, *_r) in ITEMS}
@@ -239,6 +247,10 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/scanner/history":
             v = list_view()
             return self.send({"lists": [v["previous"]]})
+        if p == "/api/scanner/transfers/draft":
+            return self.send(new_draft())
+        if p == "/api/scanner/transfers/draft/submit":
+            return self.send({"transfers": [{"id": 31, "to": 2}, {"id": 32, "to": 4}], "repeated": False})
         if p == "/api/scanner/transfers":
             return self.send(transfers())
         if p == "/api/scanner/arrivals":
@@ -262,6 +274,7 @@ class H(BaseHTTPRequestHandler):
 
     do_GET = route
     do_PUT = route
+    do_DELETE = route
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)

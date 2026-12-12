@@ -55,6 +55,9 @@ start --es page tasks;      shot 11-da-fare
 start --es page requests;   shot 12-ufficio
 start --es page thread;     shot 12b-richiesta
 start --es page transfers;  shot 13-trasferimenti
+start --es page newtr;      shot 13i-nuovo-trasferimento 5
+start --es page newtr --es scan 8000000000017; shot 13j-nuovo-dividi 7
+start --es page newtr --es open register; shot 13k-nuovo-registra 6
 start --es page pick --es scan 8000000000017,8000000000017,8000000000055;  shot 13b-prepara 6
 start --es page pick --es open menu; shot 13e-scelta 6
 start --es page pick --es open short; shot 13f-ne-mancano 6

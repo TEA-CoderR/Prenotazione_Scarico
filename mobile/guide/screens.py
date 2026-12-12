@@ -497,6 +497,44 @@ SCREENS["guide_transfer_receive"] = (
 )
 
 
+# «Nuovo trasferimento» made on the scanner (2026-12-12)
+_NT = {1: ("#2F6BFF", "#EAF0FF"), 2: ("#C2410C", "#FFF1E8"), 4: ("#6D3FD1", "#F1ECFF")}
+
+
+def _ntchip(s, n):
+    fg, bg = _NT[s]
+    return f'<span style="background:{bg};color:{fg};border-radius:999px;padding:3px 8px;font-weight:700;font-size:12px">{ {1: "FO", 2: "MA", 4: "SM"}[s]} {n}</span>'
+
+
+SCREENS["guide_newtr_main"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">Nuovo trasferimento</div>'
+    '<div class="s">Da S.FILIPPO · scansiona un articolo</div></div></div>'
+    '<div data-mk="1" style="display:flex;gap:8px;padding:12px 14px">'
+    + "".join(f'<div style="flex:1;background:{bg};border-radius:14px;padding:8px 10px"><div style="color:{fg};font-weight:700;font-size:12px">'
+              f'{nm}</div><div class="mono" style="font-weight:700;font-size:18px;color:{fg}">{pz} pz</div><div style="font-size:11px;color:#5B6478">{a} articoli</div></div>'
+              for (fg, bg), nm, pz, a in [(_NT[2], "MARLIA", 30, 3), (_NT[4], "S.MARCO", 20, 2)])
+    + '</div>' + _tcap("ARTICOLI", "3")
+    + _TBOX + ln("VI", "", "VIT BOBINA DOPPIA CASA LAVORO", _ntchip(2, 10) + " " + _ntchip(4, 10), "", '<div class="mono" style="color:#5B6478;font-size:12px">resta 16</div>', mk_="2")
+    + ln("DO", "", "DOTS C/6 BICCH.ACQUA 25 CL", _ntchip(2, 12), "", '<div class="mono" style="color:#5B6478;font-size:12px">resta 4</div>')
+    + ln("ST", "", "STENDINO JOLLY SILVER MT.18", _ntchip(2, 8) + " " + _ntchip(4, 10), "", '<div class="mono" style="color:#5B6478;font-size:12px">resta 2</div>') + '</div>'
+    + '<div class="foot" data-mk="3"><div class="btn" style="background:#6D3FD1">✓ Registra · 2 negozi</div></div>'
+)
+
+SCREENS["guide_newtr_alloc"] = (
+    '<div style="position:absolute;inset:0;background:rgba(11,18,32,.45)"></div>'
+    '<div style="position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:22px 22px 0 0;padding:16px 14px 12px">'
+    '<div style="display:flex;gap:10px;align-items:center"><div class="ph">VI</div><div class="grow"><div class="nm">VIT BOBINA DOPPIA CASA LAVORO</div>'
+    '<div class="sb">198486 · 8001090213465</div></div></div>'
+    '<div data-mk="1" style="margin-top:12px;background:#F3F5F9;border-radius:14px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center">'
+    '<span style="font-weight:600">Resta a S.FILIPPO</span><span class="mono" style="font-weight:700;font-size:22px">16 <span style="font-size:12px;color:#8A93A6">di 36</span></span></div>'
+    + "".join(f'<div style="display:flex;align-items:center;gap:10px;padding:9px 10px;margin-top:6px;border-radius:12px;background:{bg if n else "#fff"};border:1px solid #E1E6EF"'
+              f'{mk}><div class="grow"><div style="font-weight:700;color:{fg if n else "#0B1220"}">{nm}</div>'
+              f'<div class="sb">ha {st} · venduti {v}</div></div>{STEP(n)}</div>'
+              for (fg, bg), mk, nm, st, v, n in [(_NT[1], "", "FOIANO", 14, 9, 0), (_NT[2], ' data-mk="2"', "MARLIA", 0, 11, 10), (_NT[4], "", "S.MARCO", 1, 7, 10)])
+    + '<div class="btn" data-mk="3" style="background:#6D3FD1;margin-top:12px">✓ Salva</div></div>'
+)
+
+
 def _wk_bars(vals, weeks, months, cur_last=True):
     """weekly bars with the number on top of each bar and the week number (and month) under it"""
     mx = max(vals) or 1

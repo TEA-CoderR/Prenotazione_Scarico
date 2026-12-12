@@ -217,6 +217,18 @@ class Api(private val ctx: Context) {
     fun fetchTransfers(): TransferView = Transfers.parseView(JSONObject(request("GET", "/api/scanner/transfers").second))
     fun pickTransfer(id: Int, body: JSONObject) { request("POST", "/api/scanner/transfers/$id/pick", body) }
     fun receiveTransfer(id: Int, body: JSONObject) { request("POST", "/api/scanner/transfers/$id/receive", body) }
+    // ---- «Nuovo trasferimento» (NewTransfer.kt / NewTransferScreen.kt): the store's draft on the server
+    fun fetchNewDraft(): NDraft = NewTransfer.parse(JSONObject(request("GET", "/api/scanner/transfers/draft").second))
+    fun putNewLine(body: JSONObject) { request("PUT", "/api/scanner/transfers/draft", body) }
+    fun clearNewDraft() { request("DELETE", "/api/scanner/transfers/draft") }
+    /** → how many transfers were written */
+    fun submitNewDraft(key: String, by: String): Int =
+        JSONObject(request("POST", "/api/scanner/transfers/draft/submit", JSONObject().put("key", key).put("by", by)).second)
+            .optJSONArray("transfers")?.length() ?: 0
+    /** The key of a «Registra» not confirmed yet (a retry after bad Wi-Fi must not write twice). */
+    var newDraftKey: String?
+        get() = prefs.getString("new_transfer_key", null)
+        set(v) = prefs.edit().apply { if (v == null) remove("new_transfer_key") else putString("new_transfer_key", v) }.apply()
     // ---- «Distribuzione BMS» (Bms.kt / BmsScreen.kt), only the BMS warehouse
     fun fetchBms(): BmsView = Bms.parseView(JSONObject(request("GET", "/api/scanner/bms").second))
     /** One event of the warehouse → the order as the server has it now. */

@@ -83,7 +83,7 @@ private fun MainActivity.sectionHead(title: String, count: Int, color: Int): Vie
 }
 
 /** The white bar at the bottom of the work pages: rounded top, a shadow. */
-private fun MainActivity.dock(): LinearLayout {
+internal fun MainActivity.dock(): LinearLayout {
     val d = ui.col()
     d.background = android.graphics.drawable.GradientDrawable().apply {
         setColor(Color.WHITE)
@@ -185,6 +185,8 @@ internal fun MainActivity.showTransfers() {
     countBack = { render() }
     io.execute {
         val r = runCatching { api.fetchTransfers() }
+        // the store's own draft («Nuovo trasferimento»); an older server without it just shows the button
+        val d = if (r.isSuccess) runCatching { api.fetchNewDraft() }.getOrNull() else null
         main.post {
             val e = r.exceptionOrNull()
             if (e is ApiError && e.status == 401) return@post unpaired()
@@ -194,13 +196,14 @@ internal fun MainActivity.showTransfers() {
                 body.addView(ui.outline("Riprova", C.BLUE_INK) { showTransfers() }, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 12))
                 return@post
             }
+            body.addView(newTransferCard(d), ui.lp(top = 12))
             fillTransfers(body, r.getOrThrow())
         }
     }
 }
 
 private fun MainActivity.fillTransfers(body: LinearLayout, v: TransferView) {
-    fun head(title: String, n: Int, color: Int) = body.addView(sectionHead(title, n, color), ui.lp(top = if (body.childCount == 0) 12 else 22))
+    fun head(title: String, n: Int, color: Int) = body.addView(sectionHead(title, n, color), ui.lp(top = if (body.childCount <= 1) 16 else 22))
 
     val toPick = v.out.filter { it.status == "approved" }
     val ready = v.out.filter { it.status == "picked" }
@@ -254,7 +257,7 @@ private fun MainActivity.fillTransfers(body: LinearLayout, v: TransferView) {
         }
         body.addView(card, ui.lp(top = 8))
     }
-    if (body.childCount == 0) {
+    if (body.childCount <= 1) {
         val e = ui.col(32)
         e.gravity = Gravity.CENTER_HORIZONTAL
         e.addView(ui.iconBadge(Icons.CHECK, C.GREEN_SOFT, C.GREEN_INK, 72, 36, 2.6f), LinearLayout.LayoutParams(ui.dp(72), ui.dp(72)).apply { gravity = Gravity.CENTER_HORIZONTAL })
@@ -520,7 +523,7 @@ private fun MainActivity.receiveEdit(t: Transfer, d: ReceiveDraft, i: Int, after
 }
 
 /** A text field of the new look (name of who prepared / received). */
-private fun MainActivity.field(value: String, hint: String): EditText = EditText(this).apply {
+internal fun MainActivity.field(value: String, hint: String): EditText = EditText(this).apply {
     setText(value)
     this.hint = hint
     setSingleLine()
