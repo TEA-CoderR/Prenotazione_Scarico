@@ -132,9 +132,7 @@ internal fun MainActivity.showMadeTransfers() {
     body.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(24))
     body.addView(ui.text("Caricamento…", 14f, C.MUTED), ui.lp(top = 20))
     root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
-    countBack = { showTransfers() }
-    showFull(root, dark = false)
-    countBack = { showTransfers() }
+    showFull(root, dark = false) { showTransfers() }
     io.execute {
         val r = runCatching { api.fetchMade() }
         main.post {
