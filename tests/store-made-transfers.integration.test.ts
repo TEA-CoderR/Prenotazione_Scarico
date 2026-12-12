@@ -15,6 +15,7 @@ import {
   submitDraft,
   transferDdtFile,
   transferDraft,
+  transferEventsAfter,
 } from "@/lib/store/transfers";
 
 // «Nuovo trasferimento» (2026-12-12): S.FILIPPO scans its own goods and divides them among the other stores.
@@ -117,5 +118,20 @@ describe.skipIf(!url)("store-made transfers (PostgreSQL)", () => {
     await receiveTransfer(db, marlia, t.id, { key: "rcv-abcdefgh", by: "Lucia" }, NOW);
     const done = (await scannerTransfers(db, marlia, NOW)).done;
     expect(done.find((x) => x.id === r.transfers[0].id)!.status).toBe("closed");
+  });
+
+  it("the program gets each scanner transfer once, with its lines, to export the DDT and count it on the way", async () => {
+    await setDraftLine(db, filippo, { ean: ACE, code: "1001", name: "ACE", alloc: { "2": 5, "4": 2 }, by: "Marco" }, NOW);
+    const r = await submitDraft(db, filippo, { key: "k-events01", by: "Marco" }, NOW);
+    const ev = await transferEventsAfter(db, 0);
+    expect(ev.events).toHaveLength(2);
+    const e = ev.events.find((x) => x.extId.endsWith("-2"))!;
+    expect(e).toMatchObject({ kind: "picked", origin: "scanner", byName: "Marco", lines: [{ i: 0, qty: 5, reason: null }] });
+    expect("transfer" in e && e.transfer).toMatchObject({ from: 3, to: 2, lines: [{ code: "1001", qty: 5, sup: "123", supCode: "ACE-2L" }] });
+    // asked again: nothing new (no second event); after receiving, the «received» event follows
+    expect((await transferEventsAfter(db, ev.next)).events).toHaveLength(0);
+    await receiveTransfer(db, marlia, r.transfers.find((t) => t.to === 2)!.id, { key: "rcv-events01", by: "Lucia" }, NOW);
+    const ev2 = await transferEventsAfter(db, ev.next);
+    expect(ev2.events.map((x) => [x.kind, x.origin])).toEqual([["received", "scanner"]]);
   });
 });

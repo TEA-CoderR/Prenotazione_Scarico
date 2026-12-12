@@ -177,8 +177,20 @@ function keepRows(old: TransferLine[], next: TransferLine[]): TransferLine[] {
   });
 }
 
-/** Store events after the cursor, oldest first, for the program. */
+/**
+ * Store events after the cursor, oldest first, for the program. A transfer made on a store's scanner («Nuovo
+ * trasferimento», origin scanner) is unknown to the program: its «picked» event carries the transfer itself
+ * (`transfer`: from, to, lines, who made it) so the program adds it to its transfers (DDT export, goods on the way).
+ * Scanner transfers without that event yet (registered before 2026-12-12 evening) get it here, once.
+ */
 export async function transferEventsAfter(db: Db, after: number, limit = 200) {
+  await db.execute(sql`
+    insert into store_transfer_event (transfer_id, kind, entity_code, lines, colli, pallets, by_name, device, idem_key, created_at)
+    select t.id, 'picked', t.from_code, t.picked, t.colli, t.pallets, coalesce(t.picked_by, ''), t.created_by, 'scanner-' || t.id, coalesce(t.picked_at, t.created_at)
+    from store_transfer t
+    where t.origin = 'scanner' and t.picked is not null
+      and not exists (select 1 from store_transfer_event e where e.transfer_id = t.id and e.kind = 'picked')
+    on conflict (idem_key) do nothing`);
   const rows = await db
     .select({
       id: storeTransferEvent.id,
@@ -191,13 +203,24 @@ export async function transferEventsAfter(db: Db, after: number, limit = 200) {
       byName: storeTransferEvent.byName,
       device: storeTransferEvent.device,
       at: storeTransferEvent.createdAt,
+      origin: storeTransfer.origin,
+      from: storeTransfer.fromCode,
+      to: storeTransfer.toCode,
+      tLines: storeTransfer.lines,
+      createdBy: storeTransfer.createdBy,
+      createdAt: storeTransfer.createdAt,
     })
     .from(storeTransferEvent)
     .innerJoin(storeTransfer, eq(storeTransfer.id, storeTransferEvent.transferId))
     .where(gt(storeTransferEvent.id, Math.max(0, after)))
     .orderBy(asc(storeTransferEvent.id))
     .limit(Math.min(500, Math.max(1, limit)));
-  return { events: rows, next: rows.length ? rows[rows.length - 1].id : Math.max(0, after) };
+  const events = rows.map(({ origin, from, to, tLines, createdBy, createdAt, ...e }) =>
+    origin === "scanner"
+      ? { ...e, origin, transfer: { from, to, lines: tLines, createdBy, createdAt: createdAt.toISOString() } }
+      : { ...e, origin },
+  );
+  return { events, next: rows.length ? rows[rows.length - 1].id : Math.max(0, after) };
 }
 
 // ------------------------------------------------------------------ the scanners
