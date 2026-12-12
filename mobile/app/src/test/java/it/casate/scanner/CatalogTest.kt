@@ -104,6 +104,18 @@ class CatalogTest {
     }
 
     @Test
+    fun nightUpdateOnlyWhenNobodyUsesTheScanner() {
+        assertTrue(AutoUpdate.quietHour(23)); assertTrue(AutoUpdate.quietHour(2)); assertTrue(AutoUpdate.quietHour(21))
+        assertFalse(AutoUpdate.quietHour(6)); assertFalse(AutoUpdate.quietHour(14)); assertFalse(AutoUpdate.quietHour(20))
+        assertTrue(AutoUpdate.canRunNow(night = true, screenOn = false, paired = true, mayInstall = true, itself = true))
+        assertFalse(AutoUpdate.canRunNow(night = false, screenOn = false, paired = true, mayInstall = true, itself = true))
+        assertFalse(AutoUpdate.canRunNow(night = true, screenOn = true, paired = true, mayInstall = true, itself = true))
+        assertFalse(AutoUpdate.canRunNow(night = true, screenOn = false, paired = true, mayInstall = true, itself = false))
+        assertFalse(AutoUpdate.canRunNow(night = true, screenOn = false, paired = true, mayInstall = false, itself = true))
+        assertFalse(AutoUpdate.canRunNow(night = true, screenOn = false, paired = false, mayInstall = true, itself = true))
+    }
+
+    @Test
     fun scannerTypingIsTreatedAsScanPersonIsNot() {
         var t = 0L
         val k = KeyScan { t }
