@@ -96,6 +96,35 @@ class StoreToolsTest {
     }
 
     @Test
+    fun weeklySalesMovedToThisWeekAndAveragedFromTheFirstSale() {
+        val info = StoreInfo(weeks = listOf(0.0, 0.0, 2.0, 1.0, 3.0, 1.0), weeksFrom = "2026-12-07")
+        val today = java.time.LocalDate.of(2026, 12, 12)                                           // Saturday, same week
+        val (w, mondays) = info.weeksNow(today)!!
+        assertEquals(listOf(0.0, 0.0, 2.0, 1.0, 3.0, 1.0), w)
+        assertEquals(java.time.LocalDate.of(2026, 12, 7), mondays.last())
+        assertEquals(java.time.LocalDate.of(2026, 11, 2), mondays.first())
+        // published last week: the newest week (this one) counts 0, the oldest one drops out
+        val (w2, m2) = info.weeksNow(java.time.LocalDate.of(2026, 12, 15))!!
+        assertEquals(listOf(0.0, 2.0, 1.0, 3.0, 1.0, 0.0), w2)
+        assertEquals(java.time.LocalDate.of(2026, 12, 14), m2.last())
+        assertNull(info.weeksNow(java.time.LocalDate.of(2027, 1, 4)))                               // 4 weeks old: not shown
+        assertNull(StoreInfo(weeks = listOf(1.0)).weeksNow(today))                                  // no Monday: not shown
+        // the finished weeks from the first sale: (2 + 1 + 3) / 3; this week left out
+        assertEquals(2.0, InStore.weekAvg(w)!!, 1e-9)
+        assertNull(InStore.weekAvg(listOf(0.0, 0.0, 4.0)))                                          // only this week sold
+        assertEquals("0,7", InStore.avgText(0.67))
+        assertEquals("2", InStore.avgText(2.0))
+        assertEquals("12", InStore.avgText(12.4))
+        // as the purchasing program sends it: store row [18] = [monday, weeks]; older programs: no [18]
+        val c = Api.parse(org.json.JSONObject("""{"items":[["8001","X",1,[],"","",-1]],
+            "store":[["8001",5,2,0,1,null,null,null,null,12,1,0,null,null,null,null,null,null,["2026-12-07",[1,0,3]]],
+                     ["8002",1,0]]}"""))
+        assertEquals(listOf(1.0, 0.0, 3.0), c.info("8001")!!.weeks)
+        assertEquals("2026-12-07", c.info("8001")!!.weeksFrom)
+        assertNull(c.info("8002")!!.weeks)
+    }
+
+    @Test
     fun oldRequestsStillShowAConversation() {
         val r = ProductRequest(1, "8001", "X", "unknown", "customers", 2, "Finito", false, "answered", "no", "Non lo trattiamo", "", "",
             null, false, "È nuovo", 0, 1000, 3000, 2000)

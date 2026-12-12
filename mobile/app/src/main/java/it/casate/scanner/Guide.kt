@@ -34,6 +34,13 @@ object Guide {
                 "Quando sono tutti a posto: «Pronto · fai il DDT» e chi ha preparato.",
                 "L'ufficio lo vede subito, prepara la lista per ITO e fa il DDT.")),
         ), bms = true),
+        Release("2026-12-12-vendite", "Vendite alla settimana", listOf(
+            Page("guide_sales_weeks", "Vendite alla settimana", listOf(
+                "DETERSIVI si ordina una volta alla settimana: nella scheda dell'articolo le vendite sono settimana per settimana. " +
+                    "Sotto ogni barra il numero della settimana (come «sett.» in alto); la barra blu è questa settimana, non ancora finita.",
+                "Scorri il grafico verso destra per vedere le settimane prima (fino a sei mesi).",
+                "Gli altri fornitori restano mese per mese: grigio = un anno prima, blu = quest'anno, ognuno con il suo numero sopra la sua barra.")),
+        )),
         Release("2026-12-11", "Nuovo aspetto", listOf(
             Page("guide_new_oggi", "Quattro voci in basso", listOf(
                 "In basso: Oggi · Acquisti · Scansiona · Ordini · Ufficio, come nel programma dell'ufficio.",
@@ -47,7 +54,7 @@ object Guide {
                 "− e + cambiano i colli quando alzi il dito; tieni premuto per andare veloce. Scorrere sopra − / + non cambia niente.")),
             Page("guide_new_product", "Scheda del prodotto", listOf(
                 "Per ogni prodotto: giacenza di tutti i negozi, venduti negli ultimi 30 giorni e gli arrivi.",
-                "«Vendite mese per mese»: in alto il numero di quest'anno, sotto in grigio quello di un anno prima.")),
+                "«Vendite mese per mese»: grigio = un anno prima, blu = quest'anno, ognuno con il suo numero sopra la barra.")),
         )),
         Release("2026-12-08", "Trasferimenti tra negozi", listOf(
             Page("guide_transfers", "Trasferimenti tra negozi", listOf(

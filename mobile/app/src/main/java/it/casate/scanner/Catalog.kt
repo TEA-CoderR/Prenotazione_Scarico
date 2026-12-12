@@ -52,7 +52,28 @@ data class StoreInfo(
     val sold90: Double? = null,
     /** The same 12 months one year earlier (pairs with [months]; null = nothing sold then / not published). */
     val prev: List<Double>? = null,
+    /**
+     * Pieces sold each week (Monday–Sunday), oldest → the week starting [weeksFrom] (the publishing day's week, not
+     * finished); only DETERSIVO items, ordered once a week (2026-12-12); null = not published / not a weekly item.
+     */
+    val weeks: List<Double>? = null,
+    /** Monday (yyyy-mm-dd) of the last value of [weeks]. */
+    val weeksFrom: String = "",
 ) {
+    /**
+     * [weeks] moved so the last one is [today]'s week (data a week or two old: the newest weeks count 0), with the Monday
+     * of each week; null = no weekly data / data too old.
+     */
+    fun weeksNow(today: java.time.LocalDate = java.time.LocalDate.now()): Pair<List<Double>, List<java.time.LocalDate>>? {
+        val w = weeks?.takeIf { it.isNotEmpty() } ?: return null
+        val from = runCatching { java.time.LocalDate.parse(weeksFrom) }.getOrNull() ?: return null
+        val monday = today.with(java.time.DayOfWeek.MONDAY)
+        val gap = java.time.temporal.ChronoUnit.WEEKS.between(from, monday).toInt()
+        if (gap < 0 || gap > 2) return null
+        val all = (w + List(gap) { 0.0 }).takeLast(w.size)
+        return all to all.indices.map { monday.minusWeeks((all.size - 1 - it).toLong()) }
+    }
+
     /**
      * Pieces sold in the last [days] (30, 60 or 90) and whether it is only an estimate («circa»): before the office
      * publishes the 60 / 90 days, they are taken from the monthly sales (this month so far + whole earlier months +

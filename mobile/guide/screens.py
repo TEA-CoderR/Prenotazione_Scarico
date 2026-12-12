@@ -496,6 +496,56 @@ SCREENS["guide_transfer_receive"] = (
     + '<div class="foot" data-mk="2"><div class="btn" style="background:#7A5300">✓ Conferma · 1 differenze</div></div>'
 )
 
+
+def _wk_bars(vals, weeks, months, cur_last=True):
+    """weekly bars with the number on top of each bar and the week number (and month) under it"""
+    mx = max(vals) or 1
+    cols = []
+    for i, (v, w, m) in enumerate(zip(vals, weeks, months)):
+        cur = cur_last and i == len(vals) - 1
+        col = "#2F6BFF" if cur else "#C9D7FF"
+        ink = "#2F6BFF" if cur else ("#0B1220" if v else "#8A93A6")
+        cols.append(f'<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:104px">'
+                    f'<b style="font-size:11px;color:{ink}">{v}</b><i style="display:block;width:16px;margin-top:2px;border-radius:3px 3px 0 0;'
+                    f'background:{col};height:{max(2, round(v / mx * 62))}px"></i>'
+                    f'<span style="font-size:10px;color:{"#2F6BFF" if cur else "#8A93A6"};margin-top:3px;line-height:1.1;text-align:center">{w}<br>{m or "&nbsp;"}</span></div>')
+    return '<div style="display:flex;gap:2px">' + "".join(cols) + '</div>'
+
+
+def _pair_bars(now, prev, letters):
+    """monthly bars: last year grey on the left, this year blue on the right, each with its own number"""
+    mx = max(now + prev) or 1
+    cols = []
+    for i, (a, b, l) in enumerate(zip(prev, now, letters)):
+        cur = i == len(now) - 1
+        def half(v, color, ink, w):
+            return (f'<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end">'
+                    f'<b style="font-size:9px;color:{ink};font-weight:{w}">{v}</b><i style="display:block;width:100%;margin-top:2px;'
+                    f'border-radius:3px 3px 0 0;background:{color};height:{max(1, round(v / mx * 56))}px"></i></div>')
+        cols.append('<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:92px">'
+                    '<div style="display:flex;gap:1px;align-items:flex-end">'
+                    + half(a, "#D5DAE3", "#5B6478", 500) + half(b, "#2F6BFF" if cur else "#C9D7FF", "#2F6BFF" if cur else "#0B1220", 700)
+                    + f'</div><span style="font-size:10px;color:#8A93A6;text-align:center;margin-top:3px">{l}</span></div>')
+    return '<div style="display:flex;gap:3px">' + "".join(cols) + '</div>'
+
+
+SCREENS["guide_sales_weeks"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">CHANT.VERT PIATTI 500 ML</div>'
+    '<div class="s">DETERSIVI · 12 pz/collo</div></div></div>'
+    '<div class="card" data-mk="1" style="position:relative"><div class="cap"><span>VENDITE ALLA SETTIMANA</span>'
+    '<span style="font-weight:500">media 1,1 pz</span></div>'
+    + _wk_bars([2, 0, 1, 0, 0, 1, 0, 2, 1, 1], [41, 42, 43, 44, 45, 46, 47, 48, 49, 50], ["", "", "", "", "nov", "", "", "", "", "dic"])
+    + '<div data-mk="2" style="position:absolute;left:10px;top:40px;width:70px;height:112px"></div>'
+    + '<div style="border-top:1px solid #E1E6EF;margin-top:8px;padding-top:8px;display:flex;gap:8px;font-size:12px">'
+      '<span style="color:#5B6478">Ultimo arrivo</span><b>02/12 · 12 pz · MELONI</b></div></div>'
+    '<div class="card" data-mk="3"><div class="cap"><span>VENDITE AL MESE · altri fornitori</span><span style="font-weight:500">media 6 pz</span></div>'
+    '<div style="display:flex;gap:12px;font-size:11px;color:#5B6478;margin-bottom:6px"><span><i style="display:inline-block;width:10px;height:10px;'
+    'border-radius:2px;background:#D5DAE3;margin-right:5px"></i>Un anno prima</span><span><i style="display:inline-block;width:10px;height:10px;'
+    'border-radius:2px;background:#8FA8F0;margin-right:5px"></i>Ultimi 12 mesi</span></div>'
+    + _pair_bars([13, 8, 1, 7, 3, 5, 8, 12, 6, 3, 1, 2], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10], list("GFMAMGLASOND"))
+    + '</div>'
+)
+
 def render(names=None):
     from playwright.sync_api import sync_playwright
     os.makedirs(OUT, exist_ok=True)
