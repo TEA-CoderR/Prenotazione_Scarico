@@ -22,7 +22,7 @@ object Guide {
         Release("2026-12-12-nuovo-trasf", "Nuovo trasferimento", listOf(
             Page("guide_newtr_main", "Fai tu un trasferimento", listOf(
                 "In Trasferimenti: «Nuovo trasferimento». Ogni negozio che riceve ha il suo colore, in alto quanti pezzi gli vanno.",
-                "Leggi gli articoli con il tasto giallo: l'ultimo letto è in cima, con il suo codice; vedi a chi va cosa e quanto resta qui.",
+                "Leggi gli articoli con il tasto giallo: l'ultimo letto è in cima, con il codice a barre; vedi a chi va cosa e quanto resta qui.",
                 "Finito: «Registra» e chi ha preparato. Si crea un trasferimento per ogni negozio, già pronto: l'ufficio fa la lista per ITO e il DDT.")),
             Page("guide_newtr_alloc", "Dividi tra i negozi", listOf(
                 "In alto quanto resta in questo negozio: cambia mentre dividi.",

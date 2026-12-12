@@ -159,7 +159,7 @@ private fun MainActivity.lineRow(d: NDraft, l: NLine): View {
     r.addView(ui.photo(l.ean, l.name, 52, C.MUTED), ui.fixed(52, 52))
     val c = ui.col()
     c.addView(ui.text(l.name.ifEmpty { l.ean }, 15f, C.INK, ui.bold).oneLine())
-    c.addView(ui.codeText(listOf(l.code, l.ean).filter { it.isNotEmpty() }.joinToString(" · ")), ui.lp(top = 2))
+    c.addView(ui.codeText(l.ean), ui.lp(top = 2))
     val chips = ui.row()
     for (s in NewTransfer.SHOPS) {
         val n = l.alloc[s] ?: 0
