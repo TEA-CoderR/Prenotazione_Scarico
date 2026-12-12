@@ -60,6 +60,11 @@ start --es page newtr --es scan 8000000000017; shot 13j-nuovo-dividi 7
 start --es page newtr --es scan 8003670000015; shot 13l-nuovo-senza-collo 7
 # three products one after the other on the product page: every scan opens the next one
 start --es page newtr --es scan 8000000000017,8003670000015,8000000000017; shot 13m-nuovo-tre-letture 12
+# the same page on the scanner's shorter screen (TC22: 1080×2160, three-button bar): every store above «Fatto»
+adb shell wm size 1080x2160; adb shell wm density 480
+start --es page newtr --es scan 8003670000015; shot 13n-nuovo-schermo-tc22 7
+start --es page newtr --es scan 8000000000017; shot 13o-nuovo-schermo-tc22-collo 7
+adb shell wm size reset; adb shell wm density reset
 start --es page newtr --es open register; shot 13k-nuovo-registra 6
 start --es page pick --es scan 8000000000017,8000000000017,8000000000055;  shot 13b-prepara 6
 start --es page pick --es open menu; shot 13e-scelta 6

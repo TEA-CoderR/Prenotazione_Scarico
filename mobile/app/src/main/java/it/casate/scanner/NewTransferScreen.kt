@@ -279,6 +279,8 @@ private fun MainActivity.showAlloc(ean: String, card: ProductCard?, old: NLine?,
     val code = card?.code ?: old?.code ?: ""
     val dept = card?.dept ?: old?.dept ?: ""
     val mine = card?.stock?.firstOrNull { it.mine }?.qty ?: card?.stock?.firstOrNull { it.code == d.store }?.qty ?: old?.stock
+    // this store's own sales (30 days): to decide how much to keep
+    val mySold = (card?.sales?.firstOrNull { it.mine } ?: card?.sales?.firstOrNull { it.code == d.store })?.d30
     val pack = boxSize(ean, card)
     val vals = LinkedHashMap<Int, Int>()
     for (s in NewTransfer.SHOPS) if (s != d.store) vals[s] = old?.alloc?.get(s) ?: 0
@@ -293,9 +295,9 @@ private fun MainActivity.showAlloc(ean: String, card: ProductCard?, old: NLine?,
 
     // hero, as on «Scheda prodotto»: photo, department · supplier, name, barcode; the pieces per box under them
     val hero = ui.card(22)
-    hero.setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(14))
+    hero.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
     val hr = ui.row(Gravity.TOP)
-    hr.addView(ui.photo(ean, name, 96, C.MUTED), ui.fixed(96, 96))
+    hr.addView(ui.photo(ean, name, 80, C.MUTED), ui.fixed(80, 80))
     val ht = ui.col()
     listOfNotNull(card?.dept?.ifEmpty { null }, card?.supplier?.ifEmpty { null }).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
         ht.addView(ui.text(it.uppercase(), 11f, C.BLUE_INK, ui.bold).apply { letterSpacing = 0.06f }.oneLine())
@@ -314,12 +316,12 @@ private fun MainActivity.showAlloc(ean: String, card: ProductCard?, old: NLine?,
         addView(ui.text("COLLO", 10f, C.MUTED, ui.bold).apply { letterSpacing = 0.06f; gravity = Gravity.END })
         addView(ui.num("—", 16f, C.FAINT).apply { gravity = Gravity.END })
     })
-    hero.addView(pr, ui.lp(top = 12))
+    hero.addView(pr, ui.lp(top = 8))
     body.addView(hero, ui.lp(top = 6))
 
     // what stays here
     val stay = ui.card(18)
-    stay.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
+    stay.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10))
     val sr = ui.row()
     val sc = ui.col()
     sc.addView(ui.text("Resta a $store", 14f, C.INK, ui.bold).oneLine())
@@ -331,11 +333,11 @@ private fun MainActivity.showAlloc(ean: String, card: ProductCard?, old: NLine?,
     stay.addView(sr)
     val warn = ui.text("", 13f, C.RED_INK, ui.bold)
     stay.addView(warn, ui.lp(top = 6))
-    body.addView(stay, ui.lp(top = 12))
+    body.addView(stay, ui.lp(top = 10))
     fun boxes(q: Int) = pack?.takeIf { it > 1 && q > 0 }?.let { p -> val b = q / p; " · " + (if (b == Math.floor(b)) "${b.toLong()} ${colli(b.toInt())}" else "%.1f colli".format(b)) } ?: ""
     fun refresh() {
         val sum = vals.values.sum()
-        sline.text = "giacenza ${mine?.let { n(it) } ?: "?"} − da dare $sum${boxes(sum)}"
+        sline.text = "ha ${mine?.let { n(it) } ?: "?"} · venduti ${mySold?.let { n(it) } ?: "0"} · da dare $sum${boxes(sum)}"
         val l = mine?.let { it - sum }
         left.text = l?.let { "${n(it)} pz" } ?: "$sum pz"
         left.setTextColor(if (l != null && l < 0) C.RED_INK else C.INK)
@@ -359,11 +361,11 @@ private fun MainActivity.showAlloc(ean: String, card: ProductCard?, old: NLine?,
     val h = ui.row()
     h.addView(ui.caption("Dai ai negozi"), ui.lp(w = 0, weight = 1f))
     h.addView(ui.text("hanno · venduti 30 gg", 11f, C.MUTED))
-    body.addView(h, ui.lp(top = 18))
+    body.addView(h, ui.lp(top = 14))
     for ((st, _) in vals) {
         val (ink, soft, strong) = NewTransfer.colors(st)
         val row = ui.row()
-        row.setPadding(ui.dp(12), ui.dp(6), ui.dp(6), ui.dp(6))
+        row.setPadding(ui.dp(12), ui.dp(3), ui.dp(6), ui.dp(3))
         fun tint() { row.background = ui.bg(if ((vals[st] ?: 0) > 0) soft else C.CARD, 14, if ((vals[st] ?: 0) > 0) strong else C.LINE) }
         tint()
         val lc = ui.col()
@@ -378,8 +380,8 @@ private fun MainActivity.showAlloc(ean: String, card: ProductCard?, old: NLine?,
         row.addView(lc, ui.lp(w = 0, weight = 1f))
         val stp = Stepper(ui, { vals[st] ?: 0 }, { v -> vals[st] = v.coerceIn(0, NewTransfer.MAX) }, 0, 44, 20f, "Pezzi per ${Transfers.store(st)}",
             { tint(); bxText(); refresh(); later() }, {})
-        row.addView(stp.view, LinearLayout.LayoutParams(ui.dp(150), ui.dp(48)))
-        body.addView(row, ui.lp(top = 8))
+        row.addView(stp.view, LinearLayout.LayoutParams(ui.dp(150), ui.dp(46)))
+        body.addView(row, ui.lp(top = 6))
     }
     refresh()
     if (old != null) body.addView(ui.ghost("Togli dal trasferimento", C.RED_INK) {
@@ -392,7 +394,9 @@ private fun MainActivity.showAlloc(ean: String, card: ProductCard?, old: NLine?,
     }, ui.lp(top = 12))
     body.addView(state, ui.lp(top = 10))
 
+    // a low bar: the four stores must fit above it on the scanner's short screen (every number is saved by itself)
     val bottom = dock()
+    bottom.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(10))
     bottom.addView(ui.primary("Fatto", C.VIOLET, icon = Icons.CHECK) { back() })
     root.addView(bottom)
 
