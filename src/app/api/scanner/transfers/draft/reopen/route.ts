@@ -3,7 +3,7 @@ import { reopenLast } from "@/lib/store/transfers";
 import { bookingErrorResponse } from "../../../../errors";
 import { requireDevice } from "../../../auth";
 
-// POST {by} → {transfers, lines}: «Continua» — the store's last registration goes back into the draft
+// POST {by} → {id}: «Continua» of the scanners before 2026-12-13 = «Modifica» of the store's last registration
 export async function POST(request: Request) {
   const device = await requireDevice(request);
   if (device instanceof Response) return device;

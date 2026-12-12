@@ -26,8 +26,11 @@ internal fun MainActivity.testHook(i: Intent?) {
         when (page) {
             "transfers" -> { tab = MainActivity.Tab.HOME; showTransfers() }
             // «Nuovo trasferimento» (+scan = opens the product with a stepper per store; open register = «Registra»)
+            // «I miei trasferimenti»
+            "made" -> { tab = MainActivity.Tab.HOME; render(); showMadeTransfers(); return }
             "newtr" -> {
-                tab = MainActivity.Tab.HOME; render(); showNewTransfer()
+                tab = MainActivity.Tab.HOME; render()
+                i.getStringExtra("draft")?.toIntOrNull()?.let { openDraftForTest(it) } ?: showNewTransfer()
                 // scan = one barcode or several (comma): read one after the other, 3 s apart
                 scan?.split(',')?.forEachIndexed { k, e -> main.postDelayed({ onScan(e.trim()) }, 1500L + 3000L * k) }
                 if (TestHook.open == "register") main.postDelayed({ testRegister() }, 1500)
