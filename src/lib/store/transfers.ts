@@ -1,11 +1,13 @@
-import { and, asc, desc, eq, gt, gte, inArray, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
 import {
   entity,
   productInfo,
   storeTransfer,
+  storeTransferDraft,
   storeTransferEvent,
+  type TransferDraftLine,
   type TransferGotLine,
   type TransferLine,
   type TransferPickLine,
@@ -157,7 +159,7 @@ export async function publishTransfers(db: Db, raw: unknown, now = new Date()) {
     }
     let closed = 0;
     for (const o of open) {
-      if (ids.has(o.extId) || fresh.has(o.id)) continue;
+      if (ids.has(o.extId) || fresh.has(o.id) || o.origin === "scanner") continue; // made on a scanner: not the program's
       const state: TransferState = o.received ? "closed" : "cancelled";
       await tx.update(storeTransfer).set({ state, status: state, updatedAt: now }).where(eq(storeTransfer.id, o.id));
       closed++;
@@ -204,6 +206,7 @@ type Device = { name: string; entityCode: number | null };
 
 const view = (t: Row) => ({
   id: t.id,
+  origin: t.origin,
   from: t.fromCode,
   to: t.toCode,
   status: t.status,
@@ -436,7 +439,8 @@ export async function receiveTransfer(db: Db, device: Device, id: number, raw: u
     db,
     t,
     { kind: "received", code, lines, colli: null, by: v.by, device: device.name, key: v.key },
-    { received: lines, receivedBy: v.by, receivedAt: now },
+    // made on a scanner: nobody else closes it, received = done
+    { received: lines, receivedBy: v.by, receivedAt: now, ...(t.origin === "scanner" ? { state: "closed" as const } : {}) },
     now,
   );
 }
@@ -511,4 +515,155 @@ export async function transferDdtFile(db: Db, store: number, id: number) {
   const file = xlsx(`TR-${from}-${to}`, [DDT_HEAD, ...rows], { widths: [10, 16, 44, 10, 12, 8, 8], textCols: [0, 1, 4] });
   const safe = (s: string) => s.replace(/[^A-Za-z0-9.]+/g, "_");
   return { file, name: `DDT_${safe(from)}-${safe(to)}_${t.extId.replace(/[^A-Za-z0-9-]+/g, "")}.xlsx` };
+}
+
+// ------------------------------------------------------------------ «Nuovo trasferimento» (made on the store's scanner)
+
+/** The stores a store can send to (the five shops; never itself, never the warehouse). */
+export const SHOPS = [1, 2, 3, 4, 5];
+export const MAX_DRAFT_LINES = 400;
+
+const allocSchema = z.record(z.string().regex(/^[1-5]$/), z.number().int().min(0).max(MAX_LINE_QTY));
+const draftLineSchema = z
+  .object({
+    ean: z.string().trim().max(20).default(""),
+    code: z.string().trim().max(40).default(""),
+    name: z.string().trim().max(200).default(""),
+    dept: z.string().trim().max(80).default(""),
+    alloc: allocSchema,
+    by: who,
+  })
+  .refine((l) => l.ean || l.code, { message: "every line needs an EAN or a code" });
+
+const lineKey = (l: { ean: string; code: string }) => (l.ean ? "e" + normEan(l.ean) : "c" + l.code);
+
+/** The draft with this store's stock of each product (published product table; null = not published). */
+export async function transferDraft(db: Db, device: Device) {
+  const code = device.entityCode;
+  if (code == null) throw new BookingError("FORBIDDEN", "Questo scanner non è collegato a un negozio");
+  const [d] = await db.select().from(storeTransferDraft).where(eq(storeTransferDraft.entityCode, code));
+  const lines = d?.lines ?? [];
+  const eans = lines.map((l) => normEan(l.ean)).filter((e) => e);
+  const stockOf = new Map<string, number>();
+  if (eans.length) {
+    for (const p of await db.select({ ean: productInfo.ean, stock: productInfo.stock }).from(productInfo).where(inArray(productInfo.ean, eans))) {
+      const q = p.stock[String(code)];
+      if (typeof q === "number") stockOf.set(p.ean, q);
+    }
+  }
+  return {
+    store: code,
+    lines: lines.map((l) => ({ ...l, stock: stockOf.get(normEan(l.ean)) ?? null })),
+    updatedBy: d?.updatedBy ?? null,
+    updatedAt: d?.updatedAt?.toISOString() ?? null,
+  };
+}
+
+/**
+ * One product of the draft: its pieces for each store (replaces the product's line; all zero = removed).
+ * Line by line, so two scanners of the same store working on different products never overwrite each other.
+ */
+export async function setDraftLine(db: Db, device: Device, raw: unknown, now = new Date()) {
+  const code = device.entityCode;
+  if (code == null) throw new BookingError("FORBIDDEN", "Questo scanner non è collegato a un negozio");
+  const parsed = draftLineSchema.safeParse(raw);
+  if (!parsed.success) throw new BookingError("VALIDATION", "Articolo o quantità non validi");
+  const l = parsed.data;
+  if ((l.alloc[String(code)] ?? 0) > 0) throw new BookingError("VALIDATION", "Non si può trasferire allo stesso negozio");
+  const alloc = Object.fromEntries(Object.entries(l.alloc).filter(([s, n]) => n > 0 && s !== String(code)));
+  return db.transaction(async (tx) => {
+    await tx.insert(storeTransferDraft).values({ entityCode: code, lines: [], updatedAt: now }).onConflictDoNothing();
+    const [d] = await tx.select().from(storeTransferDraft).where(eq(storeTransferDraft.entityCode, code)).for("update");
+    const k = lineKey(l);
+    const line: TransferDraftLine = { ean: l.ean, code: l.code, name: l.name, dept: l.dept, alloc, by: l.by };
+    const at = d.lines.findIndex((x) => lineKey(x) === k);
+    const empty = !Object.keys(alloc).length;
+    // a correction keeps the product's place in the list
+    const lines = at < 0 ? (empty ? d.lines : [...d.lines, line]) : empty ? d.lines.filter((_, i) => i !== at) : d.lines.map((x, i) => (i === at ? line : x));
+    if (lines.length > MAX_DRAFT_LINES) throw new BookingError("VALIDATION", `Al massimo ${MAX_DRAFT_LINES} articoli in un trasferimento`);
+    await tx.update(storeTransferDraft).set({ lines, updatedBy: l.by, updatedAt: now }).where(eq(storeTransferDraft.entityCode, code));
+    return { lines: lines.length };
+  });
+}
+
+/** Throws the draft away. */
+export async function clearDraft(db: Db, device: Device) {
+  const code = device.entityCode;
+  if (code == null) throw new BookingError("FORBIDDEN", "Questo scanner non è collegato a un negozio");
+  await db.delete(storeTransferDraft).where(eq(storeTransferDraft.entityCode, code));
+  return { ok: true };
+}
+
+const submitSchema = z.object({ key, by: who });
+
+/**
+ * «Registra»: one transfer per receiving store, already picked by `by` (the store scanned and set the goods
+ * aside), with the products' ERP details for the DDT list; the draft is emptied in the same transaction.
+ * Retried with the same key (bad Wi-Fi): the transfers written the first time.
+ */
+export async function submitDraft(db: Db, device: Device, raw: unknown, now = new Date()) {
+  const code = device.entityCode;
+  if (code == null) throw new BookingError("FORBIDDEN", "Questo scanner non è collegato a un negozio");
+  const parsed = submitSchema.safeParse(raw);
+  if (!parsed.success) throw new BookingError("VALIDATION", "Scrivi chi ha preparato la merce");
+  const v = parsed.data;
+  const prefix = `APP-${code}-${v.key.replace(/[^A-Za-z0-9]+/g, "").slice(0, 40)}-`;
+  const again = await db.select({ id: storeTransfer.id, to: storeTransfer.toCode }).from(storeTransfer).where(sql`${storeTransfer.extId} like ${prefix + "%"}`);
+  if (again.length) return { transfers: again.map((t) => ({ id: t.id, to: t.to })), repeated: true };
+  return db.transaction(async (tx) => {
+    const [d] = await tx.select().from(storeTransferDraft).where(eq(storeTransferDraft.entityCode, code)).for("update");
+    const lines = d?.lines ?? [];
+    if (!lines.length) throw new BookingError("VALIDATION", "Il trasferimento è vuoto: scansiona almeno un articolo");
+    const eans = lines.map((l) => normEan(l.ean)).filter((e) => e);
+    const info = new Map(
+      (eans.length ? await tx.select().from(productInfo).where(inArray(productInfo.ean, eans)) : []).map((p) => [p.ean, p]),
+    );
+    const out: { id: number; to: number }[] = [];
+    for (const to of SHOPS) {
+      if (to === code) continue;
+      const rows: TransferLine[] = [];
+      for (const l of lines) {
+        const q = l.alloc[String(to)] ?? 0;
+        if (q <= 0) continue;
+        const p = info.get(normEan(l.ean));
+        const st = p?.stock[String(code)];
+        rows.push({
+          ean: l.ean,
+          code: l.code || p?.code || "",
+          name: l.name || p?.name || "",
+          dept: l.dept || p?.dept || "",
+          qty: q,
+          sup: p?.supId ?? "",
+          supCode: p?.supCode ?? "",
+          stock: typeof st === "number" ? Math.round(st) : null,
+        });
+      }
+      if (!rows.length) continue;
+      if (rows.length > MAX_LINES) throw new BookingError("VALIDATION", `Troppi articoli per un negozio (max ${MAX_LINES})`);
+      const picked: TransferPickLine[] = rows.map((r, i) => ({ i, qty: r.qty, reason: null }));
+      const [t] = await tx
+        .insert(storeTransfer)
+        .values({
+          extId: prefix + to,
+          fromCode: code,
+          toCode: to,
+          lines: rows,
+          state: "open",
+          status: "picked",
+          picked,
+          pickedBy: v.by,
+          pickedAt: now,
+          origin: "scanner",
+          createdBy: `${v.by} · ${device.name}`.slice(0, 80),
+          publishedAt: now,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning({ id: storeTransfer.id });
+      out.push({ id: t.id, to });
+    }
+    if (!out.length) throw new BookingError("VALIDATION", "Nessun pezzo da trasferire");
+    await tx.delete(storeTransferDraft).where(eq(storeTransferDraft.entityCode, code));
+    return { transfers: out, repeated: false };
+  });
 }
