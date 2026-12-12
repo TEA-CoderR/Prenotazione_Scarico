@@ -144,9 +144,7 @@ internal fun MainActivity.showNewTransfer() {
     load()
     NtPage.reload = { load() }
     scanHook = { raw -> newTransferScan(raw); true }
-    countBack = { showTransfers() }
-    showFull(root, dark = false)
-    countBack = { showTransfers() }
+    showFull(root, dark = false) { showTransfers() }
     scanHook = { raw -> newTransferScan(raw); true }
 }
 
@@ -347,9 +345,7 @@ private fun MainActivity.showAlloc(ean: String, card: ProductCard?, old: NLine?,
     bottom.addView(ui.primary("Fatto", C.VIOLET, icon = Icons.CHECK) { back() })
     root.addView(bottom)
 
-    countBack = { back() }
-    showFull(root, dark = false)
-    countBack = { back() }
+    showFull(root, dark = false) { back() }
     scanHook = { raw -> newTransferScan(raw); true }
 }
 
