@@ -276,7 +276,7 @@ internal fun MainActivity.showNewTransfer() {
             if (d.editing != null) "registrato ${dayTime(d.editing.at)}" else "Da $store",
             if (!d.mine) "con ${d.owner}" else null,
             if (d.lines.isEmpty()) "scansiona un articolo" else "${d.lines.size} articoli · ${d.pieces} pz",
-            Pending.count(d.id).takeIf { it > 0 }?.let { "$it da inviare" },
+            NtPending.count(d.id).takeIf { it > 0 }?.let { "$it da inviare" },
         ).joinToString(" · ")
         if (d.editing != null) {
             // a change of a registration: what is registered stays valid until «Aggiorna»
@@ -346,13 +346,13 @@ internal fun MainActivity.showNewTransfer() {
                 }
             }, ui.lp(top = 14))
         }
-        bar.addView(ui.primary("${if (d.editing != null) "Aggiorna" else "Registra"} · ${d.perStore().size} negozi", C.VIOLET, d.lines.isNotEmpty() && Pending.count(d.id) == 0,
-            whyDisabled = { toast(if (Pending.count(d.id) > 0) "Aspetta: ci sono pezzi non ancora inviati (Wi-Fi)" else "Scansiona almeno un articolo") }) { askRegister(d) }, ui.lp(w = 0, weight = 1f))
+        bar.addView(ui.primary("${if (d.editing != null) "Aggiorna" else "Registra"} · ${d.perStore().size} negozi", C.VIOLET, d.lines.isNotEmpty() && NtPending.count(d.id) == 0,
+            whyDisabled = { toast(if (NtPending.count(d.id) > 0) "Aspetta: ci sono pezzi non ancora inviati (Wi-Fi)" else "Scansiona almeno un articolo") }) { askRegister(d) }, ui.lp(w = 0, weight = 1f))
     }
 
     fun load() {
         io.execute {
-            Pending.flush(this)
+            NtPending.flush(this)
             val r = runCatching { api.fetchNewDraft(NtState.id) }
             main.post {
                 val e = r.exceptionOrNull()
@@ -422,7 +422,7 @@ internal fun MainActivity.newTransferScan(raw: String) {
     NtState.want = ean
     io.execute {
         val card = runCatching { api.fetchProduct(ean) }
-        Pending.flush(this)
+        NtPending.flush(this)
         val draft = runCatching { api.fetchNewDraft(NtState.id) }
         main.post {
             if (NtState.want != ean) return@post       // a newer scan is on its way
@@ -585,7 +585,7 @@ private fun MainActivity.showAlloc(ean: String, card: ProductCard?, old: NLine?,
  * else (next scan, the page loading, every 20 s); the newest change of a product wins, and the server keeps a newer
  * change made meanwhile by another scanner (`at`). «Registra» waits until they are all sent.
  */
-internal object Pending {
+internal object NtPending {
     private var items: MutableList<JSONObject>? = null
     private fun key(o: JSONObject) = "${o.optInt("draft", -1)}/${o.optString("ean")}/${o.optString("code")}"
 
@@ -621,10 +621,10 @@ private fun MainActivity.saveLine(ean: String, code: String, name: String, dept:
     val by = who().ifEmpty { api.deviceName }.ifEmpty { "Scanner" }.padEnd(2, '.')
     val body = NewTransfer.lineBody(ean, code, name, dept, alloc, by, NtState.id)
     io.execute {
-        Pending.flush(this)
+        NtPending.flush(this)
         val r = runCatching { api.putNewLine(body) }
         val e = r.exceptionOrNull()
-        if (e != null && e !is ApiError) Pending.add(this, body)       // no Wi-Fi: kept here, sent again by itself
+        if (e != null && e !is ApiError) NtPending.add(this, body)       // no Wi-Fi: kept here, sent again by itself
         main.post {
             done?.invoke(e == null || e !is ApiError)
             when {
@@ -641,7 +641,7 @@ private fun MainActivity.saveLine(ean: String, code: String, name: String, dept:
 private fun MainActivity.retryPending() {
     main.postDelayed({
         io.execute {
-            val ok = Pending.flush(this)
+            val ok = NtPending.flush(this)
             main.post { if (ok) NtPage.reload?.invoke() else retryPending() }
         }
     }, 20_000)
