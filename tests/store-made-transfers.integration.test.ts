@@ -244,6 +244,7 @@ describe.skipIf(!url)("store-made transfers (PostgreSQL)", () => {
     const groups = (await madeTransfers(db, a, LATER)).made;
     expect(groups).toHaveLength(1); // FOIANO joined the same registration
     expect(groups[0].stores.map((s) => [s.to, s.step, s.stale])).toEqual([[1, "ddt", false], [2, "ddt", true], [4, "cancelled", false]]);
+    expect(groups[0].stores.find((s) => s.to === 4)).toMatchObject({ pieces: 0, articles: 0 });
     expect((await submitDraft(db, a, { draft: e2.id, key: "k-second01", by: "Marco" }, LATER)).repeated).toBe(true);
     // the program: one more event per changed transfer, with the transfer as it is now
     const ev = await transferEventsAfter(db, first.next);

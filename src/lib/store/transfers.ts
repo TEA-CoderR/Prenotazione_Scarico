@@ -725,8 +725,9 @@ export async function madeTransfers(db: Db, device: ScannerDevice, now = new Dat
           id: t.id,
           to: t.toCode,
           step: stepOf(t),
-          articles: (t.picked ?? []).filter((p) => p.qty > 0).length,
-          pieces: pickedPieces(t),
+          // a store taken out by «Modifica» gets nothing any more
+          articles: t.state === "cancelled" ? 0 : (t.picked ?? []).filter((p) => p.qty > 0).length,
+          pieces: t.state === "cancelled" ? 0 : pickedPieces(t),
           ddt: t.ddt,
           /** the list for ITO was downloaded before the last change: download it again */
           stale: !!(t.listedAt && t.changedAt && t.changedAt > t.listedAt && t.state === "open"),
