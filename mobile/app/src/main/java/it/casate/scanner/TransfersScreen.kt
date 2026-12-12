@@ -180,9 +180,7 @@ internal fun MainActivity.showTransfers() {
     body.setPadding(ui.dp(16), ui.dp(6), ui.dp(16), ui.dp(24))
     body.addView(ui.text("Caricamento…", 14f, C.MUTED), ui.lp(top = 20))
     root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
-    countBack = { render() }
-    showFull(root, dark = false)
-    countBack = { render() }
+    showFull(root, dark = false) { render() }
     io.execute {
         val r = runCatching { api.fetchTransfers() }
         // «Nuovo trasferimento»: the drafts being made here and «I miei trasferimenti» (an older server: just the button)
@@ -425,9 +423,7 @@ internal fun MainActivity.showPick(t: Transfer) {
     for (i in t.lines.indices) paint(i)
     summary()
 
-    countBack = { showTransfers() }
-    showFull(root, dark = false)
-    countBack = { showTransfers() }
+    showFull(root, dark = false) { showTransfers() }
     scanHook = hook@{ raw ->
         val i = Transfers.lineOf(t.lines, raw)
         if (i < 0) {
@@ -621,9 +617,7 @@ private fun MainActivity.showReady(t: Transfer, d: PickDraft) {
         }
     })
     root.addView(bottom)
-    countBack = { showPick(t) }
-    showFull(root, dark = false)
-    countBack = { showPick(t) }
+    showFull(root, dark = false) { showPick(t) }
 }
 
 // ---------------------------------------------------------------- what to type in the ERP DDT
@@ -650,9 +644,7 @@ internal fun MainActivity.showDdt(t: Transfer) {
     }
     body.addView(card, ui.lp(top = 8))
     root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
-    countBack = { showTransfers() }
-    showFull(root, dark = false)
-    countBack = { showTransfers() }
+    showFull(root, dark = false) { showTransfers() }
 }
 
 // ---------------------------------------------------------------- receive (receiving store)
@@ -674,7 +666,12 @@ internal fun MainActivity.showReceive(t: Transfer) {
     back.background = ui.bg(0xFF1B2740.toInt(), 999)
     back.addView(ui.icon(Icons.BACK, Color.WHITE, 20, 2.4f), FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER))
     back.contentDescription = "Indietro"
-    ui.tap(back, 999, true) { showTransfers() }
+    // what was counted is only sent with «Conferma»: leaving with counts asks first (2026-12-12)
+    fun leave() {
+        if (d.got.isEmpty() && d.damaged.isEmpty()) return showTransfers()
+        ui.ask("Uscire senza confermare?", "I pezzi contati non sono ancora stati inviati: uscendo si perdono.", "Esci", C.RED, cancel = "Resta") { showTransfers() }
+    }
+    ui.tap(back, 999, true) { leave() }
     hr.addView(back, ui.fixed(40, 40))
     val hc = ui.col()
     hc.addView(ui.text("Ricevi da ${Transfers.store(t.from)}", 17f, Color.WHITE, ui.bold).oneLine())
@@ -749,9 +746,7 @@ internal fun MainActivity.showReceive(t: Transfer) {
     }
     for (p in t.shipped) paint(p.i)
     summary()
-    countBack = { showTransfers() }
-    showFull(root, dark = true)
-    countBack = { showTransfers() }
+    showFull(root, dark = true) { leave() }
     scanHook = hook@{ raw ->
         val i = Transfers.lineOf(t.lines, raw)
         if (i < 0 || rows[i] == null) { beep(Kind.UNKNOWN); toast("Non è in questo trasferimento"); return@hook true }

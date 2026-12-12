@@ -81,6 +81,17 @@ start --es page treceive;   shot 13d-ricevi 5
 start --es page suppliers;  shot 14-altri-fornitori
 start --es page history;    shot 15-ordini-passati
 start --es page volantino;  shot 16-volantino
+# the back key (Back.kt, 2026-12-12): every page goes back to the one under it; Oggi asks before leaving
+back() { sleep "${1:-5}"; adb shell input keyevent KEYCODE_BACK; }
+start --es page home --es scan 8003670000015; back 6; shot 19a-indietro-scheda-a-oggi 1
+start --es page scanpage;   back 4; shot 19b-indietro-scansione-a-oggi 1
+start --es page orders --es open register; back 7; shot 19c-indietro-registra-a-ordini 1
+start --es page orders --es open book; back 7; shot 19d-indietro-prenota-a-ordini 1
+start --es page orders --es scan 8003670000015; back 6; shot 19e-indietro-scheda-a-ordini 1
+start --es page treceive;   back 6; shot 19f-indietro-ricevi-a-trasferimenti 1
+start --es page suppliers;  back 4; shot 19g-indietro-altri-fornitori-a-oggi 1
+start --es page home;       back 4; shot 19h-oggi-primo-indietro 0.3
+start --es page home;       back 4; adb shell input keyevent KEYCODE_BACK; shot 19i-oggi-secondo-indietro-esce 1
 # the BMS warehouse scanner (pairCode BMS): its own app (2026-12-11)
 start --es page bms --es pairCode BMS; sleep 6
 start --es page bms --es pairCode BMS;        shot 18-bms-oggi 5

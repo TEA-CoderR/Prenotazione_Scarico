@@ -16,13 +16,12 @@ import android.widget.TextView
  *  · Venduti al mese: the last 12 months
  */
 internal fun MainActivity.showInStore(ean: String, name: String, info: StoreInfo, pack: Double?, salesOnly: Boolean = false, back: () -> Unit) {
-    countBack = back
     var allArrivals = false
     lateinit var draw: () -> Unit
     draw = {
         val root = ui.col()
         root.setBackgroundColor(C.CANVAS)
-        root.addView(header("In negozio · $store", name.ifEmpty { ean }, C.ON_NAVY_MUTED) { countBack = null; back() })
+        root.addView(header("In negozio · $store", name.ifEmpty { ean }, C.ON_NAVY_MUTED) { pageBack = null; back() })
         val body = ui.col()
         body.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(20))
 
@@ -154,7 +153,7 @@ internal fun MainActivity.showInStore(ean: String, name: String, info: StoreInfo
             body.addView(oc, ui.lp(top = 10))
         }
         root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
-        showFull(root, dark = false)
+        showFull(root, dark = false, back = back)
     }
     draw()
 }
