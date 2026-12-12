@@ -531,7 +531,8 @@ SCREENS["guide_newtr_alloc"] = (
               f'{mk}><div class="grow"><div style="font-weight:700;color:{fg if n else "#0B1220"}">{nm}</div>'
               f'<div class="sb">ha {st} · venduti {v}</div></div>{STEP(n)}</div>'
               for (fg, bg), mk, nm, st, v, n in [(_NT[1], "", "FOIANO", 14, 9, 0), (_NT[2], ' data-mk="2"', "MARLIA", 0, 11, 10), (_NT[4], "", "S.MARCO", 1, 7, 10)])
-    + '<div class="btn" data-mk="3" style="background:#6D3FD1;margin-top:12px">✓ Salva</div></div>'
+    + '<div style="text-align:center;font-size:12px;color:#5B6478;margin-top:8px" data-mk="3">✓ Salvato</div>'
+    '<div class="btn" style="background:#6D3FD1;margin-top:8px">✓ Fatto</div></div>'
 )
 
 
