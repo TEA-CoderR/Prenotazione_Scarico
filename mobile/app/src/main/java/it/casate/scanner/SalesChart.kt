@@ -1,0 +1,191 @@
+package it.casate.scanner
+
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import java.time.temporal.WeekFields
+import kotlin.math.max
+import kotlin.math.min
+
+/*
+ * The sales chart on the item's card (2026-12-12, the store: «month → tap a month: its weeks → tap a week: its days,
+ * very smooth, and a smooth way back»; design approved the same day).
+ *  · Three levels on one time axis: 0 = month (12 months, grey = one year earlier), 1 = week, 2 = day (this year only).
+ *  · Tap a bar: the chart zooms into it, the bar splits into the bars of the next level (they grow from its height).
+ *  · Back: the small switch «Mese · Sett. · Giorno» in the card's header (jumps to any level at once; the bars merge
+ *    back into their month / week), or the back key (one step back through what was looked at, then the card closes).
+ *  · Weeks and days scroll sideways (days a whole week at a time).
+ *  · The card keeps its height on every level: nothing else on the page moves.
+ *  · DETERSIVO items (ordered once a week) open on the weeks, the others on the months.
+ * Days only for the last 13 weeks (the store chose it on 2026-12-12): an older week says so.
+ */
+
+/** One bar: the days [s, e) as epoch days, its value; pv = the same month one year earlier (months only). */
+internal data class Bar(val s: Long, val e: Long, val v: Double, val pv: Double? = null, val cur: Boolean = false,
+                        val noData: Boolean = false, val l1: String = "", val l2: String = "")
+
+/** The three levels of one item; any of them may be empty (not published). */
+internal class Series(val months: List<Bar>, val weeks: List<Bar>, val days: List<Bar>, val today: Long, val weekly: Boolean) {
+    fun bars(level: Int) = when (level) { 0 -> months; 1 -> weeks; else -> days }
+    fun has(level: Int) = bars(level).isNotEmpty()
+    val levels get() = (0..2).filter { has(it) }
+    val hasPrev get() = months.any { it.pv != null }
+}
+
+/** Where the chart is: the level, the days shown [a, b), the period that was tapped (light band) and the way back. */
+internal class ChartState(var level: Int, var a: Double, var b: Double, var focus: Pair<Double, Double>? = null) {
+    data class Snap(val level: Int, val a: Double, val b: Double, val focus: Pair<Double, Double>?)
+    val stack = ArrayList<Snap>()
+    fun snap() = Snap(level, a, b, focus)
+    fun set(s: Snap) { level = s.level; a = s.a; b = s.b; focus = s.focus }
+}
+
+internal object SalesChart {
+    const val WEEKS_SHOWN = 10
+    private const val LETTERS = "GFMAMGLASOND"
+    private const val DAYS = "LMMGVSD"
+    val MONTHS_SHORT = listOf("gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic")
+    const val OLD_DAYS = "Vendite al giorno solo delle ultime 13 settimane"
+
+    fun num(v: Double): String = if (v == Math.floor(v)) v.toLong().toString() else String.format(java.util.Locale.ITALY, "%.1f", v)
+
+    private fun date(s: String) = runCatching { LocalDate.parse(s) }.getOrNull()
+    fun mondayOf(d: Long) = LocalDate.ofEpochDay(d).with(DayOfWeek.MONDAY).toEpochDay()
+
+    fun series(info: StoreInfo, today: LocalDate = LocalDate.now()): Series {
+        val t = today.toEpochDay()
+        val pv = info.prev?.takeIf { it.size == 12 }
+        val months = info.months?.takeIf { it.size == 12 }?.let { m ->
+            m.indices.map { i ->
+                val first = today.withDayOfMonth(1).minusMonths((11 - i).toLong())
+                Bar(first.toEpochDay(), first.plusMonths(1).toEpochDay(), m[i], pv?.get(i), i == 11, l1 = LETTERS[first.monthValue - 1].toString())
+            }
+        }.orEmpty()
+        // weeks: every item's (new office program), else the DETERSIVO ones; moved so the last one is this week
+        // (data a week or two old: the newest weeks count 0, as before), too old = none
+        val all = info.salesWeeks != null
+        val list = (if (all) info.salesWeeks else info.weeks).orEmpty()
+        val from = date(if (all) info.salesFrom else info.weeksFrom)
+        val monday = today.with(DayOfWeek.MONDAY)
+        val gap = if (from != null) ChronoUnit.WEEKS.between(from, monday).toInt() else -1
+        if (list.isEmpty() || from == null || gap < 0 || gap > 2) return Series(months, emptyList(), emptyList(), t, info.weeks != null)
+        val wv = (list + List(gap) { 0.0 }).takeLast(list.size)
+        val wf = WeekFields.ISO
+        val weeks = wv.indices.map { k ->
+            val d = monday.minusWeeks((wv.size - 1 - k).toLong())
+            Bar(d.toEpochDay(), d.toEpochDay() + 7, wv[k], cur = k == wv.size - 1, l1 = d.get(wf.weekOfWeekBasedYear()).toString(),
+                l2 = if (d.dayOfMonth <= 7) MONTHS_SHORT[d.monthValue - 1] else "")
+        }
+        // days: from the Monday 12 weeks before `from` to the publishing day; the days after it (not sold yet / not published) empty
+        val dv = info.salesDays.takeIf { all }
+        val days = if (dv == null) emptyList() else {
+            val d0 = from.minusWeeks(12).toEpochDay()
+            (d0 until monday.toEpochDay() + 7).map { d ->
+                val k = (d - d0).toInt()
+                val ld = LocalDate.ofEpochDay(d)
+                Bar(d, d + 1, dv.getOrNull(k) ?: 0.0, cur = d == t, noData = d > t || k >= dv.size,
+                    l1 = DAYS[ld.dayOfWeek.value - 1].toString(), l2 = ld.dayOfMonth.toString())
+            }
+        }
+        return Series(months, weeks, days, t, info.weeks != null)
+    }
+
+    /** Where the chart opens: DETERSIVO on the last 10 weeks, the others on the months. */
+    fun start(s: Series): ChartState? = when {
+        s.weekly && s.has(1) || !s.has(0) && s.has(1) -> lastWeeks(s).let { ChartState(1, it.first, it.second) }
+        s.has(0) -> ChartState(0, s.months.first().s.toDouble(), s.months.last().e.toDouble())
+        else -> null
+    }
+
+    private fun lastWeeks(s: Series): Pair<Double, Double> { val b = s.weeks.last().e.toDouble(); return clamp(s, 1, b - 7 * WEEKS_SHOWN, 7.0 * WEEKS_SHOWN) }
+
+    /** [a, a + w) kept inside the level's bars. */
+    fun clamp(s: Series, level: Int, a: Double, w: Double): Pair<Double, Double> {
+        val bars = s.bars(level)
+        val lo = bars.first().s.toDouble()
+        val hi = bars.last().e.toDouble()
+        if (w >= hi - lo) return lo to lo + w
+        val x = a.coerceIn(lo, hi - w)
+        return x to x + w
+    }
+
+    fun monthWin(s: Series) = s.months.first().s.toDouble() to s.months.last().e.toDouble()
+
+    /** 10 weeks with [center] about in the middle (the newest ones: as far right as they go). */
+    fun weekWin(s: Series, center: Double): Pair<Double, Double> = clamp(s, 1, (mondayOf(center.toLong()) - 28).toDouble(), 7.0 * WEEKS_SHOWN)
+
+    /** The weeks of a month: those whose Thursday is in it (like the ISO weeks). */
+    fun weeksOf(s: Series, m: Bar) = s.weeks.filter { it.s + 3 >= m.s && it.s + 3 < m.e }
+
+    /** Tapping [bar]: the next level, or a short message why not (null, null = nothing to do). */
+    fun drill(s: Series, st: ChartState, bar: Bar): Pair<ChartState.Snap?, String?> = when (st.level) {
+        0 -> {
+            val ws = weeksOf(s, bar)
+            if (ws.isEmpty()) null to (if (s.has(1)) "Vendite settimanali non disponibili per questo mese" else null)
+            else {
+                val w = weekWin(s, (bar.s + bar.e) / 2.0)
+                ChartState.Snap(1, w.first, w.second, ws.first().s.toDouble() to ws.last().e.toDouble()) to null
+            }
+        }
+        1 -> when {
+            bar.s > s.today -> null to null
+            !s.has(2) -> null to "Vendite al giorno non ancora pubblicate"
+            bar.s < s.days.first().s -> null to OLD_DAYS
+            else -> ChartState.Snap(2, bar.s.toDouble(), bar.e.toDouble(), bar.s.toDouble() to bar.e.toDouble()) to null
+        }
+        else -> null to null
+    }
+
+    /** The switch: straight to [level] from where the chart is. */
+    fun jump(s: Series, st: ChartState, level: Int): ChartState.Snap? {
+        if (level == st.level || !s.has(level)) return null
+        return when (level) {
+            0 -> monthWin(s).let { ChartState.Snap(0, it.first, it.second, null) }
+            1 -> if (st.level == 2) {
+                val w = weekWin(s, st.a + 3)
+                ChartState.Snap(1, w.first, w.second, st.a to st.a + 7)
+            } else {
+                // from the months: the weeks of this month
+                val m = s.months.lastOrNull()
+                val ws = if (m != null) weeksOf(s, m) else emptyList()
+                if (ws.isEmpty()) lastWeeks(s).let { ChartState.Snap(1, it.first, it.second, null) }
+                else weekWin(s, (m!!.s + m.e) / 2.0).let { ChartState.Snap(1, it.first, it.second, ws.first().s.toDouble() to ws.last().e.toDouble()) }
+            }
+            else -> {
+                // the week tapped before (the band), else the newest week on screen; never one without days
+                val cur = mondayOf(s.today).toDouble()
+                var ws = if (st.level == 1) (st.focus?.let { it.second - 7 } ?: (mondayOf((st.b - 1).toLong()).toDouble())) else cur
+                ws = min(ws, cur)
+                ws = max(ws, s.days.first().s.toDouble())
+                ChartState.Snap(2, ws, ws + 7, ws to ws + 7)
+            }
+        }
+    }
+
+    /** The header of each level: title, the line under it (left, right). Month's left is the legend (drawn by the card). */
+    fun texts(s: Series, level: Int, a: Double, b: Double): Triple<String, String, String> {
+        fun fmt(d: Long) = LocalDate.ofEpochDay(d)
+        return when (level) {
+            0 -> Triple("Vendite al mese", "", InStore.monthAvg(s.months.map { it.v })?.let { "media ${Math.round(it)} pz" } ?: "")
+            1 -> {
+                val shown = s.weeks.filter { it.s >= a - 0.5 && it.e <= b + 0.5 && !it.cur }
+                val first = fmt(a.toLong())
+                val last = fmt(b.toLong() - 1)
+                val range = if (first.monthValue == last.monthValue) MONTHS_SHORT[first.monthValue - 1]
+                    else "${MONTHS_SHORT[first.monthValue - 1]} – ${MONTHS_SHORT[last.monthValue - 1]}"
+                val avg = if (shown.isEmpty()) "" else "media ${InStore.avgText(shown.sumOf { it.v } / shown.size)} pz"
+                Triple("Vendite alla settimana", "$range ${last.year} · tocca una settimana", avg)
+            }
+            else -> {
+                val d0 = fmt(a.toLong())
+                val d1 = fmt(a.toLong() + 6)
+                val range = if (d0.monthValue == d1.monthValue) "${d0.dayOfMonth}–${d1.dayOfMonth} ${MONTHS_SHORT[d1.monthValue - 1]}"
+                    else "${d0.dayOfMonth} ${MONTHS_SHORT[d0.monthValue - 1]} – ${d1.dayOfMonth} ${MONTHS_SHORT[d1.monthValue - 1]}"
+                val tot = s.days.filter { it.s >= a.toLong() && it.s < a.toLong() + 7 && !it.noData }.sumOf { it.v }
+                Triple("Vendite al giorno", "Sett. ${d0.get(WeekFields.ISO.weekOfWeekBasedYear())} · $range ${d1.year}",
+                    "totale ${num(tot)} pz")
+            }
+        }
+    }
+}
+

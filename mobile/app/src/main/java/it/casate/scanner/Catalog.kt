@@ -59,6 +59,14 @@ data class StoreInfo(
     val weeks: List<Double>? = null,
     /** Monday (yyyy-mm-dd) of the last value of [weeks]. */
     val weeksFrom: String = "",
+    /**
+     * Every item (2026-12-12, the chart month → week → day): pieces sold each week, oldest → the week starting
+     * [salesFrom] (53 weeks: every week of the 12 months), and each day from the Monday 12 weeks before [salesFrom] to
+     * the publishing day ([salesDays], up to 91). null = not published (older office program).
+     */
+    val salesWeeks: List<Double>? = null,
+    val salesDays: List<Double>? = null,
+    val salesFrom: String = "",
 ) {
     /**
      * [weeks] moved so the last one is [today]'s week (data a week or two old: the newest weeks count 0), with the Monday

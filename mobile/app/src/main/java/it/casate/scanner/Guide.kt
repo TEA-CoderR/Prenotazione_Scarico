@@ -19,6 +19,13 @@ object Guide {
     data class Release(val id: String, val title: String, val pages: List<Page>, val bms: Boolean = false)
 
     val RELEASES = listOf(
+        Release("2026-12-12-vendite-zoom", "Vendite: mese, settimana, giorno", listOf(
+            Page("guide_sales_zoom", "Mese → settimana → giorno", listOf(
+                "Tocca un mese: il grafico si apre sulle sue settimane (sotto di loro un fondo azzurro). Tocca una settimana: i suoi 7 giorni.",
+                "Per tornare indietro tocca in alto «Mese», «Sett.» o «Giorno»: vai subito lì. Anche il tasto Indietro torna un passo alla volta.",
+                "Settimane e giorni: scorri il grafico di lato per vedere quelli prima (i giorni una settimana alla volta, solo le ultime 13 settimane). " +
+                    "Il mese ha anche l'anno prima (grigio); settimane e giorni solo quest'anno. DETERSIVI si apre sulle settimane.")),
+        )),
         Release("2026-12-12-continua", "Continua un trasferimento", listOf(
             Page("guide_newtr_continue", "Hai già registrato? Continua", listOf(
                 "In Trasferimenti, sotto «Nuovo trasferimento», c'è l'ultimo trasferimento che hai registrato.",
