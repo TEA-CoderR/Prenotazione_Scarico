@@ -47,7 +47,7 @@ internal fun MainActivity.newTransferCard(v: NMadeView?): View {
     tc.addView(ui.text("I miei trasferimenti", 15f, C.INK, ui.bold).oneLine())
     tc.addView(ui.text(when {
         v == null -> "Fatti da questo negozio"
-        stale > 0 -> "$stale liste da riscaricare per ITO"
+        stale > 0 -> "$stale ${if (stale == 1) "lista" else "liste"} da riscaricare per ITO"
         open > 0 -> "$open in attesa del DDT · ${made.size} negli ultimi 30 giorni"
         else -> "${made.size} negli ultimi 30 giorni"
     }, 12f, if (stale > 0) C.RED_INK else C.MUTED).oneLine(), ui.lp(top = 2))
