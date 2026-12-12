@@ -513,8 +513,24 @@ export const storeTransfer = pgTable("store_transfer", {
   received: jsonb("received").$type<TransferGotLine[] | null>(),
   receivedBy: text("received_by"),
   receivedAt: tstz("received_at"),
+  /** 'program' = sent by the purchasing program; 'scanner' = made on the sending store's scanner (0018). */
+  origin: text("origin").$type<"program" | "scanner">().notNull().default("program"),
+  createdBy: text("created_by"),
   publishedAt: tstz("published_at").notNull().defaultNow(),
   createdAt: tstz("created_at").notNull().defaultNow(),
+  updatedAt: tstz("updated_at").notNull().defaultNow(),
+});
+
+/** One product of a store's «Nuovo trasferimento» draft: pieces per receiving store ("1".."5"). */
+export type TransferDraftLine = { ean: string; code: string; name: string; dept: string; alloc: Record<string, number>; by?: string };
+
+/** The draft of a store-made transfer (0018): one per store, shared by its scanners. */
+export const storeTransferDraft = pgTable("store_transfer_draft", {
+  entityCode: smallint("entity_code")
+    .primaryKey()
+    .references(() => entity.code),
+  lines: jsonb("lines").$type<TransferDraftLine[]>().notNull().default([]),
+  updatedBy: text("updated_by"),
   updatedAt: tstz("updated_at").notNull().defaultNow(),
 });
 
@@ -621,6 +637,9 @@ export const productInfo = pgTable("product_info", {
   upload: text("upload").notNull(),
   dataDate: text("data_date"),
   sales: jsonb("sales").$type<ProductSales>(),
+  /** ERP supplier id (IDFornitore) and the supplier's article code (ArticoloForn), for DDT lists (0018). */
+  supId: text("sup_id").notNull().default(""),
+  supCode: text("sup_code").notNull().default(""),
   salesMonth: text("sales_month"),
   updatedAt: tstz("updated_at").notNull().defaultNow(),
 });

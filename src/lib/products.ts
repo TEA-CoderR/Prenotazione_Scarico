@@ -20,7 +20,7 @@ const sales = z
   .record(z.string().regex(/^\d{1,2}$/), z.object({ m: z.array(qty).min(1).max(36), d30: qty }))
   .nullable()
   .optional();
-/** [ean, code, name, dept, supplier, price, promo, promoEnd, {store: pieces}, {store: {m, d30}}?] */
+/** [ean, code, name, dept, supplier, price, promo, promoEnd, {store: pieces}, {store: {m, d30}}?, [supId, supCode]?] */
 const row = z.tuple([
   z.string().trim().regex(/^\d{1,20}$/),
   z.string().trim().max(40),
@@ -32,6 +32,8 @@ const row = z.tuple([
   z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
   z.record(z.string().regex(/^\d{1,2}$/), qty),
   sales,
+  /** ERP supplier id / supplier's article code (2026-12-12: DDT lists of store-made transfers) */
+  z.tuple([z.string().trim().max(20), z.string().trim().max(60)]).nullable().optional(),
 ]);
 const partSchema = z.object({
   upload: z.string().trim().min(6).max(60),
@@ -62,6 +64,8 @@ export async function putProductsPart(db: Db, raw: unknown, now = new Date()) {
       promo: r[6],
       promoEnd: r[7],
       stock: r[8],
+      supId: r[10]?.[0] ?? "",
+      supCode: r[10]?.[1] ?? "",
       sales: p.salesMonth && r[9] && Object.keys(r[9]).length ? r[9] : null,
       salesMonth: p.salesMonth,
       upload: p.upload,
@@ -83,6 +87,8 @@ export async function putProductsPart(db: Db, raw: unknown, now = new Date()) {
             promo: sql`excluded.promo`,
             promoEnd: sql`excluded.promo_end`,
             stock: sql`excluded.stock`,
+            supId: sql`excluded.sup_id`,
+            supCode: sql`excluded.sup_code`,
             sales: sql`excluded.sales`,
             salesMonth: sql`excluded.sales_month`,
             upload: sql`excluded.upload`,
