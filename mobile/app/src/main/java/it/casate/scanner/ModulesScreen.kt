@@ -168,7 +168,12 @@ internal fun MainActivity.buyTabs(onDet: Boolean): View {
     }
     half(onDet, "DETERSIVI", false) { go(MainActivity.Tab.SCAN) }
     half(!onDet, "Altri fornitori", true) { go(MainActivity.Tab.SUPPLIERS) }
-    return seg
+    // a manager scanner: the store it works for, next to the tabs (two letters: the row is narrow)
+    val chip = storeChip(compact = true) ?: return seg
+    val r = ui.row()
+    r.addView(seg, ui.lp(w = 0, weight = 1f))
+    r.addView(chip)
+    return r
 }
 
 private fun MainActivity.sectionTitle(title: String, right: String = ""): View {
@@ -190,11 +195,13 @@ internal fun MainActivity.homeTab(): View {
 
     // store · date (offline / test only when it is so) · search; the store's name opens the scanner's menu
     val top = ui.row()
-    top.addView(ui.initials(api.counter.ifEmpty { store }, C.BLUE_INK, C.BLUE_SOFT, 44))
+    // a manager scanner (2026-12-12, «方案 A»): violet badge with ⇄, «MARLIA ▾» switches store, «Gestione · Luca · date»
+    top.addView(if (isManager) managerBadge() else ui.initials(api.counter.ifEmpty { store }, C.BLUE_INK, C.BLUE_SOFT, 44))
     val who = ui.col()
     val today = Instant.now().atZone(rome).format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ITALIAN))
-    who.addView(ui.text(store.ifEmpty { "Negozio" }, 22f, C.INK, ui.bold).oneLine())
-    who.addView(ui.text(today.replaceFirstChar { it.uppercase() }, 13f, C.MUTED).oneLine(), ui.lp(top = 1))
+    who.addView(ui.text(store.ifEmpty { "Negozio" } + (if (isManager) " ▾" else ""), 22f, C.INK, ui.bold).oneLine())
+    if (isManager) who.addView(ui.text(managerSubtitle(Instant.now().atZone(rome).format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ITALIAN))), 13f, C.MUTED).oneLine(), ui.lp(top = 1))
+    else who.addView(ui.text(today.replaceFirstChar { it.uppercase() }, 13f, C.MUTED).oneLine(), ui.lp(top = 1))
     top.addView(who, ui.lp(w = 0, weight = 1f, start = 12))
     // search any product by name or code (2026-12-10, the store): next to the name, it no longer covers the last row
     val find = FrameLayout(this)
@@ -207,7 +214,7 @@ internal fun MainActivity.homeTab(): View {
     if (offline) top.addView(ui.pill("Offline", C.AMBER_INK, C.CARD), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
     top.getChildAt(0).contentDescription = "Menu dello scanner"
     ui.tap(top.getChildAt(0), 999) { menu() }
-    ui.tap(who, 8) { menu() }
+    ui.tap(who, 8) { if (isManager) switchSheet() else menu() }
     body.addView(top)
 
     // one tile per module

@@ -274,6 +274,13 @@ internal fun MainActivity.confirmSend(after: () -> Unit) {
     val msg = "${list.ordered.size} articoli · ${list.boxes} colli" + (if (list.urgent > 0) " · ${list.urgent} non in Griglia" else "") +
         (if (v != null) "\nModificabile fino a ${shortDay(v.deadline)}." else "") +
         (if (chk > 0) "\n\n$chk da controllare." else "") + (if (toCount.size > 0) "\n${toCount.size} ancora da contare." else "")
+    // a manager scanner: the store's name in the question and who sends it (2026-12-12: never the wrong store's list)
+    if (isManager) {
+        val st = store
+        ui.ask(if (list.submitted) "Inviare le modifiche di $st?" else "Inviare la lista di $st?", "$msg\n\nInviata a nome di ${api.deviceName}.",
+            "Invia lista di $st", C.BLUE, Icons.SEND) { submit(after) }
+        return
+    }
     ui.ask(if (list.submitted) "Inviare le modifiche all'ufficio acquisti?" else "Inviare la lista all'ufficio acquisti?", msg, "Invia", C.BLUE, Icons.SEND) { submit(after) }
 }
 

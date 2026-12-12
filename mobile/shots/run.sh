@@ -66,6 +66,15 @@ start --es page treceive;   shot 13d-ricevi 5
 start --es page suppliers;  shot 14-altri-fornitori
 start --es page history;    shot 15-ordini-passati
 start --es page volantino;  shot 16-volantino
+# a manager scanner (pairCode GESTIONE, 2026-12-12): choose the store, Oggi, «Cambia negozio», unsent changes, next day
+start --es page mchoose --es pairCode GESTIONE; sleep 6
+start --es page mchoose --es pairCode GESTIONE;  shot 19-gestione-scegli 4
+start --es page mhome --es pairCode GESTIONE;    shot 19b-gestione-oggi 6
+start --es page mswitch --es pairCode GESTIONE;  shot 19c-gestione-cambia 6
+start --es page mlist --es pairCode GESTIONE;    shot 19d-gestione-lista 6
+start --es page mpending --es pairCode GESTIONE; shot 19e-gestione-non-inviate 6
+start --es page mstill --es pairCode GESTIONE;   shot 19f-gestione-ancora-qui 6
+start --es page mhome --es pairCode GESTIONE --es store 0; shot 19g-gestione-bms 6
 # the BMS warehouse scanner (pairCode BMS): its own app (2026-12-11)
 start --es page bms --es pairCode BMS; sleep 6
 start --es page bms --es pairCode BMS;        shot 18-bms-oggi 5

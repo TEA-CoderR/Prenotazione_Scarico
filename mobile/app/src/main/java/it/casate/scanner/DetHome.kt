@@ -233,6 +233,7 @@ internal fun MainActivity.detTabs(on: Int): View {
     top.addView(roundBack("DETERSIVI") { go(MainActivity.Tab.SCAN) }, ui.fixed(40, 40))
     top.addView(ui.iconBadge(Icons.BOTTLE, C.BLUE_SOFT, C.BLUE_INK, 28, 16, 2.2f), LinearLayout.LayoutParams(ui.dp(28), ui.dp(28)).apply { marginStart = ui.dp(10) })
     top.addView(ui.text("DETERSIVI", 12f, C.BLUE_INK, ui.bold).apply { letterSpacing = 0.08f }.oneLine(), ui.lp(w = 0, weight = 1f, start = 8))
+    storeChip()?.let { top.addView(it) }
     c.addView(top)
     val seg = ui.row()
     seg.background = ui.bg(0xFFE9ECF2.toInt(), 14)

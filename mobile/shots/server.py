@@ -222,11 +222,22 @@ class H(BaseHTTPRequestHandler):
     def route(self):
         p = self.path.split("?")[0]
         if p == "/api/scanner/pair":
+            if getattr(self, "body", b"").find(b'"GESTIONE"') >= 0:
+                # a manager scanner: switches between the stores and BMS, no store chosen yet
+                return self.send({"token": "test-token", "device": {"name": "Gestione · Luca", "entityCode": None, "kind": "manager",
+                                                                     "stores": [1, 2, 3, 4, 5, 0], "currentStore": None}})
             if getattr(self, "body", b"").find(b'"BMS"') >= 0:
                 return self.send({"token": "test-token", "device": {"name": "TC22 BMS", "entityCode": 0}})
             return self.send({"token": "test-token", "device": {"name": "TC22 S.FILIPPO", "entityCode": 3}})
         if p == "/api/scanner/bms":
             return self.send(bms())
+        if p == "/api/scanner/stores":
+            def st(code, status="draft", items=0, at=None, pick=0, recv=0):
+                return {"store": code, "list": {"status": status, "items": items, "boxes": items * 2, "submittedAt": at},
+                        "transfers": {"toPick": pick, "toReceive": recv}}
+            return self.send({"current": None, "stores": [
+                st(1, items=12, recv=1), st(2, items=31, pick=2), st(3), st(4, "submitted", 18, iso(NOW - timedelta(days=1))),
+                st(5, items=4), {"store": 0, "bms": {"open": 3, "todo": 41}}]})
         if p.startswith("/api/scanner/bms/"):
             return self.send({"id": 1, "repeated": False, "split": bms()["open"][0]})
         if p == "/api/scanner/catalog":
