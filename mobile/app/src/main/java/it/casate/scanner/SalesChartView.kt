@@ -323,7 +323,8 @@ internal fun MainActivity.salesChart(info: StoreInfo, state: ChartState?, chartH
     val levels = s.levels
     val labels = listOf("Mese", "Sett.", "Giorno")
     val seg = FrameLayout(this)
-    val thumb = View(this).apply { background = ui.bg(C.CARD, 999); elevation = ui.dpf(1.5f) }
+    // no elevation: it would draw the white pill over the selected word (emulator shots of PR #64)
+    val thumb = View(this).apply { background = ui.bg(C.CARD, 999, 0xFFDCE1EA.toInt(), 1) }
     val segRow = ui.row()
     val buttons = HashMap<Int, TextView>()
     lateinit var chart: SalesChartView
