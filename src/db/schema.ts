@@ -276,6 +276,22 @@ export const scannerDevice = pgTable("scanner_device", {
   createdAt: tstz("created_at").notNull().defaultNow(),
   pairedAt: tstz("paired_at"),
   lastSeenAt: tstz("last_seen_at"),
+  /** 0018: 'store' = one store (entityCode); 'manager' = switches between `stores`, now on `currentStore`. */
+  kind: text("kind").$type<"store" | "manager">().notNull().default("store"),
+  stores: smallint("stores").array().notNull().default([]),
+  currentStore: smallint("current_store"),
+  currentSince: tstz("current_since"),
+});
+
+/** 0018: every store switch of a manager scanner. */
+export const scannerSwitch = pgTable("scanner_switch", {
+  id: serial("id").primaryKey(),
+  deviceId: integer("device_id")
+    .notNull()
+    .references(() => scannerDevice.id, { onDelete: "cascade" }),
+  fromStore: smallint("from_store"),
+  toStore: smallint("to_store").notNull(),
+  createdAt: tstz("created_at").notNull().defaultNow(),
 });
 
 export const catalogSnapshot = pgTable("catalog_snapshot", {

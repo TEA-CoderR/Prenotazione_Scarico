@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 import { and, desc, eq, gt, lt, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
-import { catalogPart, catalogSnapshot, scannerDevice } from "@/db/schema";
+import { catalogPart, catalogSnapshot, scannerDevice, scannerSwitch } from "@/db/schema";
 import { BookingError } from "@/lib/booking/errors";
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -24,10 +24,21 @@ export function normCode(code: string): string {
   return code.toUpperCase().replace(/[^0-9A-Z]/g, "");
 }
 
+export type DeviceKind = "store" | "manager";
+/** Codes a manager scanner can be given: the stores 1..5 and BMS (0). */
+export const MANAGER_CODES = [1, 2, 3, 4, 5, 0] as const;
+
 export interface DeviceRow {
   id: number;
   name: string;
+  /** The store the calls count for: a store scanner's own store; a manager scanner's current store (null = not chosen). */
   entityCode: number | null;
+  kind: DeviceKind;
+  /** Manager scanner: the codes it may switch to (empty for a store scanner). */
+  stores: number[];
+  /** Manager scanner: the store it is on now and since when. */
+  currentStore: number | null;
+  currentSince: string | null;
   active: boolean;
   paired: boolean;
   pairExpiresAt: string | null;
@@ -38,7 +49,11 @@ export interface DeviceRow {
 const toRow = (d: typeof scannerDevice.$inferSelect): DeviceRow => ({
   id: d.id,
   name: d.name,
-  entityCode: d.entityCode,
+  entityCode: d.kind === "manager" ? d.currentStore : d.entityCode,
+  kind: d.kind,
+  stores: d.kind === "manager" ? [...d.stores] : [],
+  currentStore: d.kind === "manager" ? d.currentStore : null,
+  currentSince: d.kind === "manager" ? (d.currentSince?.toISOString() ?? null) : null,
   active: d.isActive,
   paired: !!d.tokenHash,
   pairExpiresAt: d.pairExpiresAt?.toISOString() ?? null,
@@ -46,21 +61,32 @@ const toRow = (d: typeof scannerDevice.$inferSelect): DeviceRow => ({
   lastSeenAt: d.lastSeenAt?.toISOString() ?? null,
 });
 
+const codeSchema = z.number().int().min(0).max(99);
 export const deviceSchema = z.object({
   name: z.string().trim().min(1).max(60),
-  entityCode: z.number().int().min(0).max(99).nullable().optional(),
+  entityCode: codeSchema.nullable().optional(),
+  kind: z.enum(["store", "manager"]).optional(),
+  /** Manager scanner: the stores (and BMS = 0) it may switch to; at least one. */
+  stores: z.array(codeSchema).max(20).optional(),
 });
+
+const uniq = (a: number[]) => [...new Set(a)];
 
 /** New device: returns the pairing code (shown once, valid PAIR_DAYS days). */
 export async function createDevice(db: Db, raw: z.input<typeof deviceSchema>, now = new Date()) {
   const parsed = deviceSchema.safeParse(raw);
   if (!parsed.success) throw new BookingError("VALIDATION", z.prettifyError(parsed.error));
+  const manager = parsed.data.kind === "manager";
+  const stores = manager ? uniq(parsed.data.stores ?? []) : [];
+  if (manager && !stores.length) throw new BookingError("VALIDATION", "A manager scanner needs at least one store");
   const code = pairCode();
   const [d] = await db
     .insert(scannerDevice)
     .values({
       name: parsed.data.name,
-      entityCode: parsed.data.entityCode ?? null,
+      entityCode: manager ? null : (parsed.data.entityCode ?? null),
+      kind: manager ? "manager" : "store",
+      stores,
       pairCodeHash: sha(code),
       pairExpiresAt: new Date(now.getTime() + PAIR_DAYS * 86_400_000),
       createdAt: now,
@@ -96,13 +122,28 @@ export async function setActive(db: Db, id: number, active: boolean) {
   return toRow(d);
 }
 
-/** Rename a device and/or move it to another store (the pairing stays valid). */
-export async function updateDevice(db: Db, id: number, raw: { name?: string; entityCode?: number | null }) {
+/**
+ * Rename a device and/or move it to another store (the pairing stays valid). A manager scanner: change the stores it
+ * may switch to (if it is on a store no longer in the list, it has to choose again).
+ */
+export async function updateDevice(db: Db, id: number, raw: { name?: string; entityCode?: number | null; stores?: number[] }) {
   const parsed = deviceSchema.partial().safeParse(raw);
   if (!parsed.success) throw new BookingError("VALIDATION", z.prettifyError(parsed.error));
+  const [cur] = await db.select().from(scannerDevice).where(eq(scannerDevice.id, id));
+  if (!cur) throw new BookingError("NOT_FOUND", "Unknown scanner");
   const set: Partial<typeof scannerDevice.$inferInsert> = {};
   if (parsed.data.name !== undefined) set.name = parsed.data.name;
-  if (parsed.data.entityCode !== undefined) set.entityCode = parsed.data.entityCode;
+  if (cur.kind === "manager") {
+    if (parsed.data.stores !== undefined) {
+      const stores = uniq(parsed.data.stores);
+      if (!stores.length) throw new BookingError("VALIDATION", "A manager scanner needs at least one store");
+      set.stores = stores;
+      if (cur.currentStore != null && !stores.includes(cur.currentStore)) {
+        set.currentStore = null;
+        set.currentSince = null;
+      }
+    }
+  } else if (parsed.data.entityCode !== undefined) set.entityCode = parsed.data.entityCode;
   if (!Object.keys(set).length) throw new BookingError("VALIDATION", "Nothing to change");
   const [d] = await db.update(scannerDevice).set(set).where(eq(scannerDevice.id, id)).returning();
   if (!d) throw new BookingError("NOT_FOUND", "Unknown scanner");
@@ -134,15 +175,57 @@ export async function pair(db: Db, code: string, now = new Date()) {
   return { token, device: toRow(d) };
 }
 
-/** Device side: who is calling (null = unknown / deactivated). Records when it was last seen. */
-export async function deviceFor(db: Db, token: string | null | undefined, now = new Date()) {
+/**
+ * Device side: who is calling (null = unknown / deactivated). Records when it was last seen.
+ * `store` = the store a manager scanner says it is working for (header X-Store): it must be one of its stores
+ * (else FORBIDDEN); a change of store is recorded as a switch. Store scanners ignore it (they have their own store).
+ */
+export async function deviceFor(db: Db, token: string | null | undefined, now = new Date(), store?: number | null) {
   if (!token) return null;
   const [d] = await db
     .update(scannerDevice)
     .set({ lastSeenAt: now })
     .where(and(eq(scannerDevice.tokenHash, sha(token)), eq(scannerDevice.isActive, true)))
     .returning();
-  return d ? toRow(d) : null;
+  if (!d) return null;
+  if (d.kind !== "manager" || store == null || store === d.currentStore) return toRow(d);
+  if (!d.stores.includes(store)) throw new BookingError("FORBIDDEN", "Questo scanner non può lavorare per questo negozio");
+  return toRow(await switchStore(db, d, store, now));
+}
+
+/** A manager scanner moves to another store: kept as current store, and one row in the switch log. */
+async function switchStore(db: Db, d: typeof scannerDevice.$inferSelect, store: number, now: Date) {
+  return db.transaction(async (tx) => {
+    // Only if nobody switched it in the meantime (two calls at once log one switch).
+    const [moved] = await tx
+      .update(scannerDevice)
+      .set({ currentStore: store, currentSince: now })
+      .where(and(eq(scannerDevice.id, d.id), sql`${scannerDevice.currentStore} is not distinct from ${d.currentStore}`))
+      .returning();
+    if (!moved) {
+      const [again] = await tx.select().from(scannerDevice).where(eq(scannerDevice.id, d.id));
+      return again ?? d;
+    }
+    await tx.insert(scannerSwitch).values({ deviceId: d.id, fromStore: d.currentStore, toStore: store, createdAt: now });
+    return moved;
+  });
+}
+
+export interface SwitchRow {
+  at: string;
+  from: number | null;
+  to: number;
+}
+
+/** The last switches of a manager scanner, newest first. */
+export async function listSwitches(db: Db, id: number, limit = 200): Promise<SwitchRow[]> {
+  const rows = await db
+    .select()
+    .from(scannerSwitch)
+    .where(eq(scannerSwitch.deviceId, id))
+    .orderBy(desc(scannerSwitch.createdAt), desc(scannerSwitch.id))
+    .limit(Math.max(1, Math.min(limit, 1000)));
+  return rows.map((r) => ({ at: r.createdAt.toISOString(), from: r.fromStore, to: r.toStore }));
 }
 
 // ------------------------------------------------------------------ catalog
