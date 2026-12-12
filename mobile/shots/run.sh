@@ -35,6 +35,41 @@ start --es page det --es scan 8000000000079; shot 07-scan-solo-urgenze 6
 start --es page det --es scan 8000000000123; shot 08-scan-non-in-griglia 6
 start --es page det --es scan 8051234567890; shot 09-scan-sconosciuto 6
 start --es page instore --es scan 8000000000017; shot 04b-in-negozio 4
+# sales chart month → week → day (2026-12-12): taps found by the views' descriptions (uiautomator), animations off
+ui_bounds() {   # "x1 y1 x2 y2" of the first view with content-desc = $1
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+  adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep "content-desc=\"$1\"" | head -1 \
+    | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/'
+}
+tap_at() {      # tap the view $1 at $2 of its width, in the middle of its height
+  set -- $(ui_bounds "$1") "$2"
+  [ -n "${4:-}" ] && adb shell input tap $(awk -v a="$1" -v c="$3" -v f="$5" 'BEGIN{printf "%d", a + (c - a) * f}') $(( ($2 + $4) / 2 ))
+}
+swipe_on() {    # swipe sideways on the view $1: $2 = left (later) or right (earlier)
+  set -- $(ui_bounds "$1") "$2"
+  [ -n "${4:-}" ] || return 0
+  y=$(( ($2 + $4) / 2 )); l=$(( $1 + ($3 - $1) / 5 )); r=$(( $3 - ($3 - $1) / 5 ))
+  if [ "$5" = left ]; then adb shell input swipe $r $y $l $y 250; else adb shell input swipe $l $y $r $y 250; fi
+}
+start --es page det --es scan 8000000000123; shot 04c-vendite-mese 6
+tap_at Vendite 0.875;              shot 04d-vendite-nov-settimane 2      # November → its weeks (band under them)
+tap_at Vendite 0.45;               shot 04e-vendite-giorni 2             # a week → its 7 days
+swipe_on Vendite right;            shot 04f-vendite-giorni-prima 2       # the week before
+adb shell input keyevent KEYCODE_BACK; shot 04g-indietro-settimane 2     # back key: one step back (to the weeks)
+tap_at "Vendite al mese" 0.5;      shot 04h-pulsante-mese 2              # the switch: straight to the months
+start --es page det --es scan 8000000000017; shot 04i-detersivo-settimane 6   # DETERSIVO opens on the weeks
+tap_at "Vendite al giorno" 0.5;    shot 04j-detersivo-giorni 2           # weeks → this week's days
+tap_at Vendite 0.3;                shot 04k-tocca-giorno-niente 2        # a day: nothing happens
+start --es page instore --es scan 8000000000017; sleep 4; adb shell input swipe 540 1700 540 500 300; shot 04l-in-negozio-vendite 2
+# the same with animations on, as a video (how smooth it is; the emulator draws slower than a real scanner)
+adb shell settings put global animator_duration_scale 1
+start --es page det --es scan 8000000000123; sleep 6
+adb shell screenrecord --time-limit 30 /sdcard/vendite.mp4 & REC=$!
+sleep 1; tap_at Vendite 0.875; sleep 1.5; tap_at Vendite 0.45; sleep 1.5; swipe_on Vendite right; sleep 1.5
+tap_at "Vendite al mese" 0.5; sleep 1.5; tap_at Vendite 0.375; sleep 1.5; adb shell input keyevent KEYCODE_BACK; sleep 2
+wait $REC 2>/dev/null; sleep 1
+adb pull /sdcard/vendite.mp4 "$OUT/04m-vendite-animazione.mp4" > /dev/null 2>&1 || echo "no video"
+adb shell settings put global animator_duration_scale 0
 start --es page list;       shot 10-lista
 start --es page listsearch; sleep 3; adb shell input text DIXAN; shot 10f-lista-cerca 3
 start --es page listclosing; shot 10g-lista-chiude-presto 4
