@@ -68,7 +68,10 @@ def catalog():
         store.append([ean, stock, sold, transit, sugg, round(price * 0.62, 2), price, None, None, pack, 3 if ean == "8000000000093" else 1,
                       1 if ean == "8000000000031" else 0, [[int((TODAY - timedelta(days=9)).strftime("%Y%m%d")), 12, 0, "MELONI", 8]],
                       [round(sold * f) for f in (0.7, 0.8, 0.9, 1.0, 0.8, 1.1, 1.2, 0.9, 1.0, 0.9, 1.0, 0.6)], [["MARLIA", 14], ["FOIANO", 6]], v, [round(sold * 1.9), round(sold * 2.8)],
-                      [round(sold * f) for f in (0.6, 0.7, 0.8, 0.8, 0.7, 0.9, 1.1, 0.8, 0.8, 0.7, 0.9, 1.0)]])
+                      [round(sold * f) for f in (0.6, 0.7, 0.8, 0.8, 0.7, 0.9, 1.1, 0.8, 0.8, 0.7, 0.9, 1.0)],
+                      # weekly sales (DETERSIVO items ordered from the wholesalers): 26 weeks, the last = this week so far
+                      [MONDAY.isoformat(), [max(0, round(sold / 4.3 * (0.6 + 0.8 * ((k * 5 + len(name)) % 7) / 6))) for k in range(25)]
+                       + [round(sold / 4.3 * (TODAY.weekday() + 1) / 7)]] if (g or src) else None])
     return {"id": 77, "week": MONDAY.isoformat(), "publishedAt": iso(NOW - timedelta(hours=3)), "sources": SOURCES, "directs": DIRECTS,
             "items": items, "store": store, "imageUrl": "", "advice": {"horizon": 14, "dataDate": TODAY.isoformat()},
             "volantino": {"name": "VOLANTINO " + VSTART.strftime("%d/%m"), "start": VSTART.isoformat(), "end": VEND.isoformat(), "days": 17, "items": 239},
