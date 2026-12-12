@@ -15,6 +15,8 @@ import java.util.UUID
 private object NtState {
     var draft: NDraft? = null
     var busy = false
+    /** The product window on screen: a new scan closes it (its numbers are already saved) and opens the new product. */
+    var open: Sheet? = null
 }
 
 private fun MainActivity.who(): String = api.counter.trim()
@@ -107,7 +109,8 @@ internal fun MainActivity.showNewTransfer() {
             body.addView(h, ui.lp(top = 20))
             val card = ui.card(20)
             card.setPadding(ui.dp(12), ui.dp(2), ui.dp(12), ui.dp(2))
-            for ((k, l) in d.lines.withIndex()) {
+            // the last scanned on top
+            for ((k, l) in d.lines.asReversed().withIndex()) {
                 if (k > 0) card.addView(ui.divider(64))
                 card.addView(lineRow(d, l))
             }
@@ -156,6 +159,7 @@ private fun MainActivity.lineRow(d: NDraft, l: NLine): View {
     r.addView(ui.photo(l.ean, l.name, 52, C.MUTED), ui.fixed(52, 52))
     val c = ui.col()
     c.addView(ui.text(l.name.ifEmpty { l.ean }, 15f, C.INK, ui.bold).oneLine())
+    c.addView(ui.codeText(listOf(l.code, l.ean).filter { it.isNotEmpty() }.joinToString(" · ")), ui.lp(top = 2))
     val chips = ui.row()
     for (s in NewTransfer.SHOPS) {
         val n = l.alloc[s] ?: 0
@@ -186,6 +190,7 @@ private fun fmt(d: Double) = if (d == Math.floor(d)) d.toLong().toString() else 
 internal fun MainActivity.newTransferScan(raw: String) {
     val ean = Catalog.keys(raw).firstOrNull() ?: raw.trim()
     val d = NtState.draft ?: return toast("Un attimo: carico la bozza")
+    NtState.open?.close()
     allocSheet(ean, d)
 }
 
@@ -246,6 +251,16 @@ private fun MainActivity.openAlloc(ean: String, card: ProductCard?, old: NLine?,
         warn.text = w ?: ""
         warn.visibility = if (w == null) View.GONE else View.VISIBLE
     }
+    // every change is saved by itself (a moment after the last tap): no «Salva»
+    val state = ui.text("", 12f, C.MUTED).apply { gravity = Gravity.CENTER }
+    var saved = HashMap(vals)
+    val saver = Runnable {
+        if (vals == saved) return@Runnable
+        saved = HashMap(vals)
+        state.text = "Salvataggio…"
+        saveLine(ean, code, name, dept, HashMap(vals)) { ok -> state.text = if (ok) "✓ Salvato" else "Non salvato: riprova" }
+    }
+    fun later() { state.text = ""; main.removeCallbacks(saver); main.postDelayed(saver, 700) }
     // the stores
     val h = ui.row()
     h.addView(ui.caption("Dai ai negozi"), ui.lp(w = 0, weight = 1f))
@@ -264,36 +279,40 @@ private fun MainActivity.openAlloc(ean: String, card: ProductCard?, old: NLine?,
         lc.addView(ui.text("ha ${has?.let { fmt(it) } ?: "?"} · venduti ${sold?.let { fmt(it) } ?: "0"}", 12f, C.MUTED).oneLine())
         row.addView(lc, ui.lp(w = 0, weight = 1f))
         val stp = Stepper(ui, { vals[st] ?: 0 }, { n -> vals[st] = n.coerceIn(0, NewTransfer.MAX) }, 0, 44, 20f, "Pezzi per ${Transfers.store(st)}",
-            { tint(); refresh() }, {})
+            { tint(); refresh(); later() }, {})
         row.addView(stp.view, LinearLayout.LayoutParams(ui.dp(150), ui.dp(48)))
         s.body.addView(row, ui.lp(top = 8))
     }
     refresh()
     if (old != null) s.body.addView(ui.ghost("Togli dal trasferimento", C.RED_INK) {
+        main.removeCallbacks(saver)
+        for (k in vals.keys) vals[k] = 0
+        saved = HashMap(vals)
         s.close()
         saveLine(ean, code, name, dept, emptyMap())
     }, ui.lp(top = 10))
-    s.buttons("Salva", C.VIOLET, Icons.CHECK) {
-        val w = NewTransfer.check(mine, vals)
-        if (w != null && vals.values.any { it > NewTransfer.MAX }) return@buttons toast(w)
-        if (w != null) {
-            ui.ask("Più della giacenza?", "$w. Salvo lo stesso?", "Salva", C.VIOLET, Icons.CHECK) { s.close(); saveLine(ean, code, name, dept, vals) }
-            return@buttons
-        }
-        s.close()
-        saveLine(ean, code, name, dept, vals)
+    s.body.addView(state, ui.lp(top = 8))
+    s.buttons("Fatto", C.VIOLET, Icons.CHECK, cancel = null) { s.close() }
+    // closing (or a new scan) writes what is not saved yet
+    s.dialog.setOnDismissListener { if (NtState.open === s) NtState.open = null; main.removeCallbacks(saver); saver.run() }
+    // the scanner's keys go to the page, not to this window (a scan here used to «tap» the photo and zoom it)
+    s.dialog.setOnKeyListener { _, k, ev ->
+        if (k == android.view.KeyEvent.KEYCODE_BACK || k == android.view.KeyEvent.KEYCODE_VOLUME_UP || k == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) false
+        else { dispatchKeyEvent(ev); true }
     }
     s.dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+    NtState.open = s
     s.show()
 }
 
-private fun MainActivity.saveLine(ean: String, code: String, name: String, dept: String, alloc: Map<Int, Int>) {
+private fun MainActivity.saveLine(ean: String, code: String, name: String, dept: String, alloc: Map<Int, Int>, done: ((Boolean) -> Unit)? = null) {
     val by = who().ifEmpty { api.deviceName }.ifEmpty { "Scanner" }.padEnd(2, '.')
     val body = NewTransfer.lineBody(ean, code, name, dept, alloc, by)
     io.execute {
         val r = runCatching { api.putNewLine(body) }
         main.post {
             val e = r.exceptionOrNull()
+            done?.invoke(e == null)
             when {
                 e == null -> NtPage.reload?.invoke()
                 e is ApiError && e.status == 401 -> unpaired()
