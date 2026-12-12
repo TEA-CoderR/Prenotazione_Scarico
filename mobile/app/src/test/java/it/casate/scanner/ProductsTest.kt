@@ -27,6 +27,14 @@ class ProductsTest {
     }
 
     @Test
+    fun piecesPerBoxAreReadAndZeroIsUnknown() {
+        assertEquals(12.0, Products.parse(JSONObject("""{"ean":"1","stock":[],"pack":12}""")).pack!!, 0.0)
+        assertNull(Products.parse(JSONObject("""{"ean":"1","stock":[],"pack":0}""")).pack)
+        assertNull(Products.parse(JSONObject("""{"ean":"1","stock":[],"pack":null}""")).pack)
+        assertNull(Products.parse(JSONObject("""{"ean":"1","stock":[]}""")).pack)
+    }
+
+    @Test
     fun thisStoreInfoFromTheSales() {
         val c = Products.parse(JSONObject(json))
         val i = Products.storeInfo(c, YearMonth.of(2026, 12))!!

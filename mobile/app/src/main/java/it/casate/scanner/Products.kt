@@ -9,7 +9,9 @@ data class StoreQty(val code: Int, val name: String, val qty: Double, val mine: 
 data class StoreSales(val code: Int, val name: String, val months: List<Double>, val d30: Double, val mine: Boolean)
 data class ProductCard(val ean: String, val code: String, val name: String, val dept: String, val supplier: String,
                        val price: Double?, val promo: Double?, val promoEnd: String?, val stock: List<StoreQty>, val dataDate: String?,
-                       val sales: List<StoreSales> = emptyList(), val salesMonth: String? = null)
+                       val sales: List<StoreSales> = emptyList(), val salesMonth: String? = null,
+                       /** pieces per box published by the office (null = not known) */
+                       val pack: Double? = null)
 
 object Products {
     private fun dbl(o: JSONObject, k: String): Double? = if (o.isNull(k) || !o.has(k)) null else o.optDouble(k).takeIf { !it.isNaN() }
@@ -26,7 +28,8 @@ object Products {
         }
         return ProductCard(o.optString("ean"), o.optString("code"), o.optString("name"), o.optString("dept"), o.optString("supplier"),
             dbl(o, "price"), dbl(o, "promo"), o.optString("promoEnd").ifEmpty { null }, st, o.optString("dataDate").ifEmpty { null },
-            sales, if (o.isNull("salesMonth")) null else o.optString("salesMonth").ifEmpty { null })
+            sales, if (o.isNull("salesMonth")) null else o.optString("salesMonth").ifEmpty { null },
+            dbl(o, "pack")?.takeIf { it > 0 })
     }
 
     /**

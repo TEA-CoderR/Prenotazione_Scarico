@@ -27,7 +27,8 @@ object Guide {
             Page("guide_newtr_alloc", "Dividi tra i negozi", listOf(
                 "In alto quanto resta in questo negozio: cambia mentre dividi.",
                 "Per ogni negozio la sua giacenza e le vendite degli ultimi 30 giorni; con − e + (o toccando il numero) scegli quanti pezzi.",
-                "Ogni numero si salva da solo, non serve un pulsante: la bozza resta sul server, anche se chiudi lo scanner o lo continua un collega. Leggi subito il prossimo articolo: si apre lui.")),
+                "Ogni numero si salva da solo, non serve un pulsante. Leggi subito il prossimo articolo: si apre lui, anche il terzo, il quarto…",
+                "Collo: quanti pezzi ci sono in una confezione (— = non scritto nel gestionale); sotto ogni negozio vedi quanti colli gli dai.")),
         )),
         Release("2026-12-12-bms", "Distribuzione BMS", listOf(
             Page("guide_bms_oggi", "Gli ordini da distribuire", listOf(

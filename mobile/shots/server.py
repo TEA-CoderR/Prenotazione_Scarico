@@ -259,7 +259,7 @@ class H(BaseHTTPRequestHandler):
             if "ean=8003670000015" in self.path:
                 return self.send(other_product())
             return self.send({"salesMonth": TODAY.strftime("%Y-%m"), "sales": product_sales([14, 30, 9, 6, 2], [True, False, False, False, False]),
-                              "ean": "8000000000017", "code": "173783", "name": "SVELTO PIATTI LIMONE 1L", "dept": "DETERSIVI", "supplier": "MEGA CASH",
+                              "ean": "8000000000017", "code": "173783", "name": "SVELTO PIATTI LIMONE 1L", "dept": "DETERSIVI", "supplier": "MEGA CASH", "pack": 12,
                               "price": 2.49, "promo": 1.99, "promoEnd": (TODAY + timedelta(days=6)).isoformat(), "dataDate": (TODAY - timedelta(days=1)).isoformat(),
                               "stock": [{"code": 3, "name": "SAN FILIPPO", "qty": 14, "mine": True}, {"code": 0, "name": "BMS", "qty": 120, "mine": False},
                                         {"code": 1, "name": "FOIANO", "qty": 6, "mine": False}, {"code": 2, "name": "MARLIA", "qty": 0, "mine": False},

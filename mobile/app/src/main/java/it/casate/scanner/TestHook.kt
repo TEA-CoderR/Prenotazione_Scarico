@@ -28,7 +28,8 @@ internal fun MainActivity.testHook(i: Intent?) {
             // «Nuovo trasferimento» (+scan = opens the product with a stepper per store; open register = «Registra»)
             "newtr" -> {
                 tab = MainActivity.Tab.HOME; render(); showNewTransfer()
-                scan?.let { e -> main.postDelayed({ onScan(e) }, 1500) }
+                // scan = one barcode or several (comma): read one after the other, 3 s apart
+                scan?.split(',')?.forEachIndexed { k, e -> main.postDelayed({ onScan(e.trim()) }, 1500L + 3000L * k) }
                 if (TestHook.open == "register") main.postDelayed({ testRegister() }, 1500)
                 return
             }
