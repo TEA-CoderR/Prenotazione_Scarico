@@ -60,6 +60,7 @@ object Icons {
     val LEAFLET = spec("M4 5h16v14H4zM4 10h16")
     val CALENDAR = spec("M4 6h16v14H4zM4 10h16M8 3v5M16 3v5")
     val FILE = spec("M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6")
+    val EDIT = spec("M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4")
 
     /** A small SVG path reader: M L H V C Z (absolute and relative). Enough for line icons. */
     fun parse(d: String, p: Path = Path()): Path {

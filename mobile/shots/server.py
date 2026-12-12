@@ -120,6 +120,26 @@ def new_draft():
         {"ean": "8000000000031", "code": "192671", "name": "STENDINO JOLLY SILVER MT.18", "dept": "CASA", "alloc": {"2": 8, "4": 10}, "by": "Marco", "stock": 15}]}
 
 
+def made():
+    """«I miei trasferimenti» of S.FILIPPO: Marco's draft, Anna's, a change being made; three registrations"""
+    def st(i, to, step, n, pz, stale=False, ddt=None):
+        return {"id": i, "to": to, "step": step, "articles": n, "pieces": pz, "ddt": ddt, "stale": stale, "listedAt": None}
+    def d(i, name, owner, mine, n, pz, stores, edits=None, joined=False, deleted=None):
+        return {"id": i, "name": name, "owner": owner, "mine": mine, "joined": joined, "free": False, "edits": edits, "articles": n,
+                "pieces": pz, "stores": stores, "updatedBy": owner, "updatedAt": iso(NOW - timedelta(minutes=20)), "deletedAt": deleted}
+    return {"store": 3,
+            "drafts": [d(41, "Riordino Natale", "Marco", True, 3, 40, [2, 4]), d(42, "", "Anna", False, 5, 32, [1, 5])],
+            "made": [
+                {"key": "APP-3-k1-", "name": "Scaffale candele", "by": "Ronaldo", "at": iso(NOW - timedelta(hours=2)), "changedAt": iso(NOW - timedelta(minutes=30)),
+                 "pieces": 205, "stores": [st(51, 1, "ddt", 23, 165, stale=True), st(52, 2, "ddt", 9, 40)], "locked": None, "editing": None},
+                {"key": "APP-3-k2-", "name": "", "by": "Marco", "at": iso(NOW - timedelta(days=1, hours=3)), "changedAt": None,
+                 "pieces": 64, "stores": [st(53, 4, "shipped", 6, 30, ddt="2603/112"), st(54, 5, "received", 4, 34)],
+                 "locked": "Il negozio 5 ha già il DDT o la merce: fai un trasferimento nuovo", "editing": None},
+                {"key": "APP-3-k3-", "name": "Detersivi in eccesso", "by": "Anna", "at": iso(NOW - timedelta(days=3)), "changedAt": None,
+                 "pieces": 18, "stores": [st(55, 2, "received", 3, 18), st(56, 4, "cancelled", 0, 0)], "locked": "Il negozio 2 ha già il DDT o la merce: fai un trasferimento nuovo", "editing": None}],
+            "deleted": [d(40, "Prova", "Marco", True, 1, 2, [2], deleted=iso(NOW - timedelta(days=1)))]}
+
+
 def transfers():
     def L(pairs):
         dept = {e: d for (e, _n, _g, _s, _sb, _sn, _d, _p, d, *_r) in ITEMS}
@@ -250,8 +270,18 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/scanner/history":
             v = list_view()
             return self.send({"lists": [v["previous"]]})
+        if p == "/api/scanner/transfers/made":
+            return self.send(made() if self.command == "GET" else {"id": 41})
+        if p.startswith("/api/scanner/transfers/made/"):
+            return self.send({"id": 43, "ok": True})
         if p == "/api/scanner/transfers/draft":
-            return self.send(new_draft())
+            d = new_draft()
+            if "id=43" in self.path:      # a «Modifica» of «Scaffale candele»
+                d.update({"id": 43, "name": "Scaffale candele", "mine": True, "owner": "Marco",
+                          "editing": {"at": iso(NOW - timedelta(hours=2)), "by": "Ronaldo", "stores": [2, 4], "pieces": 205, "locked": None, "listed": True}})
+            else:
+                d.update({"id": 41, "name": "Riordino Natale", "mine": True, "owner": "Marco", "editing": None})
+            return self.send(d)
         if p == "/api/scanner/transfers/draft/submit":
             return self.send({"transfers": [{"id": 31, "to": 2}, {"id": 32, "to": 4}], "repeated": False})
         if p == "/api/scanner/transfers":

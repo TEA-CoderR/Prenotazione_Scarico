@@ -183,8 +183,8 @@ internal fun MainActivity.showTransfers() {
     showFull(root, dark = false) { render() }
     io.execute {
         val r = runCatching { api.fetchTransfers() }
-        // the store's own draft («Nuovo trasferimento»); an older server without it just shows the button
-        val d = if (r.isSuccess) runCatching { api.fetchNewDraft() }.getOrNull() else null
+        // «Nuovo trasferimento»: the drafts being made here and «I miei trasferimenti» (an older server: just the button)
+        val d = if (r.isSuccess) runCatching { api.fetchMade() }.getOrNull() else null
         main.post {
             val e = r.exceptionOrNull()
             if (e is ApiError && e.status == 401) return@post unpaired()

@@ -218,15 +218,32 @@ class Api(private val ctx: Context) {
     fun pickTransfer(id: Int, body: JSONObject) { request("POST", "/api/scanner/transfers/$id/pick", body) }
     fun receiveTransfer(id: Int, body: JSONObject) { request("POST", "/api/scanner/transfers/$id/receive", body) }
     // ---- «Nuovo trasferimento» (NewTransfer.kt / NewTransferScreen.kt): the store's draft on the server
-    fun fetchNewDraft(): NDraft = NewTransfer.parse(JSONObject(request("GET", "/api/scanner/transfers/draft").second))
+    /** id null = this scanner's newest draft */
+    fun fetchNewDraft(id: Int? = null): NDraft =
+        NewTransfer.parse(JSONObject(request("GET", "/api/scanner/transfers/draft" + (id?.let { "?id=$it" } ?: "")).second))
     fun putNewLine(body: JSONObject) { request("PUT", "/api/scanner/transfers/draft", body) }
-    fun clearNewDraft() { request("DELETE", "/api/scanner/transfers/draft") }
-    /** «Continua»: the last registration back into the draft */
-    fun reopenNewDraft(by: String) { request("POST", "/api/scanner/transfers/draft/reopen", JSONObject().put("by", by)) }
-    /** → how many transfers were written */
-    fun submitNewDraft(key: String, by: String): Int =
-        JSONObject(request("POST", "/api/scanner/transfers/draft/submit", JSONObject().put("key", key).put("by", by)).second)
+    /** Throws a draft away (kept 7 days); another scanner's draft: this scanner stops working on it. */
+    fun clearNewDraft(id: Int?) { request("DELETE", "/api/scanner/transfers/draft" + (id?.let { "?id=$it" } ?: "")) }
+    /** → how many transfers were written (or updated); asNew = a «Modifica» whose registration is locked, saved as new */
+    fun submitNewDraft(key: String, by: String, id: Int?, asNew: Boolean = false): Int =
+        JSONObject(request("POST", "/api/scanner/transfers/draft/submit", JSONObject().put("key", key).put("by", by)
+            .apply { if (id != null) put("draft", id); if (asNew) put("asNew", true) }).second)
             .optJSONArray("transfers")?.length() ?: 0
+    // «I miei trasferimenti»: drafts of the store's scanners, registrations with each store's step, thrown away
+    fun fetchMade(): NMadeView = NewTransfer.parseMade(JSONObject(request("GET", "/api/scanner/transfers/made").second))
+    /** «Nuovo trasferimento» → the new draft's id */
+    fun newDraft(by: String, name: String): Int =
+        JSONObject(request("POST", "/api/scanner/transfers/made", JSONObject().put("by", by).put("name", name)).second).optInt("id")
+    fun joinDraft(id: Int) { request("POST", "/api/scanner/transfers/made/join", JSONObject().put("draft", id)) }
+    fun restoreDraft(id: Int) { request("POST", "/api/scanner/transfers/made/restore", JSONObject().put("draft", id)) }
+    fun renameDraft(id: Int, name: String) { request("POST", "/api/scanner/transfers/made/name", JSONObject().put("draft", id).put("name", name)) }
+    /** «Modifica» a registration → the draft that changes it */
+    fun editMade(key: String, by: String): Int =
+        JSONObject(request("POST", "/api/scanner/transfers/made/edit", JSONObject().put("key", key).put("by", by)).second).optInt("id")
+    /** «Nuovo trasferimento»: changes not sent yet (no Wi-Fi), JSON array of PUT bodies (NewTransferScreen.Pending) */
+    var pendingLines: String
+        get() = prefs.getString("new_transfer_pending", null) ?: "[]"
+        set(v) = prefs.edit().putString("new_transfer_pending", v).apply()
     /** The key of a «Registra» not confirmed yet (a retry after bad Wi-Fi must not write twice). */
     var newDraftKey: String?
         get() = prefs.getString("new_transfer_key", null)
