@@ -221,6 +221,8 @@ class Api(private val ctx: Context) {
     fun fetchNewDraft(): NDraft = NewTransfer.parse(JSONObject(request("GET", "/api/scanner/transfers/draft").second))
     fun putNewLine(body: JSONObject) { request("PUT", "/api/scanner/transfers/draft", body) }
     fun clearNewDraft() { request("DELETE", "/api/scanner/transfers/draft") }
+    /** «Continua»: the last registration back into the draft */
+    fun reopenNewDraft(by: String) { request("POST", "/api/scanner/transfers/draft/reopen", JSONObject().put("by", by)) }
     /** → how many transfers were written */
     fun submitNewDraft(key: String, by: String): Int =
         JSONObject(request("POST", "/api/scanner/transfers/draft/submit", JSONObject().put("key", key).put("by", by)).second)
