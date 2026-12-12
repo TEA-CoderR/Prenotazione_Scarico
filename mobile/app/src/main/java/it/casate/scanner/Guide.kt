@@ -26,12 +26,17 @@ object Guide {
                 "Settimane e giorni: scorri il grafico di lato per vedere quelli prima (i giorni una settimana alla volta, solo le ultime 13 settimane). " +
                     "Il mese ha anche l'anno prima (grigio); settimane e giorni solo quest'anno. DETERSIVI si apre sulle settimane.")),
         )),
-        Release("2026-12-12-continua", "Continua un trasferimento", listOf(
-            Page("guide_newtr_continue", "Hai già registrato? Continua", listOf(
-                "In Trasferimenti, sotto «Nuovo trasferimento», c'è l'ultimo trasferimento che hai registrato.",
-                "«Continua»: i suoi articoli tornano nella bozza. Cambia i pezzi, leggi altri articoli, anche per un altro negozio.",
-                "In basso «Aggiorna»: si aggiornano gli stessi trasferimenti, non se ne crea uno nuovo. Se la lista era già scaricata per ITO, riscaricala. " +
-                    "Quando un negozio ha già ricevuto la merce non si può più continuare: fai un trasferimento nuovo.")),
+        Release("2026-12-13-miei-trasf", "I miei trasferimenti", listOf(
+            Page("guide_newtr_continue", "Ognuno il suo trasferimento", listOf(
+                "«Nuovo trasferimento»: scrivi chi lo fa e, se vuoi, un nome. È tuo: gli altri scanner non ci aggiungono niente e non lo possono buttare via.",
+                "Sotto vedi quelli in corso del negozio, con il nome di chi li fa. Per aiutare un collega: tocca il suo e «Lavora insieme».",
+                "«I miei trasferimenti»: tutto quello registrato negli ultimi 30 giorni, negozio per negozio: Da fare DDT, Partito, Ricevuto. " +
+                    "Rosso «Lista da riscaricare»: è cambiato dopo che hai scaricato la lista per ITO.")),
+            Page("guide_newtr_edit", "Modificare un trasferimento", listOf(
+                "In «I miei trasferimenti» tocca un trasferimento e «Modifica»: si apre con gli stessi articoli, cambi i pezzi o ne aggiungi.",
+                "Finché non tocchi «Aggiorna» vale quello registrato (liste, DDT). «Lascia perdere la modifica»: non cambia niente.",
+                "Quando un negozio ha già la merce o il DDT non si può più modificare: registralo come trasferimento nuovo.",
+                "Senza Wi-Fi i pezzi restano sullo scanner e partono da soli appena c'è la connessione.")),
         )),
         Release("2026-12-12-nuovo-trasf", "Nuovo trasferimento", listOf(
             Page("guide_newtr_main", "Fai tu un trasferimento", listOf(

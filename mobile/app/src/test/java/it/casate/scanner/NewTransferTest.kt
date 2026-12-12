@@ -27,12 +27,31 @@ class NewTransferTest {
     }
 
     @Test
-    fun readsTheRegistrationToContinue() {
-        val d = NewTransfer.parse(JSONObject("""{"store":3,"lines":[],"editing":null,
-            "last":{"at":"2026-12-12T16:04:00.000Z","by":"Ronaldo","stores":[1,2],"pieces":165}}"""))
-        assertNull(d.editing)
-        assertEquals(NReg(1797091440000L, "Ronaldo", listOf(1, 2), 165), d.last)
-        assertNull(NewTransfer.parse(JSONObject(json)).last)   // an older server: nothing to continue
+    fun readsADraftThatChangesARegistration() {
+        val d = NewTransfer.parse(JSONObject("""{"store":3,"id":43,"name":"Scaffale candele","owner":"Anna","mine":false,"lines":[],
+            "editing":{"at":"2026-12-12T16:04:00.000Z","by":"Ronaldo","stores":[1,2],"pieces":205,"locked":null,"listed":true}}"""))
+        assertEquals(43, d.id)
+        assertEquals(false, d.mine)
+        assertEquals(NEdit(1797091440000L, "Ronaldo", listOf(1, 2), 205, null, true), d.editing)
+        assertNull(NewTransfer.parse(JSONObject(json)).id)      // an older server: this scanner's draft
+    }
+
+    @Test
+    fun readsMyTransfersWithEachStoresStep() {
+        val v = NewTransfer.parseMade(JSONObject("""{"store":3,
+            "drafts":[{"id":41,"name":"","owner":"Anna","mine":false,"joined":false,"free":false,"edits":null,"articles":5,"pieces":32,"stores":[1,5],
+                       "updatedAt":"2026-12-12T16:04:00.000Z","deletedAt":null}],
+            "made":[{"key":"APP-3-k1-","name":"Scaffale candele","by":"Ronaldo","at":"2026-12-12T16:04:00.000Z","changedAt":null,"pieces":205,
+                     "stores":[{"id":51,"to":1,"step":"ddt","articles":23,"pieces":165,"ddt":null,"stale":true},
+                               {"id":52,"to":2,"step":"received","articles":9,"pieces":40,"ddt":"2603/1","stale":false}],
+                     "locked":"Il negozio 2 ha già il DDT o la merce","editing":{"draft":43,"owner":"Anna","mine":false}}],
+            "deleted":[]}"""))
+        assertEquals(listOf(1, 5), v.drafts[0].stores)
+        val m = v.made[0]
+        assertEquals("Lista da riscaricare", NewTransfer.step(m.stores[0]).first)
+        assertEquals("Ricevuto", NewTransfer.step(m.stores[1]).first)
+        assertEquals(NMadeEdit(43, "Anna", false), m.editing)
+        assertTrue(m.locked!!.startsWith("Il negozio 2"))
     }
 
     @Test
