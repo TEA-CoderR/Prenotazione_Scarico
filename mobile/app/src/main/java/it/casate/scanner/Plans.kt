@@ -177,6 +177,21 @@ object InStore {
         val m = months?.dropLast(1)?.takeIf { it.isNotEmpty() } ?: return null
         return m.sum() / m.size
     }
+
+    /**
+     * Average pieces a week: the finished weeks from the first one with a sale (a product that came in two months ago
+     * is not averaged over half a year of zeros); this week left out (not finished). null = no finished week sold.
+     */
+    /** An average for the header: one decimal under 10 (a week sells «0,7», not «1»), whole above. */
+    fun avgText(v: Double): String =
+        if (v >= 10 || Math.round(v * 10) % 10 == 0L) Math.round(v).toString() else String.format(java.util.Locale.ITALY, "%.1f", v)
+
+    fun weekAvg(weeks: List<Double>?): Double? {
+        val w = weeks?.dropLast(1) ?: return null
+        val first = w.indexOfFirst { it > 0 }.takeIf { it >= 0 } ?: return null
+        val used = w.drop(first)
+        return used.sum() / used.size
+    }
 }
 
 /** The search of a list page (Volantino, Lista, Ordini passati, Richieste): what a line is found by. */

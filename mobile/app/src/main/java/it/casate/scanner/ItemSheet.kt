@@ -205,17 +205,24 @@ internal fun MainActivity.showItem() {
     }
     if (Requests.eligible(v)) requestBlock(body, target)
 
-    // sales per month + the last delivery (what used to be one tap away)
+    // sales per week (DETERSIVO: ordered once a week, 2026-12-12) or per month + the last delivery (what used to be one tap away)
     val months = info?.months
-    if (info != null && months != null && months.size == 12) {
+    val weeks = info?.weeksNow()
+    if (info != null && (weeks != null || (months != null && months.size == 12))) {
         val sc = ui.card(18)
         sc.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(10))
+        val pk = pack
+        val open = { inStoreFromSheet(p, target, name, info, pk) }
         val h = ui.row()
-        h.addView(ui.caption("Vendite al mese"), ui.lp(w = 0, weight = 1f))
-        InStore.monthAvg(months)?.let { h.addView(ui.text("media ${n(Math.round(it).toDouble())} pz", 12f, C.MUTED)) }
+        h.addView(ui.caption(if (weeks != null) "Vendite alla settimana" else "Vendite al mese"), ui.lp(w = 0, weight = 1f))
+        (if (weeks != null) InStore.weekAvg(weeks.first) else InStore.monthAvg(months))?.let {
+            h.addView(ui.text("media ${if (weeks != null) InStore.avgText(it) else n(Math.round(it).toDouble())} pz", 12f, C.MUTED))
+        }
         sc.addView(h)
         val pv = info.prev
-        if (pv != null) {
+        if (weeks != null) {
+            sc.addView(weekBars(weeks.first, weeks.second, 96, onTap = open), ui.lp(top = 6))
+        } else if (pv != null) {
             // legend: grey = the same months one year earlier, blue = the last 12 months
             val lg = ui.row()
             fun key(color: Int, label: String) {
@@ -229,7 +236,7 @@ internal fun MainActivity.showItem() {
             key(0xFF8FA8F0.toInt(), "Ultimi 12 mesi")
             sc.addView(lg, ui.lp(top = 4))
         }
-        sc.addView(monthBars(months, if (pv != null) 100 else 84, pv), ui.lp(top = 6))
+        if (weeks == null) sc.addView(monthBars(months!!, if (pv != null) 100 else 84, pv), ui.lp(top = 6))
         val a = info.arrivals.firstOrNull()
         if (a != null) {
             sc.addView(View(this).apply { setBackgroundColor(C.LINE) }, ui.lp(h = 1, top = 8))
@@ -239,8 +246,7 @@ internal fun MainActivity.showItem() {
                 ui.lp(w = 0, weight = 1f, start = 8))
             sc.addView(r, ui.lp(top = 8))
         }
-        val pk = pack
-        ui.tap(sc, 18) { inStoreFromSheet(p, target, name, info, pk) }
+        ui.tap(sc, 18) { open() }
         body.addView(sc, ui.lp(top = 8))
     }
     lastWeekLine(target)?.let { body.addView(it, ui.lp(top = 12)) }
