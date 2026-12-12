@@ -14,7 +14,7 @@ package it.casate.scanner
  *   7. Oggi → «press back again to exit»; a second press within [ExitGuard.WINDOW_MS] leaves the app
  * Not paired yet (pairing page): back leaves the app.
  */
-object Back {
+internal object Back {
     enum class Action { CLOSE_SHEET, PAGE_BACK, LEAVE, FINDER, SEARCH_EXIT, HISTORY_BACK, TO_BUYING, TO_HOME, ASK_EXIT }
 
     fun resolve(
