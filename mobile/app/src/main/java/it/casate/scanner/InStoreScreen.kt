@@ -240,6 +240,9 @@ internal fun MainActivity.weekBars(weeks: List<Double>, mondays: List<java.time.
         isHorizontalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
         isFillViewport = true
+        // the scanner's keys move the focus: no grey focus box over the chart (2026-12-12 screenshots)
+        isFocusable = false
+        defaultFocusHighlightEnabled = false
         addView(inner)
     }
     val colW = ui.dp(28)
