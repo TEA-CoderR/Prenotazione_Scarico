@@ -37,6 +37,11 @@ interface Transfer {
   receivedBy: string | null;
   receivedAt: string | null;
   ddtRows: number;
+  /** the store changed it on the scanner after the list was downloaded */
+  stale?: boolean;
+  listedAt?: string | null;
+  /** someone is changing it on the scanner («Modifica»): valid as it is until «Aggiorna» */
+  editingBy?: string | null;
 }
 interface Data {
   store: number;
@@ -181,7 +186,17 @@ function TransferCard({ t, out }: { t: Transfer; out: boolean }) {
           )}
         </div>
       </div>
-      {canDdt && !t.ddt && (
+      {out && t.stale && (
+        <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-800 dark:bg-red-950/50 dark:text-red-100">
+          Cambiato sullo scanner dopo che hai scaricato la lista ({dateTime(t.listedAt ?? null)}): scaricala di nuovo e rifai l&apos;import in ITO.
+        </p>
+      )}
+      {out && t.editingBy && (
+        <p className="mt-3 rounded-lg bg-violet-50 px-3 py-2 text-sm text-violet-900 dark:bg-violet-950/50 dark:text-violet-100">
+          {t.editingBy} lo sta modificando sullo scanner: vale così finché non tocca «Aggiorna».
+        </p>
+      )}
+      {canDdt && !t.ddt && !t.stale && (
         <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/50 dark:text-amber-100">
           Importa la lista in ITO e fai il DDT da {t.fromName} a {t.toName}: il DDT va con la merce.
         </p>
