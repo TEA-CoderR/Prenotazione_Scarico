@@ -112,11 +112,10 @@ describe.skipIf(!url)("store-made transfers (PostgreSQL)", () => {
     await setDraftLine(db, filippo, { ean: ACE, code: "1001", name: "ACE", alloc: { "2": 5 }, by: "Marco" }, NOW);
     const r = await submitDraft(db, filippo, { key: "k-abcdefgh", by: "Marco" }, NOW);
     await publishTransfers(db, { seen: 999, transfers: [], allowEmpty: true }, NOW);
-    let t = (await scannerTransfers(db, marlia, NOW)).in[0];
+    const t = (await scannerTransfers(db, marlia, NOW)).in[0];
     expect(t.id).toBe(r.transfers[0].id);
     await receiveTransfer(db, marlia, t.id, { key: "rcv-abcdefgh", by: "Lucia" }, NOW);
     const done = (await scannerTransfers(db, marlia, NOW)).done;
-    t = done.find((x) => x.id === r.transfers[0].id)!;
-    expect(t.status).toBe("closed");
+    expect(done.find((x) => x.id === r.transfers[0].id)!.status).toBe("closed");
   });
 });
