@@ -45,6 +45,13 @@ describe.skipIf(!url)("scanner product card (PostgreSQL)", () => {
     expect(p!.stock[0].name).toBe("SAN FILIPPO");
   });
 
+  it("keeps the pieces per box when the program sends them (12th item)", async () => {
+    const base = ["8001090000200", "4471", "SCOTTEX 4 ROT", "CARTA", "MEGA", 3.5, null, null, { "3": 40 }, null];
+    await putProductsPart(db, { upload: "up-000003", part: 0, parts: 1, rows: [[...base, ["12", "SC4"], 12], [...base.slice(0, 1).map(() => "8001090000217"), ...base.slice(1), null, 0]] });
+    expect((await productCard(db, "8001090000200", 3))!.pack).toBe(12);
+    expect((await productCard(db, "8001090000217", 3))!.pack).toBeNull(); // 0 = not known
+  });
+
   it("keeps the monthly sales of every store when the program sends them", async () => {
     const months = (n: number) => ({ m: [...Array(23).fill(0), n], d30: n + 1 });
     await putProductsPart(db, {

@@ -640,6 +640,8 @@ export const productInfo = pgTable("product_info", {
   /** ERP supplier id (IDFornitore) and the supplier's article code (ArticoloForn), for DDT lists (0018). */
   supId: text("sup_id").notNull().default(""),
   supCode: text("sup_code").notNull().default(""),
+  /** pieces per box in the ERP (qtasmallbox), shown on the scanner (0019); null = not published */
+  pack: numeric("pack", { precision: 10, scale: 2, mode: "number" }),
   salesMonth: text("sales_month"),
   updatedAt: tstz("updated_at").notNull().defaultNow(),
 });

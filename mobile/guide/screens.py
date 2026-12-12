@@ -521,18 +521,23 @@ SCREENS["guide_newtr_main"] = (
 )
 
 SCREENS["guide_newtr_alloc"] = (
-    '<div style="position:absolute;inset:0;background:rgba(11,18,32,.45)"></div>'
-    '<div style="position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:22px 22px 0 0;padding:16px 14px 12px">'
-    '<div style="display:flex;gap:10px;align-items:center"><div class="ph">VI</div><div class="grow"><div class="nm">VIT BOBINA DOPPIA CASA LAVORO</div>'
-    '<div class="sb">198486 · 8001090213465</div></div></div>'
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">Nuovo trasferimento</div>'
+    '<div class="s">Da S.FILIPPO · leggi il prossimo articolo</div></div></div>'
+    '<div style="padding:10px 14px 70px">'
+    '<div style="background:#fff;border:1px solid #E1E6EF;border-radius:18px;padding:12px">'
+    '<div style="display:flex;gap:12px;align-items:center"><div class="ph" style="width:64px;height:64px">VI</div><div class="grow">'
+    '<div style="font-size:10px;font-weight:700;color:#1D4FD8;letter-spacing:.06em">CARTA · MEGA CASH</div><div class="nm">VIT BOBINA DOPPIA CASA LAVORO</div>'
+    '<div class="sb mono">8001090213465</div></div></div>'
+    '<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:8px"><b class="mono" style="font-size:20px">€ 3,49</b>'
+    '<div data-mk="4" style="text-align:right"><div style="font-size:10px;font-weight:700;color:#5B6478">COLLO</div><b class="mono">12 pz</b></div></div></div>'
     '<div data-mk="1" style="margin-top:12px;background:#F3F5F9;border-radius:14px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center">'
     '<span style="font-weight:600">Resta a S.FILIPPO</span><span class="mono" style="font-weight:700;font-size:22px">16 <span style="font-size:12px;color:#8A93A6">di 36</span></span></div>'
     + "".join(f'<div style="display:flex;align-items:center;gap:10px;padding:9px 10px;margin-top:6px;border-radius:12px;background:{bg if n else "#fff"};border:1px solid #E1E6EF"'
               f'{mk}><div class="grow"><div style="font-weight:700;color:{fg if n else "#0B1220"}">{nm}</div>'
               f'<div class="sb">ha {st} · venduti {v}</div></div>{STEP(n)}</div>'
               for (fg, bg), mk, nm, st, v, n in [(_NT[1], "", "FOIANO", 14, 9, 0), (_NT[2], ' data-mk="2"', "MARLIA", 0, 11, 10), (_NT[4], "", "S.MARCO", 1, 7, 10)])
-    + '<div style="text-align:center;font-size:12px;color:#5B6478;margin-top:8px" data-mk="3">✓ Salvato</div>'
-    '<div class="btn" style="background:#6D3FD1;margin-top:8px">✓ Fatto</div></div>'
+    + '<div style="text-align:center;font-size:12px;color:#5B6478;margin-top:8px" data-mk="3">✓ Salvato</div></div>'
+    '<div class="foot"><div class="btn" style="background:#6D3FD1">✓ Fatto</div></div>'
 )
 
 
