@@ -175,13 +175,12 @@ internal fun MainActivity.maybeShowGuide() {
 internal fun MainActivity.guideNow() = if (isBms) Guide.latestBms else Guide.latest
 
 internal fun MainActivity.showGuide(r: Guide.Release, start: Int = 0) {
-    countBack = { api.guideSeen = r.id; render() }
     val i = start.coerceIn(0, r.pages.size - 1)
     val pg = r.pages[i]
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
     root.addView(header("Novità · " + r.title, "${i + 1} di ${r.pages.size} · ${pg.title}", C.YELLOW) {
-        api.guideSeen = r.id; countBack = null; render()
+        api.guideSeen = r.id; pageBack = null; render()
     })
 
     val body = ui.col()
@@ -223,11 +222,11 @@ internal fun MainActivity.showGuide(r: Guide.Release, start: Int = 0) {
     if (i > 0) btns.addView(ui.button("Indietro", 0, C.INK) { showGuide(r, i - 1) }, ui.lp(w = 0, weight = 1f, h = ui.dp(50)))
     val last = i == r.pages.size - 1
     btns.addView(ui.iconButton(if (last) "Ho capito" else "Avanti", if (last) Icons.CHECK else Icons.NEXT, if (last) C.GREEN else C.BLUE, after = !last) {
-        if (last) { api.guideSeen = r.id; countBack = null; render(); toast("Trovi la guida nel menu: «Novità e guida»") }
+        if (last) { api.guideSeen = r.id; pageBack = null; render(); toast("Trovi la guida nel menu: «Novità e guida»") }
         else showGuide(r, i + 1)
     }, ui.lp(w = 0, h = ui.dp(50), weight = if (i > 0) 1.4f else 1f, start = if (i > 0) 8 else 0))
     bar.addView(btns)
     root.addView(bar)
-    showFull(root, dark = false)
+    showFull(root, dark = false) { api.guideSeen = r.id; render() }
     Guide.open = true
 }

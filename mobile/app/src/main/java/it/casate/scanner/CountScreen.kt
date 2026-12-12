@@ -18,11 +18,10 @@ internal fun MainActivity.showCount(ean: String, name: String, sys: StoreInfo, a
     var shelf = false
     var backroom = false
     val pack = sys.pack?.takeIf { it > 0 }?.toInt()
-    countBack = back
 
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
-    root.addView(header("Conta la giacenza", name, C.MUTED) { countBack = null; back() })
+    root.addView(header("Conta la giacenza", name, C.MUTED) { pageBack = null; back() })
 
     val body = ui.col()
     body.setPadding(ui.dp(18), ui.dp(16), ui.dp(18), ui.dp(16))
@@ -122,7 +121,7 @@ internal fun MainActivity.showCount(ean: String, name: String, sys: StoreInfo, a
         }
     }
     refresh()
-    showFull(root, dark = false)
+    showFull(root, dark = false, back = back)
 }
 
 private fun MainActivity.sendCount(ean: String, name: String, sys: StoreInfo, counted: Int, by: String, after: (Int) -> Unit) {
@@ -136,7 +135,7 @@ private fun MainActivity.sendCount(ean: String, name: String, sys: StoreInfo, co
                     list.applied(r.getOrThrow(), emptyList())
                     if (toCount.remove(ean)) saveToCount()
                     beep(Kind.ORDER)
-                    countBack = null
+                    pageBack = null
                     after(counted)
                 }
                 e is ApiError && e.status == 401 -> unpaired()
@@ -146,7 +145,7 @@ private fun MainActivity.sendCount(ean: String, name: String, sys: StoreInfo, co
     }
 }
 
-private fun MainActivity.back() { countBack?.let { countBack = null; it() } }
+private fun MainActivity.back() { pageBack?.let { pageBack = null; it() } }
 
 // ================================================================== pairing
 internal fun MainActivity.showPairing(message: String?) {
@@ -223,5 +222,5 @@ internal fun MainActivity.showPairing(message: String?) {
     }
     button(false)
     root.addView(go, ui.lp(top = 12))
-    showFull(ScrollView(this).apply { isFillViewport = true; addView(root) }, dark = true)
+    showFull(ScrollView(this).apply { isFillViewport = true; addView(root) }, dark = true, back = null)     // pairing: back leaves the app
 }

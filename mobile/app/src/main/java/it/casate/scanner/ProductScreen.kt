@@ -267,7 +267,7 @@ internal fun MainActivity.showScanPage(typing: Boolean = false) {
         if (q.length >= 4 && q.all { it.isDigit() }) got(q) else main.post(lookup)
         true
     }
-    showFull(root, dark = true)
+    showFull(root, dark = true) { DataWedge.softScan(this, false); render() }     // the same as ✕
     window.statusBarColor = C.NAVY
     scanHook = { raw -> got(raw); true }
     if (typing) {
@@ -433,7 +433,7 @@ internal fun MainActivity.showProduct(raw: String) {
     }
 
     paint(null, "loading")
-    showFull(root, dark = false)
+    showFull(root, dark = false) { render() }        // the page underneath (Oggi, Ordini, Ufficio…)
     beep(if (item != null) Kind.ORDER else Kind.UNKNOWN)
     // another scan on this page: the next product
     scanHook = { r -> showProduct(r); true }

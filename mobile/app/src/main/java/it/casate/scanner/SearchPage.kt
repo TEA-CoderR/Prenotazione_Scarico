@@ -229,8 +229,7 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false) {
         true
     }
 
-    showFull(root, dark = false)
-    countBack = { hideKeyboard(field); render() }          // the back key: the page underneath
+    showFull(root, dark = false) { hideKeyboard(field); render() }          // the back key: the page underneath
     paint()
     // the yellow key: the same result as on the page underneath (DETERSIVI card inside DETERSIVI, product card elsewhere)
     scanHook = { raw ->
