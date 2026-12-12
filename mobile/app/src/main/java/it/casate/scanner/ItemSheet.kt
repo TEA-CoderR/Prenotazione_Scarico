@@ -17,6 +17,8 @@ internal class Pending(val scan: String, val verdict: Verdict, var boxes: Int, v
     var mode = 0
     /** The stock choices were opened from the reason "Giacenza sbagliata" (then the item also goes in the list). */
     var stockForWhy = false
+    /** Where the sales chart is (month / week / day, and the way back): kept while the card is redrawn. */
+    var chart: ChartState? = null
     /** First draw after the scan: the coloured header pops in. */
     var fresh = true
     val orderable get() = verdict.kind == Kind.ORDER || verdict.kind == Kind.SUBSTITUTE || verdict.kind == Kind.URGENT_ONLY
@@ -64,7 +66,9 @@ internal fun MainActivity.showItem() {
     val name = item?.name?.ifEmpty { null } ?: "Articolo non in catalogo"
 
     sheet.onClose = { pending = null }
-    sheet.onBack = { if (p.mode == 1) { p.mode = 0; showItem(); true } else false }
+    var chartBack: (() -> Boolean)? = null
+    // back: the stock choices → the item; the sales chart → one step back; then the card closes
+    sheet.onBack = { if (p.mode == 1) { p.mode = 0; showItem(); true } else chartBack?.invoke() == true }
     if (p.mode == 1 && sys != null) return stockChoices(p, target, name, sys)
 
     val body = ui.col()
@@ -205,38 +209,15 @@ internal fun MainActivity.showItem() {
     }
     if (Requests.eligible(v)) requestBlock(body, target)
 
-    // sales per week (DETERSIVO: ordered once a week, 2026-12-12) or per month + the last delivery (what used to be one tap away)
-    val months = info?.months
-    val weeks = info?.weeksNow()
-    if (info != null && (weeks != null || (months != null && months.size == 12))) {
+    // sales month → week → day (SalesChart.kt; DETERSIVO opens on the weeks) + the last delivery (what used to be one tap away)
+    val chart = if (info != null) salesChart(info, p.chart, 112) { p.chart = it } else null
+    if (info != null && chart != null) {
         val sc = ui.card(18)
-        sc.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(10))
+        sc.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
         val pk = pack
         val open = { inStoreFromSheet(p, target, name, info, pk) }
-        val h = ui.row()
-        h.addView(ui.caption(if (weeks != null) "Vendite alla settimana" else "Vendite al mese"), ui.lp(w = 0, weight = 1f))
-        (if (weeks != null) InStore.weekAvg(weeks.first) else InStore.monthAvg(months))?.let {
-            h.addView(ui.text("media ${if (weeks != null) InStore.avgText(it) else n(Math.round(it).toDouble())} pz", 12f, C.MUTED))
-        }
-        sc.addView(h)
-        val pv = info.prev
-        if (weeks != null) {
-            sc.addView(weekBars(weeks.first, weeks.second, 96, onTap = open), ui.lp(top = 6))
-        } else if (pv != null) {
-            // legend: grey = the same months one year earlier, blue = the last 12 months
-            val lg = ui.row()
-            fun key(color: Int, label: String) {
-                lg.addView(View(this).apply { background = ui.bg(color, 2) }, LinearLayout.LayoutParams(ui.dp(10), ui.dp(10)).apply { marginEnd = ui.dp(5) })
-                lg.addView(ui.text(label, 11f, C.MUTED), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
-            }
-            // last year first, like the bars (grey on the left, blue on the right)
-            key(0xFFD5DAE3.toInt(), "Un anno prima")
-            InStore.monthAvg(pv)?.let { lg.addView(ui.text(" · media ${n(Math.round(it).toDouble())} pz", 11f, C.MUTED), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT)) }
-            lg.addView(View(this), ui.fixed(14, 1))
-            key(0xFF8FA8F0.toInt(), "Ultimi 12 mesi")
-            sc.addView(lg, ui.lp(top = 4))
-        }
-        if (weeks == null) sc.addView(monthBars(months!!, if (pv != null) 100 else 84, pv), ui.lp(top = 6))
+        chartBack = { chart.second.back() }
+        sc.addView(chart.first)
         val a = info.arrivals.firstOrNull()
         if (a != null) {
             sc.addView(View(this).apply { setBackgroundColor(C.LINE) }, ui.lp(h = 1, top = 8))

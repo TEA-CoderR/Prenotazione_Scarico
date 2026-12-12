@@ -627,6 +627,39 @@ SCREENS["guide_sales_weeks"] = (
     + '</div>'
 )
 
+
+def _switch(on, mk_=None):
+    """the switch Mese · Sett. · Giorno in the chart's header (the white pill = where the chart is)"""
+    at = f' data-mk="{mk_}"' if mk_ else ""
+    bs = "".join(f'<b style="padding:4px 9px;border-radius:999px;font-size:11px;{"background:#fff;color:#1E3FCC;box-shadow:0 1px 3px rgba(11,18,32,.16)" if k == on else "color:#5B6478"}">{t}</b>'
+                 for k, t in enumerate(["Mese", "Sett.", "Giorno"]))
+    return f'<span{at} style="display:flex;background:#EEF1F6;border-radius:999px;padding:2px;letter-spacing:0">{bs}</span>'
+
+
+def _zoom_card(title, on, sub_l, sub_r, bars, mk_switch=None, mk_bars=None, band=None):
+    """one sales card of the chart month → week → day"""
+    bd = (f'<div style="position:absolute;left:{band[0]}px;width:{band[1]}px;top:0;bottom:0;background:#EEF2FF;border-radius:8px"></div>' if band else "")
+    at = f' data-mk="{mk_bars}"' if mk_bars else ""
+    return (f'<div class="card" style="position:relative;margin:8px 14px;padding:10px 12px"><div class="cap" style="align-items:center;margin-bottom:4px">'
+            f'<span>{title}</span>{_switch(on, mk_switch)}</div>'
+            f'<div style="display:flex;justify-content:space-between;font-size:11px;color:#5B6478;margin-bottom:4px"><span>{sub_l}</span><span>{sub_r}</span></div>'
+            f'<div{at} style="position:relative">{bd}<div style="position:relative">{bars}</div></div></div>')
+
+
+_KEY = ('<i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:{};margin-right:5px"></i>')
+SCREENS["guide_sales_zoom"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">DIXAN LAV. 40 MISURINI</div>'
+    '<div class="s">DETERSIVI · 6 pz/collo</div></div></div>'
+    + _zoom_card("VENDITE", 0, _KEY.format("#D5DAE3") + "Un anno prima · 16 &nbsp; " + _KEY.format("#C9D7FF") + "Ultimi 12 mesi",
+                 "media 19 pz", _pair_bars([14, 16, 18, 20, 16, 22, 24, 18, 20, 18, 20, 12], [12, 14, 16, 16, 14, 18, 22, 16, 16, 14, 18, 20],
+                                           list("GFMAMGLASOND")), mk_bars=1)
+    + _zoom_card("VENDITE", 1, "ott – dic 2026 · tocca una settimana", "media 4,6 pz",
+                 _wk_bars([5, 6, 4, 5, 3, 5, 6, 4, 5, 3], [41, 42, 43, 44, 45, 46, 47, 48, 49, 50], ["ott", "", "", "", "nov", "", "", "", "", "dic"]),
+                 mk_switch=2, band=(124, 120))
+    + _zoom_card("VENDITE", 2, "Sett. 46 · 9–15 nov 2026", "totale 5 pz",
+                 _wk_bars([0, 1, 0, 1, 0, 2, 1], list("LMMGVSD"), ["9", "10", "11", "12", "13", "14", "15"], cur_last=False), mk_bars=3)
+)
+
 def render(names=None):
     from playwright.sync_api import sync_playwright
     os.makedirs(OUT, exist_ok=True)

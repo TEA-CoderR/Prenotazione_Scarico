@@ -71,7 +71,10 @@ def catalog():
                       [round(sold * f) for f in (0.6, 0.7, 0.8, 0.8, 0.7, 0.9, 1.1, 0.8, 0.8, 0.7, 0.9, 1.0)],
                       # weekly sales (DETERSIVO items ordered from the wholesalers): 26 weeks, the last = this week so far
                       [MONDAY.isoformat(), [max(0, round(sold / 4.3 * (0.6 + 0.8 * ((k * 5 + len(name)) % 7) / 6))) for k in range(25)]
-                       + [round(sold / 4.3 * (TODAY.weekday() + 1) / 7)]] if (g or src) else None])
+                       + [round(sold / 4.3 * (TODAY.weekday() + 1) / 7)]] if (g or src) else None,
+                      # every item (the chart month → week → day): 53 weeks + each day from 12 weeks before this Monday to today
+                      [MONDAY.isoformat(), [max(0, round(sold / 4.3 * (0.6 + 0.8 * ((k * 3 + len(name)) % 7) / 6))) for k in range(53)],
+                       [((k * 7 + len(name)) % 5) // 2 for k in range(84 + TODAY.weekday() + 1)]]])
     return {"id": 77, "week": MONDAY.isoformat(), "publishedAt": iso(NOW - timedelta(hours=3)), "sources": SOURCES, "directs": DIRECTS,
             "items": items, "store": store, "imageUrl": "", "advice": {"horizon": 14, "dataDate": TODAY.isoformat()},
             "volantino": {"name": "VOLANTINO " + VSTART.strftime("%d/%m"), "start": VSTART.isoformat(), "end": VEND.isoformat(), "days": 17, "items": 239},
