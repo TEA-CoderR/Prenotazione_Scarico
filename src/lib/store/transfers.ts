@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gt, gte, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
@@ -49,6 +50,7 @@ export const SHORT_REASONS = ["not_found", "damaged"] as const;
 export const overLimit = (picked: number) => Math.max(picked * 2, picked + 10);
 
 type Row = typeof storeTransfer.$inferSelect;
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 export function statusOf(t: { state: TransferState; received: unknown; ddt: string | null; picked: unknown }): TransferStatus {
   if (t.state === "cancelled") return "cancelled";
@@ -177,8 +179,23 @@ function keepRows(old: TransferLine[], next: TransferLine[]): TransferLine[] {
   });
 }
 
-/** Store events after the cursor, oldest first, for the program. */
+/**
+ * Store events after the cursor, oldest first, for the program. A transfer made on a store's scanner («Nuovo
+ * trasferimento», origin scanner) is unknown to the program: its «picked» event carries the transfer itself
+ * (`transfer`: from, to, lines, who made it) so the program adds it to its transfers (DDT export, goods on the way).
+ * Scanner transfers without that event yet (registered before 2026-12-12 evening) get it here, once.
+ * The store may change a scanner transfer later («Continua»: cancelled while back in the draft, then rewritten): each
+ * change is one more «picked» event and `transfer` is always the transfer as it is NOW (lines, state), so the program
+ * makes its copy the same.
+ */
 export async function transferEventsAfter(db: Db, after: number, limit = 200) {
+  await db.execute(sql`
+    insert into store_transfer_event (transfer_id, kind, entity_code, lines, colli, pallets, by_name, device, idem_key, created_at)
+    select t.id, 'picked', t.from_code, t.picked, t.colli, t.pallets, coalesce(t.picked_by, ''), t.created_by, 'scanner-' || t.id, coalesce(t.picked_at, t.created_at)
+    from store_transfer t
+    where t.origin = 'scanner' and t.picked is not null
+      and not exists (select 1 from store_transfer_event e where e.transfer_id = t.id and e.kind = 'picked')
+    on conflict (idem_key) do nothing`);
   const rows = await db
     .select({
       id: storeTransferEvent.id,
@@ -191,13 +208,25 @@ export async function transferEventsAfter(db: Db, after: number, limit = 200) {
       byName: storeTransferEvent.byName,
       device: storeTransferEvent.device,
       at: storeTransferEvent.createdAt,
+      origin: storeTransfer.origin,
+      from: storeTransfer.fromCode,
+      to: storeTransfer.toCode,
+      tLines: storeTransfer.lines,
+      createdBy: storeTransfer.createdBy,
+      createdAt: storeTransfer.createdAt,
+      state: storeTransfer.state,
     })
     .from(storeTransferEvent)
     .innerJoin(storeTransfer, eq(storeTransfer.id, storeTransferEvent.transferId))
     .where(gt(storeTransferEvent.id, Math.max(0, after)))
     .orderBy(asc(storeTransferEvent.id))
     .limit(Math.min(500, Math.max(1, limit)));
-  return { events: rows, next: rows.length ? rows[rows.length - 1].id : Math.max(0, after) };
+  const events = rows.map(({ origin, from, to, tLines, createdBy, createdAt, state, ...e }) =>
+    origin === "scanner"
+      ? { ...e, origin, transfer: { from, to, lines: tLines, createdBy, createdAt: createdAt.toISOString(), state } }
+      : { ...e, origin },
+  );
+  return { events, next: rows.length ? rows[rows.length - 1].id : Math.max(0, after) };
 }
 
 // ------------------------------------------------------------------ the scanners
@@ -500,6 +529,23 @@ export function ddtRows(t: Pick<Row, "lines" | "picked">): (string | number)[][]
 }
 
 /**
+ * Lines without the supplier (a scanner transfer registered before the product table carried it): taken now from
+ * the published product table, so the ERP import is complete. The stored transfer is not changed.
+ */
+async function withErpDetails<T extends Pick<Row, "lines" | "picked">>(db: Db, t: T): Promise<T> {
+  const eans = t.lines.filter((l) => !(l.sup ?? "").trim() && l.ean).map((l) => normEan(l.ean));
+  if (!eans.length) return t;
+  const info = new Map((await db.select().from(productInfo).where(inArray(productInfo.ean, eans))).map((p) => [p.ean, p]));
+  return {
+    ...t,
+    lines: t.lines.map((l) => {
+      const p = (l.sup ?? "").trim() ? null : info.get(normEan(l.ean));
+      return p ? { ...l, sup: p.supId ?? "", supCode: l.supCode || p.supCode || "", code: l.code || p.code || "" } : l;
+    }),
+  };
+}
+
+/**
  * The DDT list of one transfer, as the Excel file the ERP imports. Only the sending store (or the office)
  * downloads it, and only once the scanner said what was picked: before that the pieces are not known.
  */
@@ -510,7 +556,7 @@ export async function transferDdtFile(db: Db, store: number, id: number) {
   const names = new Map((await db.select({ code: entity.code, name: entity.name }).from(entity)).map((e) => [e.code, e.name]));
   const from = names.get(t.fromCode) ?? String(t.fromCode);
   const to = names.get(t.toCode) ?? String(t.toCode);
-  const rows = ddtRows(t);
+  const rows = ddtRows(await withErpDetails(db, t));
   if (!rows.length) throw new BookingError("CONFLICT", "Non è stato preparato nessun pezzo: niente da mettere nel DDT");
   const file = xlsx(`TR-${from}-${to}`, [DDT_HEAD, ...rows], { widths: [10, 16, 44, 10, 12, 8, 8], textCols: [0, 1, 4] });
   const safe = (s: string) => s.replace(/[^A-Za-z0-9.]+/g, "_");
@@ -551,12 +597,54 @@ export async function transferDraft(db: Db, device: Device) {
       if (typeof q === "number") stockOf.set(p.ean, q);
     }
   }
+  const editing = await reopenedOf(db, code);
+  const last = editing.length ? [] : await lastRegistered(db, code);
+  const sum = (ts: Row[]) => ({
+    at: ts.reduce((a, t) => (t.createdAt > a ? t.createdAt : a), ts[0].createdAt).toISOString(),
+    by: ts[0].pickedBy,
+    stores: ts.map((t) => t.toCode).sort(),
+    pieces: ts.reduce((n, t) => n + pickedPieces(t), 0),
+  });
   return {
     store: code,
     lines: lines.map((l) => ({ ...l, stock: stockOf.get(normEan(l.ean)) ?? null })),
     updatedBy: d?.updatedBy ?? null,
     updatedAt: d?.updatedAt?.toISOString() ?? null,
+    /** the registration put back in the draft by «Continua» (registering again updates those same transfers) */
+    editing: editing.length ? sum(editing) : null,
+    /** the last registration that can still be continued (not received, no DDT): «Continua» */
+    last: last.length ? sum(last) : null,
   };
+}
+
+/** Put back in the draft by «Continua»: cancelled for the time being, note REOPENED. */
+const REOPENED = "riaperto sullo scanner";
+const groupOf = (extId: string) => extId.slice(0, -1); // APP-<store>-<key>-<receiving store, one digit>
+
+async function reopenedOf(db: Db | Tx, code: number) {
+  return db
+    .select()
+    .from(storeTransfer)
+    .where(and(eq(storeTransfer.fromCode, code), eq(storeTransfer.origin, "scanner"), eq(storeTransfer.state, "cancelled"), eq(storeTransfer.note, REOPENED)));
+}
+
+/**
+ * The store's last «Registra» that can still be changed: its transfers still waiting for the DDT (picked, not shipped
+ * or received, no DDT known). Only the last one: an older list may already be in the ERP.
+ */
+async function lastRegistered(db: Db | Tx, code: number) {
+  const all = await db
+    .select()
+    .from(storeTransfer)
+    .where(and(eq(storeTransfer.fromCode, code), eq(storeTransfer.origin, "scanner")))
+    .orderBy(desc(storeTransfer.createdAt), desc(storeTransfer.id))
+    .limit(50);
+  if (!all.length) return [];
+  const g = groupOf(all[0].extId);
+  const group = all.filter((t) => groupOf(t.extId) === g);
+  // a store already got its goods (or the DDT is known): the list is in the ERP, nothing of it can change
+  if (group.some((t) => t.state === "closed" || t.received || t.ddt || (t.state === "open" && t.status !== "picked"))) return [];
+  return group.filter((t) => t.state === "open");
 }
 
 /**
@@ -586,12 +674,66 @@ export async function setDraftLine(db: Db, device: Device, raw: unknown, now = n
   });
 }
 
-/** Throws the draft away. */
-export async function clearDraft(db: Db, device: Device) {
+/** Throws the draft away. A draft from «Continua»: its transfers go back as they were registered. */
+export async function clearDraft(db: Db, device: Device, now = new Date()) {
   const code = device.entityCode;
   if (code == null) throw new BookingError("FORBIDDEN", "Questo scanner non è collegato a un negozio");
-  await db.delete(storeTransferDraft).where(eq(storeTransferDraft.entityCode, code));
-  return { ok: true };
+  return db.transaction(async (tx) => {
+    await tx.delete(storeTransferDraft).where(eq(storeTransferDraft.entityCode, code));
+    const back = await reopenedOf(tx, code);
+    for (const t of back) {
+      await tx.update(storeTransfer).set({ state: "open", status: "picked", note: null, updatedAt: now }).where(eq(storeTransfer.id, t.id));
+      await tx.insert(storeTransferEvent).values({
+        transferId: t.id, kind: "picked", entityCode: code, lines: t.picked ?? [], colli: t.colli, pallets: t.pallets,
+        byName: t.pickedBy ?? "", device: device.name, idemKey: `back-${t.id}-${randomUUID()}`, createdAt: now,
+      });
+    }
+    return { ok: true, restored: back.length };
+  });
+}
+
+const reopenSchema = z.object({ by: who });
+
+/**
+ * «Continua»: the store's last registration goes back into the draft (added to what the draft already has), so the
+ * store goes on scanning and changing pieces; «Registra» then rewrites the same transfers (same numbers). Meanwhile
+ * they are cancelled (note REOPENED), off the lists to ship, and the program is told (one more event).
+ */
+export async function reopenLast(db: Db, device: Device, raw: unknown, now = new Date()) {
+  const code = device.entityCode;
+  if (code == null) throw new BookingError("FORBIDDEN", "Questo scanner non è collegato a un negozio");
+  const parsed = reopenSchema.safeParse(raw);
+  if (!parsed.success) throw new BookingError("VALIDATION", "Scrivi chi continua il trasferimento");
+  return db.transaction(async (tx) => {
+    await tx.insert(storeTransferDraft).values({ entityCode: code, lines: [], updatedAt: now }).onConflictDoNothing();
+    const [d] = await tx.select().from(storeTransferDraft).where(eq(storeTransferDraft.entityCode, code)).for("update");
+    if ((await reopenedOf(tx, code)).length) throw new BookingError("CONFLICT", "Un trasferimento è già nella bozza: registralo prima");
+    const group = await lastRegistered(tx, code);
+    if (!group.length) throw new BookingError("CONFLICT", "Nessun trasferimento da continuare (già spedito, ricevuto o con il DDT)");
+    const lines = d.lines.map((l) => ({ ...l, alloc: { ...l.alloc } }));
+    for (const t of group) {
+      t.lines.forEach((l, i) => {
+        const q = t.picked?.find((p) => p.i === i)?.qty ?? l.qty;
+        if (q <= 0) return;
+        const k = lineKey(l);
+        let x = lines.find((y) => lineKey(y) === k);
+        if (!x) {
+          x = { ean: l.ean, code: l.code, name: l.name, dept: l.dept, alloc: {}, by: t.pickedBy ?? undefined };
+          lines.push(x);
+        }
+        x.alloc[String(t.toCode)] = (x.alloc[String(t.toCode)] ?? 0) + q;
+      });
+      await tx.update(storeTransfer).set({ state: "cancelled", status: "cancelled", note: REOPENED, updatedAt: now }).where(eq(storeTransfer.id, t.id));
+      await tx.insert(storeTransferEvent).values({
+        // no event kind of its own: the program reads the transfer as it is now (cancelled while in the draft)
+        transferId: t.id, kind: "picked", entityCode: code, lines: t.picked ?? [], colli: t.colli, pallets: t.pallets, byName: parsed.data.by, device: device.name,
+        idemKey: `reopen-${t.id}-${randomUUID()}`, createdAt: now,
+      });
+    }
+    if (lines.length > MAX_DRAFT_LINES) throw new BookingError("VALIDATION", `Al massimo ${MAX_DRAFT_LINES} articoli in un trasferimento`);
+    await tx.update(storeTransferDraft).set({ lines, updatedBy: parsed.data.by, updatedAt: now }).where(eq(storeTransferDraft.entityCode, code));
+    return { transfers: group.length, lines: lines.length };
+  });
 }
 
 const submitSchema = z.object({ key, by: who });
@@ -607,11 +749,27 @@ export async function submitDraft(db: Db, device: Device, raw: unknown, now = ne
   const parsed = submitSchema.safeParse(raw);
   if (!parsed.success) throw new BookingError("VALIDATION", "Scrivi chi ha preparato la merce");
   const v = parsed.data;
-  const prefix = `APP-${code}-${v.key.replace(/[^A-Za-z0-9]+/g, "").slice(0, 40)}-`;
+  const k = v.key.replace(/[^A-Za-z0-9]+/g, "").slice(0, 40);
+  let prefix = `APP-${code}-${k}-`;
   const again = await db.select({ id: storeTransfer.id, to: storeTransfer.toCode }).from(storeTransfer).where(sql`${storeTransfer.extId} like ${prefix + "%"}`);
   if (again.length) return { transfers: again.map((t) => ({ id: t.id, to: t.to })), repeated: true };
+  const rewritten = await db
+    .select({ id: storeTransfer.id, to: storeTransfer.toCode })
+    .from(storeTransferEvent)
+    .innerJoin(storeTransfer, eq(storeTransfer.id, storeTransferEvent.transferId))
+    .where(sql`${storeTransferEvent.idemKey} like ${"scanner-%-" + k}`);
+  if (rewritten.length) return { transfers: rewritten.map((t) => ({ id: t.id, to: t.to })), repeated: true };
   return db.transaction(async (tx) => {
     const [d] = await tx.select().from(storeTransferDraft).where(eq(storeTransferDraft.entityCode, code)).for("update");
+    // after «Continua»: the same transfers are rewritten (same numbers), a new receiving store joins the same group
+    const reopened = await reopenedOf(tx, code);
+    if (reopened.length) prefix = groupOf(reopened[0].extId);
+    const sameGroup = new Map(
+      (reopened.length
+        ? await tx.select().from(storeTransfer).where(sql`${storeTransfer.extId} like ${prefix + "%"}`)
+        : []
+      ).map((t) => [t.toCode, t]),
+    );
     const lines = d?.lines ?? [];
     if (!lines.length) throw new BookingError("VALIDATION", "Il trasferimento è vuoto: scansiona almeno un articolo");
     const eans = lines.map((l) => normEan(l.ean)).filter((e) => e);
@@ -641,6 +799,20 @@ export async function submitDraft(db: Db, device: Device, raw: unknown, now = ne
       if (!rows.length) continue;
       if (rows.length > MAX_LINES) throw new BookingError("VALIDATION", `Troppi articoli per un negozio (max ${MAX_LINES})`);
       const picked: TransferPickLine[] = rows.map((r, i) => ({ i, qty: r.qty, reason: null }));
+      const was = sameGroup.get(to);
+      if (was) {
+        if (was.state === "open") throw new BookingError("CONFLICT", `Il trasferimento per il negozio ${to} è già partito: registra un trasferimento nuovo`);
+        await tx
+          .update(storeTransfer)
+          .set({ lines: rows, state: "open", status: "picked", picked, pickedBy: v.by, pickedAt: now, note: null, colli: null, pallets: null, publishedAt: now, updatedAt: now })
+          .where(eq(storeTransfer.id, was.id));
+        await tx.insert(storeTransferEvent).values({
+          transferId: was.id, kind: "picked", entityCode: code, lines: picked, byName: v.by, device: device.name,
+          idemKey: `scanner-${was.id}-${k}`, createdAt: now,
+        });
+        out.push({ id: was.id, to });
+        continue;
+      }
       const [t] = await tx
         .insert(storeTransfer)
         .values({
@@ -663,6 +835,8 @@ export async function submitDraft(db: Db, device: Device, raw: unknown, now = ne
       out.push({ id: t.id, to });
     }
     if (!out.length) throw new BookingError("VALIDATION", "Nessun pezzo da trasferire");
+    // a store that gets nothing any more: its transfer stays cancelled
+    for (const t of reopened) if (!out.some((o) => o.id === t.id)) await tx.update(storeTransfer).set({ note: null, updatedAt: now }).where(eq(storeTransfer.id, t.id));
     await tx.delete(storeTransferDraft).where(eq(storeTransferDraft.entityCode, code));
     return { transfers: out, repeated: false };
   });

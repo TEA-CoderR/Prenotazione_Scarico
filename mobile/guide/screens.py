@@ -520,6 +520,21 @@ SCREENS["guide_newtr_main"] = (
     + '<div class="foot" data-mk="3"><div class="btn" style="background:#6D3FD1">✓ Registra · 2 negozi</div></div>'
 )
 
+SCREENS["guide_newtr_continue"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">Trasferimenti</div>'
+    '<div class="s">Tra negozi · S.FILIPPO</div></div></div>'
+    '<div style="padding:12px 14px 0"><div class="btn" style="background:#6D3FD1">＋ Nuovo trasferimento</div></div>'
+    '<div data-mk="1" style="margin:10px 14px 0;border:1px solid #E1E6EF;border-radius:18px;padding:12px;display:flex;gap:12px;align-items:center">'
+    '<div class="ph" style="width:46px;height:46px;background:#F1ECFF;color:#4C2A9E">▣</div><div class="grow">'
+    '<div class="nm">Ultimo registrato · 12/12 17:04</div><div class="sb">FOIANO · MARLIA · 205 pz</div></div>'
+    + _tbtn("Continua", "#4C2A9E").replace('style="', 'data-mk="2" style="', 1) + '</div>'
+    + _tcap("PRONTI · FAI IL DDT", "2", "#7A5300")
+    + _TBOX + ln("≡", "o", "Per FOIANO", "23 articoli · 165 pz · preparato da Ronaldo", "am", '<div style="color:#8A93A6">›</div>')
+    + ln("≡", "o", "Per MARLIA", "9 articoli · 40 pz · preparato da Ronaldo", "am", '<div style="color:#8A93A6">›</div>') + '</div>'
+    '<div style="margin:14px 14px 0;padding:10px 12px;border-radius:14px;background:#F1ECFF;color:#4C2A9E;font-size:13px" data-mk="3">'
+    'Nella bozza: «Modifica del 12/12 17:04» · in basso «Aggiorna · 2 negozi»</div>'
+)
+
 SCREENS["guide_newtr_alloc"] = (
     '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">Nuovo trasferimento</div>'
     '<div class="s">Da S.FILIPPO · leggi il prossimo articolo</div></div></div>'

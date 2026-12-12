@@ -19,6 +19,13 @@ object Guide {
     data class Release(val id: String, val title: String, val pages: List<Page>, val bms: Boolean = false)
 
     val RELEASES = listOf(
+        Release("2026-12-12-continua", "Continua un trasferimento", listOf(
+            Page("guide_newtr_continue", "Hai già registrato? Continua", listOf(
+                "In Trasferimenti, sotto «Nuovo trasferimento», c'è l'ultimo trasferimento che hai registrato.",
+                "«Continua»: i suoi articoli tornano nella bozza. Cambia i pezzi, leggi altri articoli, anche per un altro negozio.",
+                "In basso «Aggiorna»: si aggiornano gli stessi trasferimenti, non se ne crea uno nuovo. Se la lista era già scaricata per ITO, riscaricala. " +
+                    "Quando un negozio ha già ricevuto la merce non si può più continuare: fai un trasferimento nuovo.")),
+        )),
         Release("2026-12-12-nuovo-trasf", "Nuovo trasferimento", listOf(
             Page("guide_newtr_main", "Fai tu un trasferimento", listOf(
                 "In Trasferimenti: «Nuovo trasferimento». Ogni negozio che riceve ha il suo colore, in alto quanti pezzi gli vanno.",

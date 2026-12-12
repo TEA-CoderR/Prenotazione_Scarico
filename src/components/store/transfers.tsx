@@ -67,6 +67,43 @@ function Chip({ t, out }: { t: Transfer; out: boolean }) {
   return <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${cls}`}>{text}</span>;
 }
 
+/** The product photo (same pictures as the scanner: main one, else the backup one; none = an empty box). */
+const PHOTO = ["https://img.casaete.top/prodotti/{ean}/01.webp", "https://img.casaete.top/scheda/{ean}/01.webp"];
+
+function Thumb({ ean }: { ean: string }) {
+  const [at, setAt] = useState(0);
+  const [big, setBig] = useState<{ x: number; y: number } | null>(null);
+  const e = ean.replace(/\D/g, "");
+  const src = e && at < PHOTO.length ? PHOTO[at].replace("{ean}", e) : null;
+  return (
+    <div
+      className="h-10 w-10 shrink-0 rounded-md border border-slate-200 bg-white dark:border-slate-700"
+      onMouseEnter={(ev) => {
+        const r = ev.currentTarget.getBoundingClientRect();
+        // the bigger photo beside the small one, kept inside the window (the table scrolls: a fixed box is not cut)
+        setBig({ x: r.right + 8, y: Math.max(8, Math.min(window.innerHeight - 232, r.top + r.height / 2 - 112)) });
+      }}
+      onMouseLeave={() => setBig(null)}
+    >
+      {src ? (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element -- photos from the image server, any size */}
+          <img src={src} alt="" loading="lazy" onError={() => setAt(at + 1)} className="h-full w-full rounded-md object-contain" />
+          {big ? (
+            // eslint-disable-next-line @next/next/no-img-element -- the same photo, bigger, while the mouse is on it
+            <img
+              src={src}
+              alt=""
+              style={{ left: big.x, top: big.y }}
+              className="pointer-events-none fixed z-50 h-56 w-56 rounded-xl border border-slate-200 bg-white object-contain p-1 shadow-xl dark:border-slate-700"
+            />
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 function Lines({ t }: { t: Transfer }) {
   return (
     <div className="-mx-5 overflow-x-auto">
@@ -85,9 +122,14 @@ function Lines({ t }: { t: Transfer }) {
             const short = p && p.qty < l.qty;
             return (
               <tr key={i} className={short ? "bg-amber-50 dark:bg-amber-950/40" : ""}>
-                <td className="px-5 py-2">
-                  <div className="font-medium">{l.name || l.ean}</div>
-                  {short && p?.reason ? <div className="text-xs text-amber-800 dark:text-amber-300">{SHORT[p.reason] ?? p.reason}</div> : null}
+                <td className="px-5 py-1.5">
+                  <div className="flex items-center gap-3">
+                    <Thumb ean={l.ean} />
+                    <div>
+                      <div className="font-medium">{l.name || l.ean}</div>
+                      {short && p?.reason ? <div className="text-xs text-amber-800 dark:text-amber-300">{SHORT[p.reason] ?? p.reason}</div> : null}
+                    </div>
+                  </div>
                 </td>
                 <td className="px-2 py-2 font-mono text-xs text-slate-500">{l.ean || l.code}</td>
                 <td className="px-2 py-2 text-right tabular-nums">{l.qty}</td>
