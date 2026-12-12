@@ -14,7 +14,15 @@ data class NLine(val ean: String, val code: String, val name: String, val dept: 
     val left get() = stock?.let { it - pieces }
 }
 
-data class NDraft(val store: Int, val lines: List<NLine>, val updatedBy: String?) {
+/** A registration («Registra»): when, who prepared, which stores, how many pieces. */
+data class NReg(val at: Long, val by: String?, val stores: List<Int>, val pieces: Int)
+
+/**
+ * `editing` = the registration put back in the draft by «Continua» (registering again updates those transfers);
+ * `last` = the last registration that can still be continued (nothing received, no DDT yet).
+ */
+data class NDraft(val store: Int, val lines: List<NLine>, val updatedBy: String?,
+                  val editing: NReg? = null, val last: NReg? = null) {
     val pieces get() = lines.sumOf { it.pieces }
     /** Per receiving store: (products, pieces), only stores that get something, in store order. */
     fun perStore(): List<Triple<Int, Int, Int>> = NewTransfer.SHOPS.filter { it != store }.mapNotNull { s ->
@@ -49,7 +57,14 @@ object NewTransfer {
             NLine(x.optString("ean"), x.optString("code"), x.optString("name"), x.optString("dept"), alloc, str(x, "by"),
                 if (x.isNull("stock") || !x.has("stock")) null else x.optDouble("stock").takeIf { !it.isNaN() })
         }
-        return NDraft(o.optInt("store"), lines, str(o, "updatedBy"))
+        return NDraft(o.optInt("store"), lines, str(o, "updatedBy"), reg(o.optJSONObject("editing")), reg(o.optJSONObject("last")))
+    }
+
+    private fun reg(o: JSONObject?): NReg? {
+        if (o == null) return null
+        val a = o.optJSONArray("stores")
+        val at = runCatching { java.time.Instant.parse(o.optString("at")).toEpochMilli() }.getOrDefault(0L)
+        return NReg(at, str(o, "by"), (0 until (a?.length() ?: 0)).map { a!!.optInt(it) }, o.optInt("pieces"))
     }
 
     /** The PUT body of one product (all zero = the product leaves the draft). */

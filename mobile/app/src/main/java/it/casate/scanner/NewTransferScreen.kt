@@ -38,8 +38,50 @@ internal fun MainActivity.newTransferCard(d: NDraft?): View {
         c.addView(r)
         ui.tap(c, 22) { showNewTransfer() }
         box.addView(c, ui.lp(top = 10))
+    } else if (d?.last != null) {
+        // the last «Registra» can still be changed (nothing received, no DDT yet): go on with the same transfers
+        val g = d.last
+        val c = ui.card(22, C.CARD, C.LINE)
+        c.setPadding(ui.dp(14), ui.dp(12), ui.dp(12), ui.dp(12))
+        val r = ui.row()
+        r.addView(ui.iconBadge(Icons.BOX, C.VIOLET_SOFT, C.VIOLET_INK, 46, 22, 2.2f), ui.fixed(46, 46))
+        val tc = ui.col()
+        tc.addView(ui.text("Ultimo registrato · ${dayTime(g.at)}", 16f, C.INK, ui.bold).oneLine())
+        tc.addView(ui.text(listOfNotNull(g.stores.joinToString(" · ") { Transfers.store(it) }, "${g.pieces} pz").joinToString(" · "), 13f, C.MUTED).oneLine(), ui.lp(top = 2))
+        r.addView(tc, ui.lp(w = 0, weight = 1f, start = 12))
+        r.addView(ui.outline("Continua", C.VIOLET_INK) { askContinue(g) }, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
+        c.addView(r)
+        box.addView(c, ui.lp(top = 10))
     }
     return box
+}
+
+/** «Continua»: the last registration goes back into the draft; «Registra» then updates the same transfers. */
+private fun MainActivity.askContinue(g: NReg) {
+    val s = Sheet(ui, "Continua l'ultimo trasferimento", "Registrato ${dayTime(g.at)} · ${g.pieces} pz")
+    s.body.addView(ui.text("Gli articoli tornano nella bozza: puoi cambiare i pezzi e scansionarne altri. " +
+        "Poi «Registra» aggiorna gli stessi trasferimenti. Se la lista è già in ITO, riscaricala dopo.", 14f, C.INK))
+    s.body.addView(ui.caption("Chi continua"), ui.lp(top = 14))
+    val who = field(api.counter, "Nome")
+    s.body.addView(who, ui.lp(top = 6))
+    s.buttons("Continua", C.VIOLET, Icons.CHECK) {
+        val by = who.text.toString().trim()
+        if (by.length < 2) return@buttons toast("Scrivi chi continua")
+        api.counter = by
+        s.close()
+        io.execute {
+            val r = runCatching { api.reopenNewDraft(by) }
+            main.post {
+                val e = r.exceptionOrNull()
+                when {
+                    e == null -> { NtState.draft = null; showNewTransfer() }
+                    e is ApiError && e.status == 401 -> unpaired()
+                    else -> ui.notice("Non si può continuare", if (e is ApiError) (e.message ?: e.code) else "Serve la connessione: riprova con il Wi-Fi.")
+                }
+            }
+        }
+    }
+    s.show()
 }
 
 internal fun MainActivity.showNewTransfer() {
@@ -74,7 +116,11 @@ internal fun MainActivity.showNewTransfer() {
             if (err != null) body.addView(ui.outline("Riprova", C.BLUE_INK) { showNewTransfer() }, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 12))
             return
         }
-        sub.text = if (d.lines.isEmpty()) "Da $store · scansiona un articolo" else "Da $store · ${d.lines.size} articoli · ${d.pieces} pz"
+        sub.text = when {
+            d.editing != null -> "Modifica del ${dayTime(d.editing.at)} · ${d.lines.size} articoli · ${d.pieces} pz"
+            d.lines.isEmpty() -> "Da $store · scansiona un articolo"
+            else -> "Da $store · ${d.lines.size} articoli · ${d.pieces} pz"
+        }
         // what each store gets
         body.addView(ui.caption("Per negozio"), ui.lp(top = 14))
         val grid = ui.col()
@@ -116,8 +162,11 @@ internal fun MainActivity.showNewTransfer() {
                 card.addView(lineRow(d, l))
             }
             body.addView(card, ui.lp(top = 8))
-            body.addView(ui.ghost("Butta via la bozza", C.RED_INK) {
-                ui.ask("Buttare via la bozza?", "Si cancellano ${d.lines.size} articoli per tutti gli scanner di $store.", "Butta via", C.RED, Icons.CLOSE) {
+            body.addView(ui.ghost(if (d.editing != null) "Annulla le modifiche" else "Butta via la bozza", C.RED_INK) {
+                val (q, m, b) = if (d.editing != null)
+                    Triple("Annullare le modifiche?", "I trasferimenti tornano come registrati ${dayTime(d.editing.at)}.", "Annulla modifiche")
+                else Triple("Buttare via la bozza?", "Si cancellano ${d.lines.size} articoli per tutti gli scanner di $store.", "Butta via")
+                ui.ask(q, m, b, C.RED, Icons.CLOSE) {
                     io.execute {
                         val r = runCatching { api.clearNewDraft() }
                         main.post { if (r.isSuccess) showTransfers() else toast("Serve la connessione") }
@@ -125,7 +174,7 @@ internal fun MainActivity.showNewTransfer() {
                 }
             }, ui.lp(top = 14))
         }
-        bar.addView(ui.primary("Registra · ${d.perStore().size} negozi", C.VIOLET, d.lines.isNotEmpty(),
+        bar.addView(ui.primary("${if (d.editing != null) "Aggiorna" else "Registra"} · ${d.perStore().size} negozi", C.VIOLET, d.lines.isNotEmpty(),
             whyDisabled = { toast("Scansiona almeno un articolo") }) { askRegister(d) }, ui.lp(w = 0, weight = 1f))
     }
 
@@ -373,7 +422,7 @@ private fun MainActivity.saveLine(ean: String, code: String, name: String, dept:
 /** «Registra»: one transfer per store; who prepared it; then they wait in «Pronti · manca il DDT». */
 private fun MainActivity.askRegister(d: NDraft) {
     val per = d.perStore()
-    val s = Sheet(ui, "Registra i trasferimenti", "Da $store · ${d.lines.size} articoli · ${d.pieces} pz")
+    val s = Sheet(ui, if (d.editing != null) "Aggiorna i trasferimenti" else "Registra i trasferimenti", "Da $store · ${d.lines.size} articoli · ${d.pieces} pz")
     val c = ui.card(18)
     c.setPadding(ui.dp(12), ui.dp(2), ui.dp(12), ui.dp(2))
     for ((k, p) in per.withIndex()) {
@@ -388,8 +437,9 @@ private fun MainActivity.askRegister(d: NDraft) {
     s.body.addView(ui.caption("Chi ha preparato"), ui.lp(top = 14))
     val who = field(api.counter, "Nome")
     s.body.addView(who, ui.lp(top = 6))
-    s.body.addView(ui.text("Dopo: sul sito del negozio o dal programma si scarica la lista di ogni negozio per ITO (DDT).", 12f, C.MUTED), ui.lp(top = 10))
-    s.buttons("Registra ${per.size}", C.VIOLET, Icons.CHECK) {
+    s.body.addView(ui.text(if (d.editing != null) "Stessi trasferimenti, pezzi nuovi: se la lista era già scaricata per ITO, riscaricala."
+        else "Dopo: sul sito del negozio o dal programma si scarica la lista di ogni negozio per ITO (DDT).", 12f, if (d.editing != null) C.RED_INK else C.MUTED), ui.lp(top = 10))
+    s.buttons("${if (d.editing != null) "Aggiorna" else "Registra"} ${per.size}", C.VIOLET, Icons.CHECK) {
         val by = who.text.toString().trim()
         if (by.length < 2) return@buttons toast("Scrivi chi ha preparato")
         api.counter = by
@@ -404,7 +454,7 @@ private fun MainActivity.askRegister(d: NDraft) {
                         api.newDraftKey = null
                         NtState.draft = null
                         beep(Kind.ORDER)
-                        toast("Registrati ${r.getOrThrow()} trasferimenti")
+                        toast("${if (d.editing != null) "Aggiornati" else "Registrati"} ${r.getOrThrow()} trasferimenti")
                         showTransfers()
                     }
                     e is ApiError && e.status == 401 -> unpaired()

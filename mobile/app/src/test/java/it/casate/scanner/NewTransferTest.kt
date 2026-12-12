@@ -27,6 +27,15 @@ class NewTransferTest {
     }
 
     @Test
+    fun readsTheRegistrationToContinue() {
+        val d = NewTransfer.parse(JSONObject("""{"store":3,"lines":[],"editing":null,
+            "last":{"at":"2026-12-12T16:04:00.000Z","by":"Ronaldo","stores":[1,2],"pieces":165}}"""))
+        assertNull(d.editing)
+        assertEquals(NReg(1797091440000L, "Ronaldo", listOf(1, 2), 165), d.last)
+        assertNull(NewTransfer.parse(JSONObject(json)).last)   // an older server: nothing to continue
+    }
+
+    @Test
     fun putBodyKeepsOnlyStoresThatGetSomething() {
         val b = NewTransfer.lineBody("8001090213465", "198486", "VIT", "CARTA", mapOf(1 to 0, 2 to 5), "Anna")
         assertEquals("{\"2\":5}", b.getJSONObject("alloc").toString())
