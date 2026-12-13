@@ -23,7 +23,6 @@ internal fun MainActivity.showSend() {
     val top = ui.row()
     top.addView(roundBack("Lista") { go(MainActivity.Tab.LIST) }, ui.fixed(40, 40))
     top.addView(ui.text("Lista " + (v?.week?.let { weekNo(it).lowercase() } ?: ""), 14f, C.MUTED).oneLine(), ui.lp(w = 0, weight = 1f, start = 10))
-    storeChip()?.let { top.addView(it) }
     body.addView(top)
     body.addView(ui.text(if (list.submitted) "Inviare le modifiche?" else "Pronta da inviare?", 28f, C.INK, ui.bold).apply { letterSpacing = -0.02f }, ui.lp(top = 16))
 

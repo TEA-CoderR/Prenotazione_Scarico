@@ -138,26 +138,6 @@ internal fun MainActivity.chooseStorePage(): View {
     return ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(body) }
 }
 
-/**
- * Small «MA MARLIA ▾» chip for the top row of the inner pages (manager scanners only; null for a store scanner):
- * shows where the work counts, a tap opens «Cambia negozio». `compact` = only the two letters (narrow rows).
- */
-internal fun MainActivity.storeChip(compact: Boolean = false): View? {
-    if (!isManager || api.store < 0) return null
-    val r = ui.row()
-    r.background = ui.bg(0xFFF6F3FF.toInt(), 999, 0xFFC9BDF5.toInt(), 2)
-    r.setPadding(ui.dp(4), ui.dp(4), ui.dp(10), ui.dp(4))
-    r.addView(ui.text(ManagerState.short(api.store), 11f, Color.WHITE, ui.bold).apply {
-        gravity = Gravity.CENTER; background = ui.bg(C.VIOLET_INK, 9)
-    }, LinearLayout.LayoutParams(ui.dp(if (api.store == Bms.STORE) 34 else 28), ui.dp(28)))
-    val label = (if (compact) "" else (Api.STORES[api.store] ?: "") + " ") + "▾"
-    r.addView(ui.text(label, 13f, C.VIOLET_INK, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
-    r.contentDescription = "Cambia negozio · ${Api.STORES[api.store]}"
-    ui.tap(r, 999) { switchSheet() }
-    r.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(8) }
-    return r
-}
-
 /** The line under the store's name on Oggi: «Gestione · Luca · sab 12 dic» (manager) instead of only the date. */
 internal fun MainActivity.managerSubtitle(today: String): CharSequence {
     val name = api.deviceName.substringAfter("·").trim().ifEmpty { api.deviceName }
