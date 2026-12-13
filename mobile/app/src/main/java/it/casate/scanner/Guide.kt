@@ -24,9 +24,9 @@ object Guide {
                 "Questo è uno scanner di gestione: lavora per il negozio che scegli (o per il magazzino BMS).",
                 "Ogni riga dice cosa c'è da fare in quel negozio. Tocca il negozio dove sei.",
                 "Quello che fai (lista, trasferimenti, richieste, BMS) conta per quel negozio, a nome tuo.")),
-            Page("guide_manager_oggi", "Il negozio è sempre in alto", listOf(
+            Page("guide_manager_oggi", "Il negozio si cambia in Oggi", listOf(
                 "In Oggi il nome del negozio ha ▾: toccalo per cambiare negozio. Sotto c'è «Gestione · il tuo nome».",
-                "Nelle altre pagine il negozio è nel cerchietto viola in alto a destra; toccalo per cambiare.",
+                "Si cambia negozio solo da Oggi (o dal menu: «Cambia negozio»): le altre pagine restano come sempre.",
                 "Prima di inviare una lista l'app ripete il nome del negozio.")),
             Page("guide_manager_switch", "Cambiare negozio", listOf(
                 "Scegli il negozio: lista, trasferimenti e richieste passano a quel negozio.",

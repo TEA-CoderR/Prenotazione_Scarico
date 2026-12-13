@@ -168,12 +168,7 @@ internal fun MainActivity.buyTabs(onDet: Boolean): View {
     }
     half(onDet, "DETERSIVI", false) { go(MainActivity.Tab.SCAN) }
     half(!onDet, "Altri fornitori", true) { go(MainActivity.Tab.SUPPLIERS) }
-    // a manager scanner: the store it works for, next to the tabs (two letters: the row is narrow)
-    val chip = storeChip(compact = true) ?: return seg
-    val r = ui.row()
-    r.addView(seg, ui.lp(w = 0, weight = 1f))
-    r.addView(chip)
-    return r
+    return seg
 }
 
 private fun MainActivity.sectionTitle(title: String, right: String = ""): View {
