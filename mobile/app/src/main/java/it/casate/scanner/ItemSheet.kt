@@ -66,9 +66,9 @@ internal fun MainActivity.showItem() {
     val name = item?.name?.ifEmpty { null } ?: "Articolo non in catalogo"
 
     sheet.onClose = { pending = null }
-    var chartBack: (() -> Boolean)? = null
-    // back: the stock choices → the item; the sales chart → one step back; then the card closes
-    sheet.onBack = { if (p.mode == 1) { p.mode = 0; showItem(); true } else chartBack?.invoke() == true }
+    // back: the stock choices → the item; then the card closes (the sales chart switches level only inside itself:
+    // 2026-12-13 user — back / X stepping through the chart felt like many pages piled up)
+    sheet.onBack = { if (p.mode == 1) { p.mode = 0; showItem(); true } else false }
     if (p.mode == 1 && sys != null) return stockChoices(p, target, name, sys)
 
     val body = ui.col()
@@ -216,7 +216,6 @@ internal fun MainActivity.showItem() {
         sc.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
         val pk = pack
         val open = { inStoreFromSheet(p, target, name, info, pk) }
-        chartBack = { chart.second.back() }
         sc.addView(chart.first)
         val a = info.arrivals.firstOrNull()
         if (a != null) {

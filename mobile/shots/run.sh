@@ -55,8 +55,8 @@ start --es page det --es scan 8000000000123; shot 04c-vendite-mese 6
 tap_at Vendite 0.875;              shot 04d-vendite-nov-settimane 2      # November → its weeks (band under them)
 tap_at Vendite 0.45;               shot 04e-vendite-giorni 2             # a week → its 7 days
 swipe_on Vendite right;            shot 04f-vendite-giorni-prima 2       # the week before
-adb shell input keyevent KEYCODE_BACK; shot 04g-indietro-settimane 2     # back key: one step back (to the weeks)
 tap_at "Vendite al mese" 0.5;      shot 04h-pulsante-mese 2              # the switch: straight to the months
+adb shell input keyevent KEYCODE_BACK; shot 04g-indietro-chiude 2        # back key: closes the card (not a chart step)
 start --es page det --es scan 8000000000017; shot 04i-detersivo-settimane 6   # DETERSIVO opens on the weeks
 tap_at "Vendite al giorno" 0.5;    shot 04j-detersivo-giorni 2           # weeks → this week's days
 tap_at Vendite 0.3;                shot 04k-tocca-giorno-niente 2        # a day: nothing happens
