@@ -44,6 +44,31 @@ export interface DeviceRow {
   pairExpiresAt: string | null;
   createdAt: string;
   lastSeenAt: string | null;
+  /** 0023: what the scanner last reported: app versionCode, Android version, night update (ok/tap/perm/old/nojob). */
+  appVersion: number | null;
+  android: string | null;
+  autoUpdate: string | null;
+}
+
+/** What a scanner reports about itself with every call (headers X-App-Version, X-Android, X-Auto-Update). */
+export interface DeviceInfo {
+  appVersion?: number | null;
+  android?: string | null;
+  autoUpdate?: string | null;
+}
+
+const AUTO_STATES = new Set(["ok", "tap", "perm", "old", "nojob"]);
+
+/** Reads the headers; anything malformed is left out (an old app sends none: the last values stay). */
+export function deviceInfoFrom(h: Headers): DeviceInfo {
+  const out: DeviceInfo = {};
+  const v = h.get("x-app-version")?.trim() ?? "";
+  if (/^\d{1,9}$/.test(v) && Number(v) > 0) out.appVersion = Number(v);
+  const a = h.get("x-android")?.trim() ?? "";
+  if (/^[0-9A-Za-z.\- ]{1,20}$/.test(a)) out.android = a;
+  const u = h.get("x-auto-update")?.trim() ?? "";
+  if (AUTO_STATES.has(u)) out.autoUpdate = u;
+  return out;
 }
 
 const toRow = (d: typeof scannerDevice.$inferSelect): DeviceRow => ({
@@ -59,6 +84,9 @@ const toRow = (d: typeof scannerDevice.$inferSelect): DeviceRow => ({
   pairExpiresAt: d.pairExpiresAt?.toISOString() ?? null,
   createdAt: d.createdAt.toISOString(),
   lastSeenAt: d.lastSeenAt?.toISOString() ?? null,
+  appVersion: d.appVersion ?? null,
+  android: d.android ?? null,
+  autoUpdate: d.autoUpdate ?? null,
 });
 
 const codeSchema = z.number().int().min(0).max(99);
@@ -180,11 +208,17 @@ export async function pair(db: Db, code: string, now = new Date()) {
  * `store` = the store a manager scanner says it is working for (header X-Store): it must be one of its stores
  * (else FORBIDDEN); a change of store is recorded as a switch. Store scanners ignore it (they have their own store).
  */
-export async function deviceFor(db: Db, token: string | null | undefined, now = new Date(), store?: number | null) {
+export async function deviceFor(
+  db: Db,
+  token: string | null | undefined,
+  now = new Date(),
+  store?: number | null,
+  info: DeviceInfo = {},
+) {
   if (!token) return null;
   const [d] = await db
     .update(scannerDevice)
-    .set({ lastSeenAt: now })
+    .set({ lastSeenAt: now, ...info })
     .where(and(eq(scannerDevice.tokenHash, sha(token)), eq(scannerDevice.isActive, true)))
     .returning();
   if (!d) return null;

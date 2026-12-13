@@ -1,7 +1,7 @@
 import { connection, NextResponse } from "next/server";
 import { getDb } from "@/db/client";
 import { BookingError } from "@/lib/booking/errors";
-import { deviceFor, type DeviceRow } from "@/lib/scanner";
+import { deviceFor, deviceInfoFrom, type DeviceRow } from "@/lib/scanner";
 
 /** X-Store: the store a manager scanner is working for ("0" = BMS); missing or not a number = none. */
 export function storeHeader(request: Request): number | null {
@@ -18,7 +18,7 @@ export async function requireDevice(request: Request): Promise<DeviceRow | Respo
   await connection();
   const token = /^Bearer\s+(.+)$/i.exec(request.headers.get("authorization") ?? "")?.[1]?.trim();
   try {
-    const d = await deviceFor(getDb(), token, new Date(), storeHeader(request));
+    const d = await deviceFor(getDb(), token, new Date(), storeHeader(request), deviceInfoFrom(request.headers));
     return d ?? NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 });
   } catch (err) {
     if (err instanceof BookingError && err.code === "FORBIDDEN") return NextResponse.json({ error: "FORBIDDEN", message: err.message }, { status: 403 });
