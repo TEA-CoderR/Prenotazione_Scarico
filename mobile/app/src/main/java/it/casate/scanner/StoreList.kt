@@ -183,12 +183,6 @@ class StoreList(var server: ServerView? = null, val pending: LinkedHashMap<Strin
             if (!submitted) return false
             return pending.isNotEmpty() || l.updatedAt > l.submittedAt + 1000
         }
-
-    /** Last week's lines that can be put back in (not urgencies, not already in this list). */
-    fun fromLastWeek(): List<Line> {
-        val now = lines().map { it.ean }.toSet()
-        return server?.previous?.lines.orEmpty().filter { it.boxes > 0 && it.kind != "urgent" && it.ean !in now }
-    }
 }
 
 object Feedbacks {

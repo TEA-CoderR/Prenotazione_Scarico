@@ -93,21 +93,7 @@ internal fun MainActivity.listTab(): View {
         }
         if (closed && find.query.isBlank()) card.visibility = View.GONE
     }
-    val last = list.fromLastWeek()
-    if (last.isNotEmpty() && !sent) {
-        val r = ui.row(Gravity.CENTER)
-        r.setPadding(0, ui.dp(14), 0, ui.dp(14))
-        r.addView(ui.icon(Icons.REFRESH, C.BLUE, 16, 2f))
-        r.addView(ui.text("Riprendi la settimana scorsa · ${last.size}", 14f, C.BLUE, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
-        ui.tap(r, 0) {
-            ui.ask("Aggiungere ${last.size} articoli?", "Con gli stessi colli della settimana scorsa (esclusi i non in Griglia).", "Aggiungi", C.BLUE, Icons.PLUS) {
-                val now = System.currentTimeMillis()
-                for (l in last) list.set(l.copy(updatedBy = api.deviceName, updatedAt = now))
-                api.savePending(list); sync(quiet = true); render()
-            }
-        }
-        body.addView(find.extra(r))
-    }
+    // no «Riprendi la settimana scorsa» any more (2026-12-13, the user: every week's order is different)
     // no «Fine lista» card any more (2026-12-10, the store: one more «Rivedi e invia» is too much): the «Invia» pill
     // opens the review, the title says until when it can be changed
     // room at the bottom: the last line clears the bottom row (search + Invia) and the raised scan button
