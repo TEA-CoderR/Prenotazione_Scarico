@@ -169,7 +169,7 @@ internal fun MainActivity.showBookArrival(o: AOrder) {
     repaintOk()
     dock.addView(holder)
     root.addView(dock)
-    showFull(root, dark = false)
+    showFull(root, dark = false) { render() }        // back to the page underneath (Ordini / Oggi)
 
     io.execute {
         val r = runCatching { api.fetchCalendar() }
@@ -362,9 +362,15 @@ internal fun MainActivity.showRegisterArrival(o: AOrder) {
     var colli = if (o.boxes in 1..500) o.boxes else 0
     var receiver = ""
     var reason = ""
+    // leaving after something was filled in asks first (2026-12-12): set once the fields exist
+    var filled: () -> Boolean = { false }
+    fun leave() {
+        if (!filled()) return render()
+        ui.ask("Uscire senza registrare?", "Quello che hai inserito (foto, numeri, note) si perde.", "Esci", C.RED, cancel = "Resta") { render() }
+    }
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
-    root.addView(header("Registra arrivo", o.supplier + (o.booking?.let { " · " + Arrivals.bookingText(it) } ?: ""), C.MUTED) { render() })
+    root.addView(header("Registra arrivo", o.supplier + (o.booking?.let { " · " + Arrivals.bookingText(it) } ?: ""), C.MUTED) { leave() })
     val body = ui.col()
     body.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(24))
 
@@ -523,7 +529,11 @@ internal fun MainActivity.showRegisterArrival(o: AOrder) {
         }
     })
     root.addView(dock)
-    showFull(root, dark = false)
+    filled = {
+        photo != null || result != "full" || pallets > 0 || reason.isNotEmpty() ||
+            listOf(noteField, num, amount).any { it.text.isNotBlank() }
+    }
+    showFull(root, dark = false) { leave() }
 }
 
 /** Test hook: the registration page of the first open order. */

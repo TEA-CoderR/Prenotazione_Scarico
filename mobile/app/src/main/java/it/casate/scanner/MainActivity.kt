@@ -361,18 +361,24 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    private val exitGuard = ExitGuard()
+
+    /** The back key: one fixed order, see Back.kt. */
     @Deprecated("Back key")
     override fun onBackPressed() {
-        when {
-            sheet.isOpen -> sheet.back()
-            countBack != null -> { val b = countBack!!; countBack = null; b() }
-            !api.paired -> super.onBackPressed()
-            finder?.back() == true -> {}
-            tab == Tab.SCAN && searchExit != null -> searchExit!!()
-            tab == Tab.HISTORY -> historyBack()
-            tab == Tab.LIST || tab == Tab.TASKS || tab == Tab.VOLANTINO || tab == Tab.SUPPLIERS -> go(Tab.SCAN)
-            tab != Tab.HOME -> { reqFilter = null; go(Tab.HOME) }
-            else -> super.onBackPressed()
+        // the list's search closes itself when it is open (only asked when nothing above it comes first)
+        val finderOpen = !sheet.isOpen && pageBack == null && api.paired && finder?.back() == true
+        when (Back.resolve(tab, sheet.isOpen, pageBack != null, api.paired, finderOpen, searchExit != null)) {
+            Back.Action.CLOSE_SHEET -> sheet.back()
+            Back.Action.PAGE_BACK -> pageBack?.invoke()
+            Back.Action.LEAVE -> @Suppress("DEPRECATION") super.onBackPressed()
+            Back.Action.FINDER -> {}
+            Back.Action.SEARCH_EXIT -> searchExit?.invoke()
+            Back.Action.HISTORY_BACK -> historyBack()
+            Back.Action.TO_BUYING -> go(Tab.SCAN)
+            Back.Action.TO_HOME -> { reqFilter = null; go(Tab.HOME) }
+            Back.Action.ASK_EXIT -> if (exitGuard.press()) @Suppress("DEPRECATION") super.onBackPressed()
+                else toast("Premi di nuovo Indietro per uscire")
         }
     }
 
@@ -388,7 +394,7 @@ class MainActivity : Activity() {
         if (!api.paired) return
         fullScreen = false
         Guide.open = false
-        countBack = null
+        pageBack = null
         scanHook = null
         finder = null
         imeHook = null
@@ -464,9 +470,14 @@ class MainActivity : Activity() {
     /** Not now: the store is typing in a search field (a redraw would close the keyboard). */
     internal val typing get() = finder?.typing == true || search.isNotEmpty()
 
-    /** Full-screen page without tabs (pairing, counting). */
-    internal fun showFull(v: View, dark: Boolean) {
+    /**
+     * Full-screen page without tabs. `back` = where the back key goes, the same as the page's ← arrow (null only
+     * on the pairing page: back leaves the app). Required so that no page forgets it (2026-12-12: four pages had
+     * none and back closed the app). See Back.kt.
+     */
+    internal fun showFull(v: View, dark: Boolean, back: (() -> Unit)?) {
         fullScreen = true
+        pageBack = back
         scanHook = null
         Guide.open = false
         statusBar(dark)
@@ -837,8 +848,8 @@ class MainActivity : Activity() {
     }
 
     // ================================================================== count screen state
-    /** Where Back goes from the count screen. */
-    internal var countBack: (() -> Unit)? = null
+    /** Where the back key goes from the full page on screen (set by showFull, cleared by render). */
+    internal var pageBack: (() -> Unit)? = null
     /** Set by a full-screen page that handles scans itself; true = the scan was taken. */
     internal var scanHook: ((String) -> Boolean)? = null
 }

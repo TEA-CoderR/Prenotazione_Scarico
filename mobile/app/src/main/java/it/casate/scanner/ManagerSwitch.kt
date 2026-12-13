@@ -254,6 +254,8 @@ internal fun MainActivity.doSwitch(to: Int) {
     HistoryState.loadedAt = 0L
     HistoryState.open = null
     Lists.forget()
+    NtPending.forget()
+    NtPage.reload = null
     sheet.close(false)
     tab = MainActivity.Tab.HOME
     render()

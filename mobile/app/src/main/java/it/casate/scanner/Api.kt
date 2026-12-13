@@ -280,6 +280,37 @@ class Api(private val ctx: Context) {
     fun fetchTransfers(): TransferView = Transfers.parseView(JSONObject(request("GET", "/api/scanner/transfers").second))
     fun pickTransfer(id: Int, body: JSONObject) { request("POST", "/api/scanner/transfers/$id/pick", body) }
     fun receiveTransfer(id: Int, body: JSONObject) { request("POST", "/api/scanner/transfers/$id/receive", body) }
+    // ---- «Nuovo trasferimento» (NewTransfer.kt / NewTransferScreen.kt): the store's draft on the server
+    /** id null = this scanner's newest draft */
+    fun fetchNewDraft(id: Int? = null): NDraft =
+        NewTransfer.parse(JSONObject(request("GET", "/api/scanner/transfers/draft" + (id?.let { "?id=$it" } ?: "")).second))
+    fun putNewLine(body: JSONObject) { request("PUT", "/api/scanner/transfers/draft", body) }
+    /** Throws a draft away (kept 7 days); another scanner's draft: this scanner stops working on it. */
+    fun clearNewDraft(id: Int?) { request("DELETE", "/api/scanner/transfers/draft" + (id?.let { "?id=$it" } ?: "")) }
+    /** → how many transfers were written (or updated); asNew = a «Modifica» whose registration is locked, saved as new */
+    fun submitNewDraft(key: String, by: String, id: Int?, asNew: Boolean = false): Int =
+        JSONObject(request("POST", "/api/scanner/transfers/draft/submit", JSONObject().put("key", key).put("by", by)
+            .apply { if (id != null) put("draft", id); if (asNew) put("asNew", true) }).second)
+            .optJSONArray("transfers")?.length() ?: 0
+    // «I miei trasferimenti»: drafts of the store's scanners, registrations with each store's step, thrown away
+    fun fetchMade(): NMadeView = NewTransfer.parseMade(JSONObject(request("GET", "/api/scanner/transfers/made").second))
+    /** «Nuovo trasferimento» → the new draft's id */
+    fun newDraft(by: String, name: String): Int =
+        JSONObject(request("POST", "/api/scanner/transfers/made", JSONObject().put("by", by).put("name", name)).second).optInt("id")
+    fun joinDraft(id: Int) { request("POST", "/api/scanner/transfers/made/join", JSONObject().put("draft", id)) }
+    fun restoreDraft(id: Int) { request("POST", "/api/scanner/transfers/made/restore", JSONObject().put("draft", id)) }
+    fun renameDraft(id: Int, name: String) { request("POST", "/api/scanner/transfers/made/name", JSONObject().put("draft", id).put("name", name)) }
+    /** «Modifica» a registration → the draft that changes it */
+    fun editMade(key: String, by: String): Int =
+        JSONObject(request("POST", "/api/scanner/transfers/made/edit", JSONObject().put("key", key).put("by", by)).second).optInt("id")
+    /** «Nuovo trasferimento»: changes not sent yet (no Wi-Fi), JSON array of PUT bodies (NewTransferScreen.Pending) */
+    var pendingLines: String
+        get() = prefs.getString(scoped("new_transfer_pending"), null) ?: "[]"
+        set(v) = prefs.edit().putString(scoped("new_transfer_pending"), v).apply()
+    /** The key of a «Registra» not confirmed yet (a retry after bad Wi-Fi must not write twice). */
+    var newDraftKey: String?
+        get() = prefs.getString(scoped("new_transfer_key"), null)
+        set(v) = prefs.edit().apply { if (v == null) remove(scoped("new_transfer_key")) else putString(scoped("new_transfer_key"), v) }.apply()
     // ---- «Distribuzione BMS» (Bms.kt / BmsScreen.kt), only the BMS warehouse
     fun fetchBms(): BmsView = Bms.parseView(JSONObject(request("GET", "/api/scanner/bms").second))
     /** One event of the warehouse → the order as the server has it now. */
@@ -454,7 +485,8 @@ class Api(private val ctx: Context) {
                 )
             }
             // This store's numbers: [ean, stock, sold30, transitBoxes, suggestBoxes, cost, price, promoPrice, promoEnd, pack,
-            //   lastSaleDays, suspect, arrivals, months, others, vol, [sold60, sold90], prev, [monday, weeks]]
+            //   lastSaleDays, suspect, arrivals, months, others, vol, [sold60, sold90], prev, [monday, weeks] (DETERSIVO),
+            //   [monday, weeks, days] (every item: the chart month → week → day)]
             val st = o.optJSONArray("store") ?: JSONArray()
             val info = HashMap<String, StoreInfo>(st.length() * 2)
             for (i in 0 until st.length()) {
@@ -482,6 +514,9 @@ class Api(private val ctx: Context) {
                     prev = r.optJSONArray(17)?.let { a -> (0 until a.length()).map { k -> a.optDouble(k, 0.0) } }?.takeIf { it.size == 12 },
                     weeks = r.optJSONArray(18)?.optJSONArray(1)?.let { a -> (0 until a.length()).map { k -> a.optDouble(k, 0.0) } }?.takeIf { it.isNotEmpty() },
                     weeksFrom = r.optJSONArray(18)?.optString(0).orEmpty(),
+                    salesFrom = r.optJSONArray(19)?.optString(0).orEmpty(),
+                    salesWeeks = r.optJSONArray(19)?.optJSONArray(1)?.let { a -> (0 until a.length()).map { k -> a.optDouble(k, 0.0) } }?.takeIf { it.isNotEmpty() },
+                    salesDays = r.optJSONArray(19)?.optJSONArray(2)?.let { a -> (0 until a.length()).map { k -> a.optDouble(k, 0.0) } }?.takeIf { it.isNotEmpty() },
                 )
             }
             val adv = o.optJSONObject("advice")

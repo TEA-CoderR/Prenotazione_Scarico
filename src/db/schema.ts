@@ -276,14 +276,14 @@ export const scannerDevice = pgTable("scanner_device", {
   createdAt: tstz("created_at").notNull().defaultNow(),
   pairedAt: tstz("paired_at"),
   lastSeenAt: tstz("last_seen_at"),
-  /** 0018: 'store' = one store (entityCode); 'manager' = switches between `stores`, now on `currentStore`. */
+  /** 0022: 'store' = one store (entityCode); 'manager' = switches between `stores`, now on `currentStore`. */
   kind: text("kind").$type<"store" | "manager">().notNull().default("store"),
   stores: smallint("stores").array().notNull().default([]),
   currentStore: smallint("current_store"),
   currentSince: tstz("current_since"),
 });
 
-/** 0018: every store switch of a manager scanner. */
+/** 0022: every store switch of a manager scanner. */
 export const scannerSwitch = pgTable("scanner_switch", {
   id: serial("id").primaryKey(),
   deviceId: integer("device_id")
@@ -529,9 +529,40 @@ export const storeTransfer = pgTable("store_transfer", {
   received: jsonb("received").$type<TransferGotLine[] | null>(),
   receivedBy: text("received_by"),
   receivedAt: tstz("received_at"),
+  /** 'program' = sent by the purchasing program; 'scanner' = made on the sending store's scanner (0018). */
+  origin: text("origin").$type<"program" | "scanner">().notNull().default("program"),
+  createdBy: text("created_by"),
+  /** the DDT list downloaded last (0021); changedAt = the store rewrote the transfer («Aggiorna») */
+  listedAt: tstz("listed_at"),
+  changedAt: tstz("changed_at"),
   publishedAt: tstz("published_at").notNull().defaultNow(),
   createdAt: tstz("created_at").notNull().defaultNow(),
   updatedAt: tstz("updated_at").notNull().defaultNow(),
+});
+
+/** One product of a store's «Nuovo trasferimento» draft: pieces per receiving store ("1".."5"). */
+export type TransferDraftLine = { ean: string; code: string; name: string; dept: string; alloc: Record<string, number>; by?: string; at?: number };
+
+/**
+ * A draft of a store-made transfer (0018; 0021: several per store). Its owner's scanner (deviceId; null = made before
+ * 0021, the first scanner opening it takes it) and the scanners that joined (members) work on it; `edits` = the
+ * ext_id prefix of the registration it changes («Continua»); deleted drafts are kept 7 days.
+ */
+export const storeTransferDraft = pgTable("store_transfer_draft", {
+  id: serial("id").primaryKey(),
+  entityCode: smallint("entity_code")
+    .notNull()
+    .references(() => entity.code),
+  lines: jsonb("lines").$type<TransferDraftLine[]>().notNull().default([]),
+  owner: text("owner").notNull().default(""),
+  deviceId: integer("device_id"),
+  members: jsonb("members").$type<number[]>().notNull().default([]),
+  edits: text("edits"),
+  name: text("name").notNull().default(""),
+  updatedBy: text("updated_by"),
+  updatedAt: tstz("updated_at").notNull().defaultNow(),
+  createdAt: tstz("created_at").notNull().defaultNow(),
+  deletedAt: tstz("deleted_at"),
 });
 
 export const storeTransferEvent = pgTable("store_transfer_event", {
@@ -637,6 +668,11 @@ export const productInfo = pgTable("product_info", {
   upload: text("upload").notNull(),
   dataDate: text("data_date"),
   sales: jsonb("sales").$type<ProductSales>(),
+  /** ERP supplier id (IDFornitore) and the supplier's article code (ArticoloForn), for DDT lists (0018). */
+  supId: text("sup_id").notNull().default(""),
+  supCode: text("sup_code").notNull().default(""),
+  /** pieces per box in the ERP (qtasmallbox), shown on the scanner (0019); null = not published */
+  pack: numeric("pack", { precision: 10, scale: 2, mode: "number" }),
   salesMonth: text("sales_month"),
   updatedAt: tstz("updated_at").notNull().defaultNow(),
 });

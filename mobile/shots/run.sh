@@ -35,6 +35,41 @@ start --es page det --es scan 8000000000079; shot 07-scan-solo-urgenze 6
 start --es page det --es scan 8000000000123; shot 08-scan-non-in-griglia 6
 start --es page det --es scan 8051234567890; shot 09-scan-sconosciuto 6
 start --es page instore --es scan 8000000000017; shot 04b-in-negozio 4
+# sales chart month → week → day (2026-12-12): taps found by the views' descriptions (uiautomator), animations off
+ui_bounds() {   # "x1 y1 x2 y2" of the first view with content-desc = $1
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+  adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep "content-desc=\"$1\"" | head -1 \
+    | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/'
+}
+tap_at() {      # tap the view $1 at $2 of its width, in the middle of its height
+  set -- $(ui_bounds "$1") "$2"
+  [ -n "${4:-}" ] && adb shell input tap $(awk -v a="$1" -v c="$3" -v f="$5" 'BEGIN{printf "%d", a + (c - a) * f}') $(( ($2 + $4) / 2 ))
+}
+swipe_on() {    # swipe sideways on the view $1: $2 = left (later) or right (earlier)
+  set -- $(ui_bounds "$1") "$2"
+  [ -n "${4:-}" ] || return 0
+  y=$(( ($2 + $4) / 2 )); l=$(( $1 + ($3 - $1) / 5 )); r=$(( $3 - ($3 - $1) / 5 ))
+  if [ "$5" = left ]; then adb shell input swipe $r $y $l $y 250; else adb shell input swipe $l $y $r $y 250; fi
+}
+start --es page det --es scan 8000000000123; shot 04c-vendite-mese 6
+tap_at Vendite 0.875;              shot 04d-vendite-nov-settimane 2      # November → its weeks (band under them)
+tap_at Vendite 0.45;               shot 04e-vendite-giorni 2             # a week → its 7 days
+swipe_on Vendite right;            shot 04f-vendite-giorni-prima 2       # the week before
+adb shell input keyevent KEYCODE_BACK; shot 04g-indietro-settimane 2     # back key: one step back (to the weeks)
+tap_at "Vendite al mese" 0.5;      shot 04h-pulsante-mese 2              # the switch: straight to the months
+start --es page det --es scan 8000000000017; shot 04i-detersivo-settimane 6   # DETERSIVO opens on the weeks
+tap_at "Vendite al giorno" 0.5;    shot 04j-detersivo-giorni 2           # weeks → this week's days
+tap_at Vendite 0.3;                shot 04k-tocca-giorno-niente 2        # a day: nothing happens
+start --es page instore --es scan 8000000000017; sleep 4; adb shell input swipe 540 1700 540 500 300; shot 04l-in-negozio-vendite 2
+# the same with animations on, as a video (how smooth it is; the emulator draws slower than a real scanner)
+adb shell settings put global animator_duration_scale 1
+start --es page det --es scan 8000000000123; sleep 6
+adb shell screenrecord --time-limit 30 /sdcard/vendite.mp4 & REC=$!
+sleep 1; tap_at Vendite 0.875; sleep 1.5; tap_at Vendite 0.45; sleep 1.5; swipe_on Vendite right; sleep 1.5
+tap_at "Vendite al mese" 0.5; sleep 1.5; tap_at Vendite 0.375; sleep 1.5; adb shell input keyevent KEYCODE_BACK; sleep 2
+wait $REC 2>/dev/null; sleep 1
+adb pull /sdcard/vendite.mp4 "$OUT/04m-vendite-animazione.mp4" > /dev/null 2>&1 || echo "no video"
+adb shell settings put global animator_duration_scale 0
 start --es page list;       shot 10-lista
 start --es page listsearch; sleep 3; adb shell input text DIXAN; shot 10f-lista-cerca 3
 start --es page listclosing; shot 10g-lista-chiude-presto 4
@@ -55,6 +90,21 @@ start --es page tasks;      shot 11-da-fare
 start --es page requests;   shot 12-ufficio
 start --es page thread;     shot 12b-richiesta
 start --es page transfers;  shot 13-trasferimenti
+start --es page newtr;      shot 13i-nuovo-trasferimento 5
+start --es page newtr --es scan 8000000000017; shot 13j-nuovo-dividi 7
+start --es page newtr --es scan 8003670000015; shot 13l-nuovo-senza-collo 7
+# three products one after the other on the product page: every scan opens the next one
+start --es page newtr --es scan 8000000000017,8003670000015,8000000000017; shot 13m-nuovo-tre-letture 12
+# the same page on the scanner's shorter screen (TC22: 1080×2160, three-button bar): every store above «Fatto»
+adb shell wm size 1080x2160; adb shell wm density 480
+start --es page newtr --es scan 8003670000015; shot 13n-nuovo-schermo-tc22 7
+start --es page newtr --es scan 8000000000017; shot 13o-nuovo-schermo-tc22-collo 7
+adb shell wm size reset; adb shell wm density reset
+start --es page newtr --es open register; shot 13k-nuovo-registra 6
+start --es page transfers;  shot 13p-trasferimenti-in-corso 6
+start --es page made;       shot 13q-miei-trasferimenti 6
+start --es page made;       sleep 6; adb shell input swipe 540 1700 540 500 300; shot 13r-miei-trasferimenti-sotto 2
+start --es page newtr --es draft 43; shot 13s-modifica 6
 start --es page pick --es scan 8000000000017,8000000000017,8000000000055;  shot 13b-prepara 6
 start --es page pick --es open menu; shot 13e-scelta 6
 start --es page pick --es open short; shot 13f-ne-mancano 6
@@ -66,15 +116,26 @@ start --es page treceive;   shot 13d-ricevi 5
 start --es page suppliers;  shot 14-altri-fornitori
 start --es page history;    shot 15-ordini-passati
 start --es page volantino;  shot 16-volantino
+# the back key (Back.kt, 2026-12-12): every page goes back to the one under it; Oggi asks before leaving
+back() { sleep "${1:-5}"; adb shell input keyevent KEYCODE_BACK; }
+start --es page home --es scan 8003670000015; back 6; shot 19a-indietro-scheda-a-oggi 1
+start --es page scanpage;   back 4; shot 19b-indietro-scansione-a-oggi 1
+start --es page orders --es open register; back 7; shot 19c-indietro-registra-a-ordini 1
+start --es page orders --es open book; back 7; shot 19d-indietro-prenota-a-ordini 1
+start --es page orders --es scan 8003670000015; back 6; shot 19e-indietro-scheda-a-ordini 1
+start --es page treceive;   back 6; shot 19f-indietro-ricevi-a-trasferimenti 1
+start --es page suppliers;  back 4; shot 19g-indietro-altri-fornitori-a-oggi 1
+start --es page home;       back 4; shot 19h-oggi-primo-indietro 0.3
+start --es page home;       back 4; adb shell input keyevent KEYCODE_BACK; shot 19i-oggi-secondo-indietro-esce 1
 # a manager scanner (pairCode GESTIONE, 2026-12-12): choose the store, Oggi, «Cambia negozio», unsent changes, next day
 start --es page mchoose --es pairCode GESTIONE; sleep 6
-start --es page mchoose --es pairCode GESTIONE;  shot 19-gestione-scegli 4
-start --es page mhome --es pairCode GESTIONE;    shot 19b-gestione-oggi 6
-start --es page mswitch --es pairCode GESTIONE;  shot 19c-gestione-cambia 6
-start --es page mlist --es pairCode GESTIONE;    shot 19d-gestione-lista 6
-start --es page mpending --es pairCode GESTIONE; shot 19e-gestione-non-inviate 6
-start --es page mstill --es pairCode GESTIONE;   shot 19f-gestione-ancora-qui 6
-start --es page mhome --es pairCode GESTIONE --es store 0; shot 19g-gestione-bms 6
+start --es page mchoose --es pairCode GESTIONE;  shot 20-gestione-scegli 4
+start --es page mhome --es pairCode GESTIONE;    shot 20b-gestione-oggi 6
+start --es page mswitch --es pairCode GESTIONE;  shot 20c-gestione-cambia 6
+start --es page mlist --es pairCode GESTIONE;    shot 20d-gestione-lista 6
+start --es page mpending --es pairCode GESTIONE; shot 20e-gestione-non-inviate 6
+start --es page mstill --es pairCode GESTIONE;   shot 20f-gestione-ancora-qui 6
+start --es page mhome --es pairCode GESTIONE --es store 0; shot 20g-gestione-bms 6
 # the BMS warehouse scanner (pairCode BMS): its own app (2026-12-11)
 start --es page bms --es pairCode BMS; sleep 6
 start --es page bms --es pairCode BMS;        shot 18-bms-oggi 5

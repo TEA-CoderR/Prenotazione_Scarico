@@ -71,7 +71,10 @@ def catalog():
                       [round(sold * f) for f in (0.6, 0.7, 0.8, 0.8, 0.7, 0.9, 1.1, 0.8, 0.8, 0.7, 0.9, 1.0)],
                       # weekly sales (DETERSIVO items ordered from the wholesalers): 26 weeks, the last = this week so far
                       [MONDAY.isoformat(), [max(0, round(sold / 4.3 * (0.6 + 0.8 * ((k * 5 + len(name)) % 7) / 6))) for k in range(25)]
-                       + [round(sold / 4.3 * (TODAY.weekday() + 1) / 7)]] if (g or src) else None])
+                       + [round(sold / 4.3 * (TODAY.weekday() + 1) / 7)]] if (g or src) else None,
+                      # every item (the chart month → week → day): 53 weeks + each day from 12 weeks before this Monday to today
+                      [MONDAY.isoformat(), [max(0, round(sold / 4.3 * (0.6 + 0.8 * ((k * 3 + len(name)) % 7) / 6))) for k in range(53)],
+                       [((k * 7 + len(name)) % 5) // 2 for k in range(84 + TODAY.weekday() + 1)]]])
     return {"id": 77, "week": MONDAY.isoformat(), "publishedAt": iso(NOW - timedelta(hours=3)), "sources": SOURCES, "directs": DIRECTS,
             "items": items, "store": store, "imageUrl": "", "advice": {"horizon": 14, "dataDate": TODAY.isoformat()},
             "volantino": {"name": "VOLANTINO " + VSTART.strftime("%d/%m"), "start": VSTART.isoformat(), "end": VEND.isoformat(), "days": 17, "items": 239},
@@ -107,6 +110,34 @@ def list_view():
                                    {"by": "office", "text": "Lo mettiamo nella lista di questa settimana", "at": iso(NOW - timedelta(hours=1))}]}],
         "transfers": {"toPick": 1, "toReceive": 1},
     }
+
+
+def new_draft():
+    """«Nuovo trasferimento»: the draft of S.FILIPPO (3), three products for MARLIA and S.MARCO"""
+    return {"store": 3, "updatedBy": "Marco", "updatedAt": TODAY.isoformat(), "lines": [
+        {"ean": "8000000000017", "code": "173783", "name": "SVELTO PIATTI LIMONE 1L", "dept": "DETERSIVI", "alloc": {"2": 6, "4": 4}, "by": "Marco", "stock": 14},
+        {"ean": "8000000000055", "code": "59047", "name": "DOTS C/6 BICCH.ACQUA 25 CL", "dept": "CASA", "alloc": {"2": 12}, "by": "Marco", "stock": 16},
+        {"ean": "8000000000031", "code": "192671", "name": "STENDINO JOLLY SILVER MT.18", "dept": "CASA", "alloc": {"2": 8, "4": 10}, "by": "Marco", "stock": 15}]}
+
+
+def made():
+    """«I miei trasferimenti» of S.FILIPPO: Marco's draft, Anna's, a change being made; three registrations"""
+    def st(i, to, step, n, pz, stale=False, ddt=None):
+        return {"id": i, "to": to, "step": step, "articles": n, "pieces": pz, "ddt": ddt, "stale": stale, "listedAt": None}
+    def d(i, name, owner, mine, n, pz, stores, edits=None, joined=False, deleted=None):
+        return {"id": i, "name": name, "owner": owner, "mine": mine, "joined": joined, "free": False, "edits": edits, "articles": n,
+                "pieces": pz, "stores": stores, "updatedBy": owner, "updatedAt": iso(NOW - timedelta(minutes=20)), "deletedAt": deleted}
+    return {"store": 3,
+            "drafts": [d(41, "Riordino Natale", "Marco", True, 3, 40, [2, 4]), d(42, "", "Anna", False, 5, 32, [1, 5])],
+            "made": [
+                {"key": "APP-3-k1-", "name": "Scaffale candele", "by": "Ronaldo", "at": iso(NOW - timedelta(hours=2)), "changedAt": iso(NOW - timedelta(minutes=30)),
+                 "pieces": 205, "stores": [st(51, 1, "ddt", 23, 165, stale=True), st(52, 2, "ddt", 9, 40)], "locked": None, "editing": None},
+                {"key": "APP-3-k2-", "name": "", "by": "Marco", "at": iso(NOW - timedelta(days=1, hours=3)), "changedAt": None,
+                 "pieces": 64, "stores": [st(53, 4, "shipped", 6, 30, ddt="2603/112"), st(54, 5, "received", 4, 34)],
+                 "locked": "Il negozio 5 ha già il DDT o la merce: fai un trasferimento nuovo", "editing": None},
+                {"key": "APP-3-k3-", "name": "Detersivi in eccesso", "by": "Anna", "at": iso(NOW - timedelta(days=3)), "changedAt": None,
+                 "pieces": 18, "stores": [st(55, 2, "received", 3, 18), st(56, 4, "cancelled", 0, 0)], "locked": "Il negozio 2 ha già il DDT o la merce: fai un trasferimento nuovo", "editing": None}],
+            "deleted": [d(40, "Prova", "Marco", True, 1, 2, [2], deleted=iso(NOW - timedelta(days=1)))]}
 
 
 def transfers():
@@ -250,6 +281,20 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/scanner/history":
             v = list_view()
             return self.send({"lists": [v["previous"]]})
+        if p == "/api/scanner/transfers/made":
+            return self.send(made() if self.command == "GET" else {"id": 41})
+        if p.startswith("/api/scanner/transfers/made/"):
+            return self.send({"id": 43, "ok": True})
+        if p == "/api/scanner/transfers/draft":
+            d = new_draft()
+            if "id=43" in self.path:      # a «Modifica» of «Scaffale candele»
+                d.update({"id": 43, "name": "Scaffale candele", "mine": True, "owner": "Marco",
+                          "editing": {"at": iso(NOW - timedelta(hours=2)), "by": "Ronaldo", "stores": [2, 4], "pieces": 205, "locked": None, "listed": True}})
+            else:
+                d.update({"id": 41, "name": "Riordino Natale", "mine": True, "owner": "Marco", "editing": None})
+            return self.send(d)
+        if p == "/api/scanner/transfers/draft/submit":
+            return self.send({"transfers": [{"id": 31, "to": 2}, {"id": 32, "to": 4}], "repeated": False})
         if p == "/api/scanner/transfers":
             return self.send(transfers())
         if p == "/api/scanner/arrivals":
@@ -258,7 +303,7 @@ class H(BaseHTTPRequestHandler):
             if "ean=8003670000015" in self.path:
                 return self.send(other_product())
             return self.send({"salesMonth": TODAY.strftime("%Y-%m"), "sales": product_sales([14, 30, 9, 6, 2], [True, False, False, False, False]),
-                              "ean": "8000000000017", "code": "173783", "name": "SVELTO PIATTI LIMONE 1L", "dept": "DETERSIVI", "supplier": "MEGA CASH",
+                              "ean": "8000000000017", "code": "173783", "name": "SVELTO PIATTI LIMONE 1L", "dept": "DETERSIVI", "supplier": "MEGA CASH", "pack": 12,
                               "price": 2.49, "promo": 1.99, "promoEnd": (TODAY + timedelta(days=6)).isoformat(), "dataDate": (TODAY - timedelta(days=1)).isoformat(),
                               "stock": [{"code": 3, "name": "SAN FILIPPO", "qty": 14, "mine": True}, {"code": 0, "name": "BMS", "qty": 120, "mine": False},
                                         {"code": 1, "name": "FOIANO", "qty": 6, "mine": False}, {"code": 2, "name": "MARLIA", "qty": 0, "mine": False},
@@ -273,6 +318,7 @@ class H(BaseHTTPRequestHandler):
 
     do_GET = route
     do_PUT = route
+    do_DELETE = route
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)

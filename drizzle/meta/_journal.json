@@ -132,7 +132,28 @@
       "idx": 18,
       "version": "7",
       "when": 1796457600000,
-      "tag": "0018_scanner_manager",
+      "tag": "0018_store_made_transfers",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796544000000,
+      "tag": "0019_product_pack",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796716800000,
+      "tag": "0021_transfer_drafts",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796803200000,
+      "tag": "0022_scanner_manager",
       "breakpoints": true
     }
   ]

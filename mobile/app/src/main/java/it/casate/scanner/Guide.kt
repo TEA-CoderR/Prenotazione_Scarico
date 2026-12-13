@@ -33,6 +33,36 @@ object Guide {
                 "Se hai modifiche non inviate puoi inviarle prima o tenerle: restano sotto quel negozio e le ritrovi quando torni.",
                 "Il giorno dopo l'app chiede «Sei ancora a …?»: così non lavori per il negozio sbagliato.")),
         ), manager = true),
+        Release("2026-12-12-vendite-zoom", "Vendite: mese, settimana, giorno", listOf(
+            Page("guide_sales_zoom", "Mese → settimana → giorno", listOf(
+                "Tocca un mese: il grafico si apre sulle sue settimane (sotto di loro un fondo azzurro). Tocca una settimana: i suoi 7 giorni.",
+                "Per tornare indietro tocca in alto «Mese», «Sett.» o «Giorno»: vai subito lì. Anche il tasto Indietro torna un passo alla volta.",
+                "Settimane e giorni: scorri il grafico di lato per vedere quelli prima (i giorni una settimana alla volta, solo le ultime 13 settimane). " +
+                    "Il mese ha anche l'anno prima (grigio); settimane e giorni solo quest'anno. DETERSIVI si apre sulle settimane.")),
+        )),
+        Release("2026-12-13-miei-trasf", "I miei trasferimenti", listOf(
+            Page("guide_newtr_continue", "Ognuno il suo trasferimento", listOf(
+                "«Nuovo trasferimento»: scrivi chi lo fa e, se vuoi, un nome. È tuo: gli altri scanner non ci aggiungono niente e non lo possono buttare via.",
+                "Sotto vedi quelli in corso del negozio, con il nome di chi li fa. Per aiutare un collega: tocca il suo e «Lavora insieme».",
+                "«I miei trasferimenti»: tutto quello registrato negli ultimi 30 giorni, negozio per negozio: Da fare DDT, Partito, Ricevuto. " +
+                    "Rosso «Lista da riscaricare»: è cambiato dopo che hai scaricato la lista per ITO.")),
+            Page("guide_newtr_edit", "Modificare un trasferimento", listOf(
+                "In «I miei trasferimenti» tocca un trasferimento e «Modifica»: si apre con gli stessi articoli, cambi i pezzi o ne aggiungi.",
+                "Finché non tocchi «Aggiorna» vale quello registrato (liste, DDT). «Lascia perdere la modifica»: non cambia niente.",
+                "Quando un negozio ha già la merce o il DDT non si può più modificare: registralo come trasferimento nuovo.",
+                "Senza Wi-Fi i pezzi restano sullo scanner e partono da soli appena c'è la connessione.")),
+        )),
+        Release("2026-12-12-nuovo-trasf", "Nuovo trasferimento", listOf(
+            Page("guide_newtr_main", "Fai tu un trasferimento", listOf(
+                "In Trasferimenti: «Nuovo trasferimento». Ogni negozio che riceve ha il suo colore, in alto quanti pezzi gli vanno.",
+                "Leggi gli articoli con il tasto giallo: l'ultimo letto è in cima, con il codice a barre; vedi a chi va cosa e quanto resta qui.",
+                "Finito: «Registra» e chi ha preparato. Si crea un trasferimento per ogni negozio, già pronto: l'ufficio fa la lista per ITO e il DDT.")),
+            Page("guide_newtr_alloc", "Dividi tra i negozi", listOf(
+                "In alto quanto resta in questo negozio: cambia mentre dividi.",
+                "Per ogni negozio la sua giacenza e le vendite degli ultimi 30 giorni; con − e + (o toccando il numero) scegli quanti pezzi.",
+                "Ogni numero si salva da solo, non serve un pulsante. Leggi subito il prossimo articolo: si apre lui, anche il terzo, il quarto…",
+                "Collo: quanti pezzi ci sono in una confezione (— = non scritto nel gestionale); sotto ogni negozio vedi quanti colli gli dai.")),
+        )),
         Release("2026-12-12-bms", "Distribuzione BMS", listOf(
             Page("guide_bms_oggi", "Gli ordini da distribuire", listOf(
                 "Qui ci sono gli ordini arrivati in BMS che l'ufficio ha già controllato e mandato allo scanner.",
@@ -172,13 +202,12 @@ internal fun MainActivity.maybeShowGuide() {
 internal fun MainActivity.guideNow() = if (isManager) Guide.latestManager else if (isBms) Guide.latestBms else Guide.latest
 
 internal fun MainActivity.showGuide(r: Guide.Release, start: Int = 0) {
-    countBack = { api.guideSeen = r.id; render() }
     val i = start.coerceIn(0, r.pages.size - 1)
     val pg = r.pages[i]
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
     root.addView(header("Novità · " + r.title, "${i + 1} di ${r.pages.size} · ${pg.title}", C.YELLOW) {
-        api.guideSeen = r.id; countBack = null; render()
+        api.guideSeen = r.id; pageBack = null; render()
     })
 
     val body = ui.col()
@@ -220,11 +249,11 @@ internal fun MainActivity.showGuide(r: Guide.Release, start: Int = 0) {
     if (i > 0) btns.addView(ui.button("Indietro", 0, C.INK) { showGuide(r, i - 1) }, ui.lp(w = 0, weight = 1f, h = ui.dp(50)))
     val last = i == r.pages.size - 1
     btns.addView(ui.iconButton(if (last) "Ho capito" else "Avanti", if (last) Icons.CHECK else Icons.NEXT, if (last) C.GREEN else C.BLUE, after = !last) {
-        if (last) { api.guideSeen = r.id; countBack = null; render(); toast("Trovi la guida nel menu: «Novità e guida»") }
+        if (last) { api.guideSeen = r.id; pageBack = null; render(); toast("Trovi la guida nel menu: «Novità e guida»") }
         else showGuide(r, i + 1)
     }, ui.lp(w = 0, h = ui.dp(50), weight = if (i > 0) 1.4f else 1f, start = if (i > 0) 8 else 0))
     bar.addView(btns)
     root.addView(bar)
-    showFull(root, dark = false)
+    showFull(root, dark = false) { api.guideSeen = r.id; render() }
     Guide.open = true
 }

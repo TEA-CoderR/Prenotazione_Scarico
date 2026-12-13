@@ -127,8 +127,7 @@ internal fun MainActivity.showSend() {
         else -> ""
     }, 13f, C.MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 8))
     root.addView(foot)
-    showFull(root, dark = false)
-    countBack = { go(MainActivity.Tab.LIST) }
+    showFull(root, dark = false) { go(MainActivity.Tab.LIST) }
 }
 
 /** «Lista inviata» (design): big check, when the office got it, the numbers, «Torna a Oggi». */
@@ -163,6 +162,5 @@ internal fun MainActivity.showSent() {
     root.addView(ui.button("Torna a Oggi", Color.WHITE, C.INK, size = 16f) { go(MainActivity.Tab.HOME) }, ui.lp(h = ui.dp(56)))
     if (v != null) root.addView(ui.text("Puoi ancora cambiarla fino a " + shortDay(v.deadline), 13f, C.ON_NAVY_MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 14))
     beep(Kind.ORDER)
-    showFull(root, dark = true)
-    countBack = { go(MainActivity.Tab.HOME) }
+    showFull(root, dark = true) { go(MainActivity.Tab.HOME) }
 }

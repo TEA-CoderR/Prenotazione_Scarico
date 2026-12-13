@@ -1,11 +1,13 @@
-import { and, asc, desc, eq, gt, gte, inArray, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
 import {
   entity,
   productInfo,
   storeTransfer,
+  storeTransferDraft,
   storeTransferEvent,
+  type TransferDraftLine,
   type TransferGotLine,
   type TransferLine,
   type TransferPickLine,
@@ -47,6 +49,7 @@ export const SHORT_REASONS = ["not_found", "damaged"] as const;
 export const overLimit = (picked: number) => Math.max(picked * 2, picked + 10);
 
 type Row = typeof storeTransfer.$inferSelect;
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 export function statusOf(t: { state: TransferState; received: unknown; ddt: string | null; picked: unknown }): TransferStatus {
   if (t.state === "cancelled") return "cancelled";
@@ -157,7 +160,7 @@ export async function publishTransfers(db: Db, raw: unknown, now = new Date()) {
     }
     let closed = 0;
     for (const o of open) {
-      if (ids.has(o.extId) || fresh.has(o.id)) continue;
+      if (ids.has(o.extId) || fresh.has(o.id) || o.origin === "scanner") continue; // made on a scanner: not the program's
       const state: TransferState = o.received ? "closed" : "cancelled";
       await tx.update(storeTransfer).set({ state, status: state, updatedAt: now }).where(eq(storeTransfer.id, o.id));
       closed++;
@@ -175,8 +178,23 @@ function keepRows(old: TransferLine[], next: TransferLine[]): TransferLine[] {
   });
 }
 
-/** Store events after the cursor, oldest first, for the program. */
+/**
+ * Store events after the cursor, oldest first, for the program. A transfer made on a store's scanner («Nuovo
+ * trasferimento», origin scanner) is unknown to the program: its «picked» event carries the transfer itself
+ * (`transfer`: from, to, lines, who made it) so the program adds it to its transfers (DDT export, goods on the way).
+ * Scanner transfers without that event yet (registered before 2026-12-12 evening) get it here, once.
+ * The store may change a scanner transfer later («Continua»: cancelled while back in the draft, then rewritten): each
+ * change is one more «picked» event and `transfer` is always the transfer as it is NOW (lines, state), so the program
+ * makes its copy the same.
+ */
 export async function transferEventsAfter(db: Db, after: number, limit = 200) {
+  await db.execute(sql`
+    insert into store_transfer_event (transfer_id, kind, entity_code, lines, colli, pallets, by_name, device, idem_key, created_at)
+    select t.id, 'picked', t.from_code, t.picked, t.colli, t.pallets, coalesce(t.picked_by, ''), t.created_by, 'scanner-' || t.id, coalesce(t.picked_at, t.created_at)
+    from store_transfer t
+    where t.origin = 'scanner' and t.picked is not null
+      and not exists (select 1 from store_transfer_event e where e.transfer_id = t.id and e.kind = 'picked')
+    on conflict (idem_key) do nothing`);
   const rows = await db
     .select({
       id: storeTransferEvent.id,
@@ -189,13 +207,25 @@ export async function transferEventsAfter(db: Db, after: number, limit = 200) {
       byName: storeTransferEvent.byName,
       device: storeTransferEvent.device,
       at: storeTransferEvent.createdAt,
+      origin: storeTransfer.origin,
+      from: storeTransfer.fromCode,
+      to: storeTransfer.toCode,
+      tLines: storeTransfer.lines,
+      createdBy: storeTransfer.createdBy,
+      createdAt: storeTransfer.createdAt,
+      state: storeTransfer.state,
     })
     .from(storeTransferEvent)
     .innerJoin(storeTransfer, eq(storeTransfer.id, storeTransferEvent.transferId))
     .where(gt(storeTransferEvent.id, Math.max(0, after)))
     .orderBy(asc(storeTransferEvent.id))
     .limit(Math.min(500, Math.max(1, limit)));
-  return { events: rows, next: rows.length ? rows[rows.length - 1].id : Math.max(0, after) };
+  const events = rows.map(({ origin, from, to, tLines, createdBy, createdAt, state, ...e }) =>
+    origin === "scanner"
+      ? { ...e, origin, transfer: { from, to, lines: tLines, createdBy, createdAt: createdAt.toISOString(), state } }
+      : { ...e, origin },
+  );
+  return { events, next: rows.length ? rows[rows.length - 1].id : Math.max(0, after) };
 }
 
 // ------------------------------------------------------------------ the scanners
@@ -204,6 +234,7 @@ type Device = { name: string; entityCode: number | null };
 
 const view = (t: Row) => ({
   id: t.id,
+  origin: t.origin,
   from: t.fromCode,
   to: t.toCode,
   status: t.status,
@@ -219,6 +250,10 @@ const view = (t: Row) => ({
   received: t.received,
   receivedBy: t.receivedBy,
   receivedAt: t.receivedAt?.toISOString() ?? null,
+  /** the store changed it on the scanner after the list for ITO was downloaded: download it again */
+  listedAt: t.listedAt?.toISOString() ?? null,
+  changedAt: t.changedAt?.toISOString() ?? null,
+  stale: !!(t.listedAt && t.changedAt && t.changedAt > t.listedAt && t.state === "open"),
 });
 export type TransferView = ReturnType<typeof view>;
 
@@ -436,7 +471,8 @@ export async function receiveTransfer(db: Db, device: Device, id: number, raw: u
     db,
     t,
     { kind: "received", code, lines, colli: null, by: v.by, device: device.name, key: v.key },
-    { received: lines, receivedBy: v.by, receivedAt: now },
+    // made on a scanner: nobody else closes it, received = done
+    { received: lines, receivedBy: v.by, receivedAt: now, ...(t.origin === "scanner" ? { state: "closed" as const } : {}) },
     now,
   );
 }
@@ -467,7 +503,19 @@ export async function storeTransfers(db: Db, store: number, now = new Date()) {
     .orderBy(asc(storeTransfer.due), asc(storeTransfer.id));
   const names = new Map((await db.select({ code: entity.code, name: entity.name }).from(entity)).map((e) => [e.code, e.name]));
   const open = (t: Row) => t.state === "open" && t.status !== "received";
-  const card = (t: Row) => ({ ...view(t), fromName: names.get(t.fromCode) ?? `Negozio ${t.fromCode}`, toName: names.get(t.toCode) ?? `Negozio ${t.toCode}`, ddtRows: ddtRows(t).length });
+  const editing = new Map(
+    (await db.select({ edits: storeTransferDraft.edits, owner: storeTransferDraft.owner }).from(storeTransferDraft)
+      .where(and(eq(storeTransferDraft.entityCode, store), sql`${storeTransferDraft.edits} is not null`, sql`${storeTransferDraft.deletedAt} is null`)))
+      .map((d) => [d.edits!, d.owner]),
+  );
+  const card = (t: Row) => ({
+    ...view(t),
+    fromName: names.get(t.fromCode) ?? `Negozio ${t.fromCode}`,
+    toName: names.get(t.toCode) ?? `Negozio ${t.toCode}`,
+    ddtRows: ddtRows(t).length,
+    /** someone is changing it on the scanner («Modifica»): valid as it is until «Aggiorna» */
+    editingBy: t.origin === "scanner" && t.state === "open" ? (editing.get(t.extId.slice(0, -1)) ?? null) : null,
+  });
   return {
     store,
     out: rows.filter((t) => t.fromCode === store && open(t)).map(card),
@@ -496,19 +544,528 @@ export function ddtRows(t: Pick<Row, "lines" | "picked">): (string | number)[][]
 }
 
 /**
+ * Lines without the supplier (a scanner transfer registered before the product table carried it): taken now from
+ * the published product table, so the ERP import is complete. The stored transfer is not changed.
+ */
+async function withErpDetails<T extends Pick<Row, "lines" | "picked">>(db: Db, t: T): Promise<T> {
+  const eans = t.lines.filter((l) => !(l.sup ?? "").trim() && l.ean).map((l) => normEan(l.ean));
+  if (!eans.length) return t;
+  const info = new Map((await db.select().from(productInfo).where(inArray(productInfo.ean, eans))).map((p) => [p.ean, p]));
+  return {
+    ...t,
+    lines: t.lines.map((l) => {
+      const p = (l.sup ?? "").trim() ? null : info.get(normEan(l.ean));
+      return p ? { ...l, sup: p.supId ?? "", supCode: l.supCode || p.supCode || "", code: l.code || p.code || "" } : l;
+    }),
+  };
+}
+
+/**
  * The DDT list of one transfer, as the Excel file the ERP imports. Only the sending store (or the office)
  * downloads it, and only once the scanner said what was picked: before that the pieces are not known.
  */
-export async function transferDdtFile(db: Db, store: number, id: number) {
+export async function transferDdtFile(db: Db, store: number, id: number, now = new Date()) {
   const t = await load(db, id);
   if (t.fromCode !== store) throw new BookingError("FORBIDDEN", "Questo trasferimento parte da un altro negozio");
   if (!t.picked) throw new BookingError("CONFLICT", "Prima va preparato con lo scanner: poi si sanno i pezzi del DDT");
   const names = new Map((await db.select({ code: entity.code, name: entity.name }).from(entity)).map((e) => [e.code, e.name]));
   const from = names.get(t.fromCode) ?? String(t.fromCode);
   const to = names.get(t.toCode) ?? String(t.toCode);
-  const rows = ddtRows(t);
+  const rows = ddtRows(await withErpDetails(db, t));
   if (!rows.length) throw new BookingError("CONFLICT", "Non è stato preparato nessun pezzo: niente da mettere nel DDT");
   const file = xlsx(`TR-${from}-${to}`, [DDT_HEAD, ...rows], { widths: [10, 16, 44, 10, 12, 8, 8], textCols: [0, 1, 4] });
+  // remembered: a change on the scanner after this («Aggiorna») shows «download it again»
+  await db.update(storeTransfer).set({ listedAt: now }).where(eq(storeTransfer.id, t.id));
   const safe = (s: string) => s.replace(/[^A-Za-z0-9.]+/g, "_");
   return { file, name: `DDT_${safe(from)}-${safe(to)}_${t.extId.replace(/[^A-Za-z0-9-]+/g, "")}.xlsx` };
+}
+
+// ------------------------------------------------------------------ «Nuovo trasferimento» (made on the store's scanner)
+
+/** The stores a store can send to (the five shops; never itself, never the warehouse). */
+export const SHOPS = [1, 2, 3, 4, 5];
+export const MAX_DRAFT_LINES = 400;
+/** Thrown-away drafts can be restored for so many days. */
+export const DRAFT_KEEP_DAYS = 7;
+/** «I miei trasferimenti»: the registrations of the last so many days. */
+export const MADE_DAYS = 30;
+
+/** A scanner (its id: whose draft it is). Without id (tests, old callers) it is never the owner of a draft. */
+type ScannerDevice = Device & { id?: number };
+type DraftRow = typeof storeTransferDraft.$inferSelect;
+
+const allocSchema = z.record(z.string().regex(/^[1-5]$/), z.number().int().min(0).max(MAX_LINE_QTY));
+const draftId = z.coerce.number().int().positive();
+const draftLineSchema = z
+  .object({
+    draft: draftId.optional(),
+    ean: z.string().trim().max(20).default(""),
+    code: z.string().trim().max(40).default(""),
+    name: z.string().trim().max(200).default(""),
+    dept: z.string().trim().max(80).default(""),
+    alloc: allocSchema,
+    by: who,
+    /** when the scanner made the change (ms): a change sent again later (no Wi-Fi) never overwrites a newer one */
+    at: z.number().int().positive().optional(),
+  })
+  .refine((l) => l.ean || l.code, { message: "every line needs an EAN or a code" });
+
+const lineKey = (l: { ean: string; code: string }) => (l.ean ? "e" + normEan(l.ean) : "c" + l.code);
+const groupOf = (extId: string) => extId.slice(0, -1); // APP-<store>-<key>-<receiving store, one digit>
+const storeOf = (device: Device) => {
+  if (device.entityCode == null) throw new BookingError("FORBIDDEN", "Questo scanner non è collegato a un negozio");
+  return device.entityCode;
+};
+const owns = (d: DraftRow, device: ScannerDevice) => device.id != null && d.deviceId === device.id;
+const canUse = (d: DraftRow, device: ScannerDevice) => owns(d, device) || (device.id != null && d.members.includes(device.id));
+
+/**
+ * The draft a call works on: `id` given → that one (this store's, not thrown away; another scanner's only after
+ * «Lavora insieme»). No id (scanners before 2026-12-13): this scanner's newest draft, else the store's draft of
+ * before (no owner yet). null = none yet.
+ */
+async function draftFor(db: Db | Tx, device: ScannerDevice, id?: number, lock = false): Promise<DraftRow | null> {
+  const code = storeOf(device);
+  const base = db.select().from(storeTransferDraft);
+  if (id != null) {
+    const q = base.where(and(eq(storeTransferDraft.id, id), eq(storeTransferDraft.entityCode, code), sql`${storeTransferDraft.deletedAt} is null`));
+    const [d] = lock ? await q.for("update") : await q;
+    if (!d) throw new BookingError("NOT_FOUND", "Questo trasferimento non c'è più (registrato o buttato via)");
+    if (d.deviceId != null && !canUse(d, device)) {
+      throw new BookingError("FORBIDDEN", `È il trasferimento di ${d.owner || "un altro scanner"}: tocca «Lavora insieme» per aggiungere articoli`);
+    }
+    return d;
+  }
+  const mine = device.id != null
+    ? await db.select().from(storeTransferDraft)
+        .where(and(eq(storeTransferDraft.entityCode, code), eq(storeTransferDraft.deviceId, device.id), sql`${storeTransferDraft.deletedAt} is null`))
+        .orderBy(desc(storeTransferDraft.updatedAt)).limit(1)
+    : [];
+  if (mine[0]) return lock ? (await draftFor(db, device, mine[0].id, true)) : mine[0];
+  const [legacy] = await db.select().from(storeTransferDraft)
+    .where(and(eq(storeTransferDraft.entityCode, code), sql`${storeTransferDraft.deviceId} is null`, sql`${storeTransferDraft.deletedAt} is null`))
+    .orderBy(desc(storeTransferDraft.updatedAt)).limit(1);
+  if (!legacy) return null;
+  return lock ? (await draftFor(db, device, legacy.id, true)) : legacy;
+}
+
+/** The registration (its transfers) a draft changes, or that «Modifica» opens. */
+async function groupRows(db: Db | Tx, code: number, prefix: string) {
+  return db.select().from(storeTransfer)
+    .where(and(eq(storeTransfer.fromCode, code), eq(storeTransfer.origin, "scanner"), sql`${storeTransfer.extId} like ${prefix + "_"}`))
+    .orderBy(asc(storeTransfer.toCode));
+}
+
+/** Why a registration can no longer be changed (a store got the goods, the DDT is known), or null. */
+function lockedWhy(group: Row[]): string | null {
+  const live = group.filter((t) => t.state !== "cancelled");
+  if (!live.length) return "Questo trasferimento è annullato";
+  const done = live.find((t) => t.received || t.state === "closed" || t.status === "received" || t.status === "shipped" || t.ddt);
+  if (done) return `Il negozio ${done.toCode} ha già il DDT o la merce: fai un trasferimento nuovo`;
+  return null;
+}
+
+/** Where a registration is, store by store («I miei trasferimenti»). */
+function stepOf(t: Row): "ddt" | "shipped" | "received" | "cancelled" {
+  if (t.state === "cancelled") return "cancelled";
+  if (t.received || t.state === "closed" || t.status === "received" || t.status === "closed") return "received";
+  if (t.status === "shipped" || t.ddt) return "shipped";
+  return "ddt";
+}
+
+const draftSummary = (d: DraftRow, device: ScannerDevice) => ({
+  id: d.id,
+  name: d.name,
+  owner: d.owner,
+  mine: owns(d, device),
+  joined: !owns(d, device) && canUse(d, device),
+  /** made before 2026-12-13: nobody's yet, the first scanner opening it takes it */
+  free: d.deviceId == null,
+  edits: d.edits,
+  articles: d.lines.length,
+  pieces: d.lines.reduce((n, l) => n + Object.values(l.alloc).reduce((a, b) => a + b, 0), 0),
+  stores: SHOPS.filter((s) => d.lines.some((l) => (l.alloc[String(s)] ?? 0) > 0)),
+  updatedBy: d.updatedBy,
+  updatedAt: d.updatedAt.toISOString(),
+  deletedAt: d.deletedAt?.toISOString() ?? null,
+});
+
+/**
+ * «I miei trasferimenti» of the store: drafts being made (every scanner's, mine first), the registrations of the
+ * last MADE_DAYS days with where each store's transfer is, and my drafts thrown away in the last DRAFT_KEEP_DAYS.
+ */
+export async function madeTransfers(db: Db, device: ScannerDevice, now = new Date()) {
+  const code = storeOf(device);
+  const drafts = await db.select().from(storeTransferDraft).where(eq(storeTransferDraft.entityCode, code)).orderBy(desc(storeTransferDraft.updatedAt));
+  const live = drafts.filter((d) => !d.deletedAt);
+  const keep = new Date(now.getTime() - DRAFT_KEEP_DAYS * 86_400_000);
+  const since = new Date(now.getTime() - MADE_DAYS * 86_400_000);
+  const rows = await db.select().from(storeTransfer)
+    .where(and(eq(storeTransfer.fromCode, code), eq(storeTransfer.origin, "scanner"), or(eq(storeTransfer.state, "open"), gte(storeTransfer.createdAt, since))))
+    .orderBy(desc(storeTransfer.createdAt), asc(storeTransfer.toCode));
+  const groups = new Map<string, Row[]>();
+  for (const t of rows) {
+    const g = groupOf(t.extId);
+    groups.set(g, [...(groups.get(g) ?? []), t]);
+  }
+  return {
+    store: code,
+    drafts: live.sort((a, b) => Number(owns(b, device)) - Number(owns(a, device))).map((d) => draftSummary(d, device)),
+    made: [...groups.entries()].map(([g, ts]) => {
+      const editing = live.find((d) => d.edits === g);
+      const live2 = ts.filter((t) => t.state !== "cancelled");
+      return {
+        key: g,
+        name: ts.find((t) => t.note)?.note ?? "",
+        by: ts[0].pickedBy,
+        at: ts.reduce((a, t) => (t.createdAt < a ? t.createdAt : a), ts[0].createdAt).toISOString(),
+        changedAt: ts.reduce<Date | null>((a, t) => (t.changedAt && (!a || t.changedAt > a) ? t.changedAt : a), null)?.toISOString() ?? null,
+        pieces: live2.reduce((n, t) => n + pickedPieces(t), 0),
+        stores: ts.map((t) => ({
+          id: t.id,
+          to: t.toCode,
+          step: stepOf(t),
+          // a store taken out by «Modifica» gets nothing any more
+          articles: t.state === "cancelled" ? 0 : (t.picked ?? []).filter((p) => p.qty > 0).length,
+          pieces: t.state === "cancelled" ? 0 : pickedPieces(t),
+          ddt: t.ddt,
+          /** the list for ITO was downloaded before the last change: download it again */
+          stale: !!(t.listedAt && t.changedAt && t.changedAt > t.listedAt && t.state === "open"),
+          listedAt: t.listedAt?.toISOString() ?? null,
+        })),
+        /** can be changed («Modifica»): nothing received, no DDT; null = it can */
+        locked: lockedWhy(ts),
+        editing: editing ? { draft: editing.id, owner: editing.owner, mine: owns(editing, device) } : null,
+      };
+    }),
+    deleted: drafts.filter((d) => d.deletedAt && d.deletedAt > keep && (owns(d, device) || d.deviceId == null)).map((d) => draftSummary(d, device)),
+  };
+}
+
+const newDraftSchema = z.object({ by: who, name: z.string().trim().max(60).default("") });
+
+/** «Nuovo trasferimento»: a new draft of this scanner (the name is optional: the list shows date and time). */
+export async function newDraft(db: Db, device: ScannerDevice, raw: unknown, now = new Date()) {
+  const code = storeOf(device);
+  const parsed = newDraftSchema.safeParse(raw);
+  if (!parsed.success) throw new BookingError("VALIDATION", "Scrivi chi fa il trasferimento");
+  const [d] = await db.insert(storeTransferDraft).values({
+    entityCode: code, lines: [], owner: parsed.data.by, deviceId: device.id ?? null, name: parsed.data.name,
+    updatedBy: parsed.data.by, updatedAt: now, createdAt: now,
+  }).returning({ id: storeTransferDraft.id });
+  return { id: d.id };
+}
+
+const nameSchema = z.object({ draft: draftId, name: z.string().trim().max(60) });
+
+/** Renames a draft (its owner or who works on it). */
+export async function renameDraft(db: Db, device: ScannerDevice, raw: unknown) {
+  const parsed = nameSchema.safeParse(raw);
+  if (!parsed.success) throw new BookingError("VALIDATION", "Nome non valido");
+  const d = await draftFor(db, device, parsed.data.draft);
+  await db.update(storeTransferDraft).set({ name: parsed.data.name }).where(eq(storeTransferDraft.id, d!.id));
+  return { ok: true };
+}
+
+const joinSchema = z.object({ draft: draftId });
+
+/** «Lavora insieme»: this scanner may add to another scanner's draft (a draft of before 0021: it becomes this scanner's). */
+export async function joinDraft(db: Db, device: ScannerDevice, raw: unknown) {
+  const code = storeOf(device);
+  const parsed = joinSchema.safeParse(raw);
+  if (!parsed.success || device.id == null) throw new BookingError("VALIDATION", "Trasferimento non valido");
+  return db.transaction(async (tx) => {
+    const [d] = await tx.select().from(storeTransferDraft)
+      .where(and(eq(storeTransferDraft.id, parsed.data.draft), eq(storeTransferDraft.entityCode, code), sql`${storeTransferDraft.deletedAt} is null`)).for("update");
+    if (!d) throw new BookingError("NOT_FOUND", "Questo trasferimento non c'è più (registrato o buttato via)");
+    if (d.deviceId == null) await tx.update(storeTransferDraft).set({ deviceId: device.id }).where(eq(storeTransferDraft.id, d.id));
+    else if (!canUse(d, device!)) await tx.update(storeTransferDraft).set({ members: [...d.members, device.id!] }).where(eq(storeTransferDraft.id, d.id));
+    return { ok: true };
+  });
+}
+
+/** The draft with this store's stock of each product (published product table; null = not published). */
+export async function transferDraft(db: Db, device: ScannerDevice, id?: number) {
+  const code = storeOf(device);
+  const d = await draftFor(db, device, id);
+  const lines = d?.lines ?? [];
+  const eans = lines.map((l) => normEan(l.ean)).filter((e) => e);
+  const stockOf = new Map<string, number>();
+  if (eans.length) {
+    for (const p of await db.select({ ean: productInfo.ean, stock: productInfo.stock }).from(productInfo).where(inArray(productInfo.ean, eans))) {
+      const q = p.stock[String(code)];
+      if (typeof q === "number") stockOf.set(p.ean, q);
+    }
+  }
+  let editing = null;
+  if (d?.edits) {
+    const g = await groupRows(db, code, d.edits);
+    if (g.length) editing = {
+      at: g.reduce((a, t) => (t.createdAt < a ? t.createdAt : a), g[0].createdAt).toISOString(),
+      by: g[0].pickedBy,
+      stores: g.filter((t) => t.state !== "cancelled").map((t) => t.toCode),
+      pieces: g.reduce((n, t) => n + (t.state === "cancelled" ? 0 : pickedPieces(t)), 0),
+      locked: lockedWhy(g),
+      listed: g.some((t) => t.listedAt && t.state === "open"),
+    };
+  }
+  return {
+    store: code,
+    id: d?.id ?? null,
+    name: d?.name ?? "",
+    owner: d?.owner ?? null,
+    mine: d ? owns(d, device) : true,
+    lines: lines.map((l) => ({ ...l, stock: stockOf.get(normEan(l.ean)) ?? null })),
+    updatedBy: d?.updatedBy ?? null,
+    updatedAt: d?.updatedAt?.toISOString() ?? null,
+    /** the registration this draft changes («Modifica»): «Aggiorna» rewrites those same transfers */
+    editing,
+    /** scanners before 2026-12-13 read this to offer «Continua»: nothing (they use «I miei trasferimenti» now) */
+    last: null,
+  };
+}
+
+/**
+ * One product of the draft: its pieces for each store (replaces the product's line; all zero = removed).
+ * Line by line, so two scanners working on different products never overwrite each other; a change made earlier
+ * than the one saved (`at`, sent again after the Wi-Fi came back) is ignored.
+ */
+export async function setDraftLine(db: Db, device: ScannerDevice, raw: unknown, now = new Date()) {
+  const code = storeOf(device);
+  const parsed = draftLineSchema.safeParse(raw);
+  if (!parsed.success) throw new BookingError("VALIDATION", "Articolo o quantità non validi");
+  const l = parsed.data;
+  if ((l.alloc[String(code)] ?? 0) > 0) throw new BookingError("VALIDATION", "Non si può trasferire allo stesso negozio");
+  const alloc = Object.fromEntries(Object.entries(l.alloc).filter(([s, n]) => n > 0 && s !== String(code)));
+  return db.transaction(async (tx) => {
+    let d = await draftFor(tx, device, l.draft, true);
+    if (!d) {
+      // a scanner before 2026-12-13 with no draft yet: its own one
+      const [n] = await tx.insert(storeTransferDraft).values({
+        entityCode: code, lines: [], owner: l.by, deviceId: device.id ?? null, updatedBy: l.by, updatedAt: now, createdAt: now,
+      }).returning();
+      d = n;
+    }
+    if (d.deviceId == null && device.id != null) await tx.update(storeTransferDraft).set({ deviceId: device.id }).where(eq(storeTransferDraft.id, d.id));
+    const k = lineKey(l);
+    const at = d.lines.findIndex((x) => lineKey(x) === k);
+    if (at >= 0 && l.at && (d.lines[at].at ?? 0) > l.at) return { lines: d.lines.length, draft: d.id, older: true };
+    const line: TransferDraftLine = { ean: l.ean, code: l.code, name: l.name, dept: l.dept, alloc, by: l.by, at: l.at ?? now.getTime() };
+    const empty = !Object.keys(alloc).length;
+    // a correction keeps the product's place in the list
+    const lines = at < 0 ? (empty ? d.lines : [...d.lines, line]) : empty ? d.lines.filter((_, i) => i !== at) : d.lines.map((x, i) => (i === at ? line : x));
+    if (lines.length > MAX_DRAFT_LINES) throw new BookingError("VALIDATION", `Al massimo ${MAX_DRAFT_LINES} articoli in un trasferimento`);
+    await tx.update(storeTransferDraft).set({ lines, updatedBy: l.by, updatedAt: now }).where(eq(storeTransferDraft.id, d.id));
+    return { lines: lines.length, draft: d.id, older: false };
+  });
+}
+
+/**
+ * Throws a draft away: kept DRAFT_KEEP_DAYS days («Ripristina»). Only its owner; a scanner that joined only leaves it.
+ * A «Modifica» draft thrown away: the registration stays as it was (it was never touched).
+ */
+export async function clearDraft(db: Db, device: ScannerDevice, id?: number, now = new Date()) {
+  return db.transaction(async (tx) => {
+    const d = await draftFor(tx, device, id, true);
+    if (!d) return { ok: true };
+    if (d.deviceId != null && !owns(d, device)) {
+      await tx.update(storeTransferDraft).set({ members: d.members.filter((m) => m !== device.id) }).where(eq(storeTransferDraft.id, d.id));
+      return { ok: true, left: true };
+    }
+    await tx.update(storeTransferDraft).set({ deletedAt: now }).where(eq(storeTransferDraft.id, d.id));
+    return { ok: true, left: false };
+  });
+}
+
+/** «Ripristina» a draft thrown away in the last DRAFT_KEEP_DAYS days. */
+export async function restoreDraft(db: Db, device: ScannerDevice, raw: unknown, now = new Date()) {
+  const code = storeOf(device);
+  const parsed = joinSchema.safeParse(raw);
+  if (!parsed.success) throw new BookingError("VALIDATION", "Trasferimento non valido");
+  const [d] = await db.select().from(storeTransferDraft).where(and(eq(storeTransferDraft.id, parsed.data.draft), eq(storeTransferDraft.entityCode, code)));
+  if (!d?.deletedAt || d.deletedAt.getTime() < now.getTime() - DRAFT_KEEP_DAYS * 86_400_000) throw new BookingError("NOT_FOUND", "Non si può più ripristinare");
+  if (d.deviceId != null && !owns(d, device)) throw new BookingError("FORBIDDEN", "Solo chi l'ha fatto può ripristinarlo");
+  if (d.edits && (await db.select({ id: storeTransferDraft.id }).from(storeTransferDraft).where(and(eq(storeTransferDraft.edits, d.edits), sql`${storeTransferDraft.deletedAt} is null`))).length) {
+    throw new BookingError("CONFLICT", "Qualcuno sta già modificando questo trasferimento");
+  }
+  await db.update(storeTransferDraft).set({ deletedAt: null, updatedAt: now }).where(eq(storeTransferDraft.id, d.id));
+  return { id: d.id };
+}
+
+const editSchema = z.object({ key: z.string().min(6).max(80).optional(), by: who });
+
+/**
+ * «Modifica» a registration (`key` = its ext_id prefix, from «I miei trasferimenti»; none = the store's last, as the
+ * scanners of before 2026-12-13 ask): a new draft of this scanner with the registration's pieces. The transfers are
+ * not touched: they stay valid (lists, DDT) until «Aggiorna». One change at a time per registration.
+ */
+export async function editRegistration(db: Db, device: ScannerDevice, raw: unknown, now = new Date()) {
+  const code = storeOf(device);
+  const parsed = editSchema.safeParse(raw);
+  if (!parsed.success) throw new BookingError("VALIDATION", "Scrivi chi modifica il trasferimento");
+  let key = parsed.data.key;
+  if (!key) {
+    const [t] = await db.select({ extId: storeTransfer.extId }).from(storeTransfer)
+      .where(and(eq(storeTransfer.fromCode, code), eq(storeTransfer.origin, "scanner"))).orderBy(desc(storeTransfer.createdAt), desc(storeTransfer.id)).limit(1);
+    if (!t) throw new BookingError("CONFLICT", "Nessun trasferimento da modificare");
+    key = groupOf(t.extId);
+  }
+  return db.transaction(async (tx) => {
+    const group = await groupRows(tx, code, key!);
+    if (!group.length) throw new BookingError("NOT_FOUND", "Trasferimento non trovato");
+    const why = lockedWhy(group);
+    if (why) throw new BookingError("CONFLICT", why);
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"edit:" + key}))`);
+    const [busy] = await tx.select().from(storeTransferDraft).where(and(eq(storeTransferDraft.edits, key!), sql`${storeTransferDraft.deletedAt} is null`));
+    if (busy) {
+      if (canUse(busy, device) || busy.deviceId == null) return { id: busy.id, again: true };
+      throw new BookingError("CONFLICT", `Lo sta già modificando ${busy.owner || "un altro scanner"}: tocca il suo trasferimento e «Lavora insieme»`);
+    }
+    const lines: TransferDraftLine[] = [];
+    for (const t of group) {
+      if (t.state === "cancelled") continue;
+      t.lines.forEach((l, i) => {
+        const q = t.picked?.find((p) => p.i === i)?.qty ?? l.qty;
+        if (q <= 0) return;
+        const k = lineKey(l);
+        let x = lines.find((y) => lineKey(y) === k);
+        if (!x) {
+          x = { ean: l.ean, code: l.code, name: l.name, dept: l.dept, alloc: {}, by: t.pickedBy ?? undefined, at: now.getTime() };
+          lines.push(x);
+        }
+        x.alloc[String(t.toCode)] = (x.alloc[String(t.toCode)] ?? 0) + q;
+      });
+    }
+    const [d] = await tx.insert(storeTransferDraft).values({
+      entityCode: code, lines, owner: parsed.data.by, deviceId: device.id ?? null, edits: key, name: group.find((t) => t.note)?.note ?? "",
+      updatedBy: parsed.data.by, updatedAt: now, createdAt: now,
+    }).returning({ id: storeTransferDraft.id });
+    return { id: d.id, again: false };
+  });
+}
+
+/** Scanners before 2026-12-13: «Continua» = «Modifica» of the last registration. */
+export const reopenLast = (db: Db, device: ScannerDevice, raw: unknown, now = new Date()) =>
+  editRegistration(db, device, { by: (raw as { by?: unknown } | null)?.by }, now).then((r) => ({ ...r, transfers: 0, lines: 0 }));
+
+const submitSchema = z.object({ key, by: who, draft: draftId.optional(), asNew: z.boolean().default(false) });
+
+/**
+ * «Registra»: one transfer per receiving store, already picked by `by` (the store scanned and set the goods
+ * aside), with the products' ERP details for the DDT list; the draft goes away in the same transaction.
+ * A «Modifica» draft: «Aggiorna» rewrites the same transfers in one go (a store that gets nothing more: cancelled;
+ * a new store joins the registration), refused once a store got the goods or the DDT (then `asNew`: a new one).
+ * Retried with the same key (bad Wi-Fi): the transfers written the first time.
+ */
+export async function submitDraft(db: Db, device: ScannerDevice, raw: unknown, now = new Date()) {
+  const code = storeOf(device);
+  const parsed = submitSchema.safeParse(raw);
+  if (!parsed.success) throw new BookingError("VALIDATION", "Scrivi chi ha preparato la merce");
+  const v = parsed.data;
+  const k = v.key.replace(/[^A-Za-z0-9]+/g, "").slice(0, 40);
+  const fresh = `APP-${code}-${k}-`;
+  const again = await db.select({ id: storeTransfer.id, to: storeTransfer.toCode }).from(storeTransfer).where(sql`${storeTransfer.extId} like ${fresh + "%"}`);
+  if (again.length) return { transfers: again.map((t) => ({ id: t.id, to: t.to })), repeated: true };
+  const rewritten = await db
+    .selectDistinct({ id: storeTransfer.id, to: storeTransfer.toCode })
+    .from(storeTransferEvent)
+    .innerJoin(storeTransfer, eq(storeTransfer.id, storeTransferEvent.transferId))
+    .where(sql`${storeTransferEvent.idemKey} like ${"scanner-%-" + k}`);
+  if (rewritten.length) return { transfers: rewritten.map((t) => ({ id: t.id, to: t.to })), repeated: true };
+  return db.transaction(async (tx) => {
+    const d = await draftFor(tx, device, v.draft, true);
+    const lines = d?.lines ?? [];
+    if (!d || !lines.length) throw new BookingError("VALIDATION", "Il trasferimento è vuoto: scansiona almeno un articolo");
+    let prefix = fresh;
+    let group: Row[] = [];
+    if (d.edits && !v.asNew) {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"edit:" + d.edits}))`);
+      group = await groupRows(tx, code, d.edits);
+      await tx.select({ id: storeTransfer.id }).from(storeTransfer).where(inArray(storeTransfer.id, group.map((t) => t.id).concat(0))).for("update");
+      group = await groupRows(tx, code, d.edits);
+      const why = lockedWhy(group);
+      if (why) throw new BookingError("CONFLICT", why + " (oppure registralo come trasferimento nuovo)");
+      prefix = d.edits;
+    }
+    const sameGroup = new Map(group.map((t) => [t.toCode, t]));
+    const eans = lines.map((l) => normEan(l.ean)).filter((e) => e);
+    const info = new Map(
+      (eans.length ? await tx.select().from(productInfo).where(inArray(productInfo.ean, eans)) : []).map((p) => [p.ean, p]),
+    );
+    const out: { id: number; to: number }[] = [];
+    for (const to of SHOPS) {
+      if (to === code) continue;
+      const rows: TransferLine[] = [];
+      for (const l of lines) {
+        const q = l.alloc[String(to)] ?? 0;
+        if (q <= 0) continue;
+        const p = info.get(normEan(l.ean));
+        const st = p?.stock[String(code)];
+        rows.push({
+          ean: l.ean,
+          code: l.code || p?.code || "",
+          name: l.name || p?.name || "",
+          dept: l.dept || p?.dept || "",
+          qty: q,
+          sup: p?.supId ?? "",
+          supCode: p?.supCode ?? "",
+          stock: typeof st === "number" ? Math.round(st) : null,
+        });
+      }
+      const was = sameGroup.get(to);
+      if (!rows.length) {
+        // «Aggiorna»: this store gets nothing any more
+        if (was && was.state === "open") {
+          await tx.update(storeTransfer).set({ state: "cancelled", status: "cancelled", changedAt: now, updatedAt: now }).where(eq(storeTransfer.id, was.id));
+          await tx.insert(storeTransferEvent).values({
+            transferId: was.id, kind: "picked", entityCode: code, lines: was.picked ?? [], byName: v.by, device: device.name, idemKey: `scanner-${was.id}-${k}`, createdAt: now,
+          });
+        }
+        continue;
+      }
+      if (rows.length > MAX_LINES) throw new BookingError("VALIDATION", `Troppi articoli per un negozio (max ${MAX_LINES})`);
+      const picked: TransferPickLine[] = rows.map((r, i) => ({ i, qty: r.qty, reason: null }));
+      if (was) {
+        await tx
+          .update(storeTransfer)
+          .set({ lines: rows, state: "open", status: "picked", picked, pickedBy: v.by, pickedAt: now, note: d.name || was.note, colli: null, pallets: null, changedAt: now, publishedAt: now, updatedAt: now })
+          .where(eq(storeTransfer.id, was.id));
+        await tx.insert(storeTransferEvent).values({
+          transferId: was.id, kind: "picked", entityCode: code, lines: picked, byName: v.by, device: device.name, idemKey: `scanner-${was.id}-${k}`, createdAt: now,
+        });
+        out.push({ id: was.id, to });
+        continue;
+      }
+      const [t] = await tx
+        .insert(storeTransfer)
+        .values({
+          extId: prefix + to,
+          fromCode: code,
+          toCode: to,
+          lines: rows,
+          state: "open",
+          status: "picked",
+          picked,
+          pickedBy: v.by,
+          pickedAt: now,
+          note: d.name || null,
+          origin: "scanner",
+          createdBy: `${v.by} · ${device.name}`.slice(0, 80),
+          changedAt: group.length ? now : null,
+          publishedAt: now,
+          createdAt: group.length ? group[0].createdAt : now,
+          updatedAt: now,
+        })
+        .returning({ id: storeTransfer.id });
+      if (group.length) {
+        await tx.insert(storeTransferEvent).values({
+          transferId: t.id, kind: "picked", entityCode: code, lines: picked, byName: v.by, device: device.name, idemKey: `scanner-${t.id}-${k}`, createdAt: now,
+        });
+      }
+      out.push({ id: t.id, to });
+    }
+    if (!out.length) throw new BookingError("VALIDATION", "Nessun pezzo da trasferire");
+    await tx.delete(storeTransferDraft).where(eq(storeTransferDraft.id, d.id));
+    return { transfers: out, repeated: false, updated: group.length > 0 };
+  });
 }

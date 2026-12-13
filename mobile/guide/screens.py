@@ -497,6 +497,87 @@ SCREENS["guide_transfer_receive"] = (
 )
 
 
+# «Nuovo trasferimento» made on the scanner (2026-12-12)
+_NT = {1: ("#2F6BFF", "#EAF0FF"), 2: ("#C2410C", "#FFF1E8"), 4: ("#6D3FD1", "#F1ECFF")}
+
+
+def _ntchip(s, n):
+    fg, bg = _NT[s]
+    return f'<span style="background:{bg};color:{fg};border-radius:999px;padding:3px 8px;font-weight:700;font-size:12px">{ {1: "FO", 2: "MA", 4: "SM"}[s]} {n}</span>'
+
+
+SCREENS["guide_newtr_main"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">Nuovo trasferimento</div>'
+    '<div class="s">Da S.FILIPPO · scansiona un articolo</div></div></div>'
+    '<div data-mk="1" style="display:flex;gap:8px;padding:12px 14px">'
+    + "".join(f'<div style="flex:1;background:{bg};border-radius:14px;padding:8px 10px"><div style="color:{fg};font-weight:700;font-size:12px">'
+              f'{nm}</div><div class="mono" style="font-weight:700;font-size:18px;color:{fg}">{pz} pz</div><div style="font-size:11px;color:#5B6478">{a} articoli</div></div>'
+              for (fg, bg), nm, pz, a in [(_NT[2], "MARLIA", 30, 3), (_NT[4], "S.MARCO", 20, 2)])
+    + '</div>' + _tcap("ARTICOLI", "3")
+    + _TBOX + ln("VI", "", "VIT BOBINA DOPPIA CASA LAVORO", _ntchip(2, 10) + " " + _ntchip(4, 10), "", '<div class="mono" style="color:#5B6478;font-size:12px">resta 16</div>', mk_="2")
+    + ln("DO", "", "DOTS C/6 BICCH.ACQUA 25 CL", _ntchip(2, 12), "", '<div class="mono" style="color:#5B6478;font-size:12px">resta 4</div>')
+    + ln("ST", "", "STENDINO JOLLY SILVER MT.18", _ntchip(2, 8) + " " + _ntchip(4, 10), "", '<div class="mono" style="color:#5B6478;font-size:12px">resta 2</div>') + '</div>'
+    + '<div class="foot" data-mk="3"><div class="btn" style="background:#6D3FD1">✓ Registra · 2 negozi</div></div>'
+)
+
+SCREENS["guide_newtr_continue"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">Trasferimenti</div>'
+    '<div class="s">Tra negozi · S.FILIPPO</div></div></div>'
+    '<div style="padding:12px 14px 0" data-mk="1"><div class="btn" style="background:#6D3FD1">＋ Nuovo trasferimento</div></div>'
+    '<div style="margin:10px 14px 0;border:1.5px solid #F2C14E;border-radius:18px;padding:12px;display:flex;gap:12px;align-items:center">'
+    '<div class="ph" style="width:46px;height:46px;background:#FFF4DB;color:#7A5300">▣</div><div class="grow">'
+    '<div class="nm">Riordino Natale</div><div class="sb">3 articoli · 40 pz · MA SM</div></div></div>'
+    '<div data-mk="2" style="margin:10px 14px 0;border:1px solid #E1E6EF;border-radius:18px;padding:12px;display:flex;gap:12px;align-items:center">'
+    '<div class="ph" style="width:46px;height:46px;background:#FFF4DB;color:#7A5300">▣</div><div class="grow">'
+    '<div class="nm">In corso</div><div class="sb">di Anna · 5 articoli · 32 pz · FO SC</div></div></div>'
+    '<div data-mk="3" style="margin:10px 14px 0;border:1px solid #E1E6EF;border-radius:18px;padding:12px;display:flex;gap:12px;align-items:center">'
+    '<div class="ph" style="width:40px;height:40px">≡</div><div class="grow"><div class="nm">I miei trasferimenti</div>'
+    '<div class="sb" style="color:#B42318">1 lista da riscaricare per ITO</div></div><div style="color:#8A93A6;font-size:22px">›</div></div>'
+)
+
+def _mstore(s, nm, pz, lbl, fg, bg):
+    c = _NT.get(s, ("#0F766E", "#DDF4F1"))
+    return (f'<div style="display:flex;align-items:center;gap:8px;margin-top:8px"><span style="background:{c[1]};color:{c[0]};border-radius:999px;'
+            f'padding:2px 8px;font-weight:700;font-size:12px;width:28px;text-align:center">{ {1: 'FO', 2: 'MA', 4: 'SM', 5: 'SC'}[s] }</span><span class="grow" style="font-size:13px">{nm} · {pz} pz</span>'
+            f'<span style="background:{bg};color:{fg};border-radius:999px;padding:3px 9px;font-weight:700;font-size:12px">{lbl}</span></div>')
+
+
+SCREENS["guide_newtr_edit"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">I miei trasferimenti</div>'
+    '<div class="s">Da S.FILIPPO · ultimi 30 giorni</div></div></div>'
+    + _tcap("REGISTRATI", "2")
+    + '<div data-mk="1" style="margin:0 14px;border:1px solid #E1E6EF;border-radius:18px;padding:12px">'
+    '<div class="nm">Scaffale candele</div><div class="sb">12/12 17:04 · Ronaldo · 205 pz · modificato 12/12 18:10</div>'
+    + _mstore(1, "FOIANO", 165, "Lista da riscaricare", "#B42318", "#FEE4E2") + _mstore(2, "MARLIA", 40, "Da fare DDT", "#7A5300", "#FFF4DB") + '</div>'
+    '<div data-mk="2" style="margin:10px 14px 0;border:1px solid #E1E6EF;border-radius:18px;padding:12px">'
+    '<div class="nm">Trasferimento del 11/12 14:20</div><div class="sb">Marco · 64 pz</div>'
+    + _mstore(4, "S.MARCO", 30, "Partito", "#1D4FD8", "#E3E9FF") + _mstore(5, "S.CONCORDIO", 34, "Ricevuto", "#0B6B4B", "#DCF7EC")
+    + '<div class="sb" style="margin-top:8px">Non si può più modificare: il negozio 5 ha già la merce</div></div>'
+    '<div data-mk="3" style="margin:14px 14px 0;padding:10px 12px;border-radius:14px;background:#F1ECFF;color:#4C2A9E;font-size:13px">'
+    'Tocca un trasferimento → «Modifica» → in basso «Aggiorna · 2 negozi»</div>'
+)
+
+SCREENS["guide_newtr_alloc"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">Nuovo trasferimento</div>'
+    '<div class="s">Da S.FILIPPO · leggi il prossimo articolo</div></div></div>'
+    '<div style="padding:10px 14px 70px">'
+    '<div style="background:#fff;border:1px solid #E1E6EF;border-radius:18px;padding:12px">'
+    '<div style="display:flex;gap:12px;align-items:center"><div class="ph" style="width:64px;height:64px">VI</div><div class="grow">'
+    '<div style="font-size:10px;font-weight:700;color:#1D4FD8;letter-spacing:.06em">CARTA · MEGA CASH</div><div class="nm">VIT BOBINA DOPPIA CASA LAVORO</div>'
+    '<div class="sb mono">8001090213465</div></div></div>'
+    '<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:8px"><b class="mono" style="font-size:20px">€ 3,49</b>'
+    '<div data-mk="4" style="text-align:right"><div style="font-size:10px;font-weight:700;color:#5B6478">COLLO</div><b class="mono">12 pz</b></div></div></div>'
+    '<div data-mk="1" style="margin-top:12px;background:#F3F5F9;border-radius:14px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center">'
+    '<span style="font-weight:600">Resta a S.FILIPPO</span><span class="mono" style="font-weight:700;font-size:22px">16 <span style="font-size:12px;color:#8A93A6">di 36</span></span></div>'
+    + "".join(f'<div style="display:flex;align-items:center;gap:10px;padding:9px 10px;margin-top:6px;border-radius:12px;background:{bg if n else "#fff"};border:1px solid #E1E6EF"'
+              f'{mk}><div class="grow"><div style="font-weight:700;color:{fg if n else "#0B1220"}">{nm}</div>'
+              f'<div class="sb">ha {st} · venduti {v}</div></div>{STEP(n)}</div>'
+              for (fg, bg), mk, nm, st, v, n in [(_NT[1], "", "FOIANO", 14, 9, 0), (_NT[2], ' data-mk="2"', "MARLIA", 0, 11, 10), (_NT[4], "", "S.MARCO", 1, 7, 10)])
+    + '<div style="text-align:center;font-size:12px;color:#5B6478;margin-top:8px" data-mk="3">✓ Salvato</div></div>'
+    '<div class="foot"><div class="btn" style="background:#6D3FD1">✓ Fatto</div></div>'
+)
+
+
 def _wk_bars(vals, weeks, months, cur_last=True):
     """weekly bars with the number on top of each bar and the week number (and month) under it"""
     mx = max(vals) or 1
@@ -544,6 +625,39 @@ SCREENS["guide_sales_weeks"] = (
     'border-radius:2px;background:#8FA8F0;margin-right:5px"></i>Ultimi 12 mesi</span></div>'
     + _pair_bars([13, 8, 1, 7, 3, 5, 8, 12, 6, 3, 1, 2], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10], list("GFMAMGLASOND"))
     + '</div>'
+)
+
+
+def _switch(on, mk_=None):
+    """the switch Mese · Sett. · Giorno in the chart's header (the white pill = where the chart is)"""
+    at = f' data-mk="{mk_}"' if mk_ else ""
+    bs = "".join(f'<b style="padding:4px 9px;border-radius:999px;font-size:11px;{"background:#fff;color:#1E3FCC;box-shadow:0 1px 3px rgba(11,18,32,.16)" if k == on else "color:#5B6478"}">{t}</b>'
+                 for k, t in enumerate(["Mese", "Sett.", "Giorno"]))
+    return f'<span{at} style="display:flex;background:#EEF1F6;border-radius:999px;padding:2px;letter-spacing:0">{bs}</span>'
+
+
+def _zoom_card(title, on, sub_l, sub_r, bars, mk_switch=None, mk_bars=None, band=None):
+    """one sales card of the chart month → week → day"""
+    bd = (f'<div style="position:absolute;left:{band[0]}px;width:{band[1]}px;top:0;bottom:0;background:#EEF2FF;border-radius:8px"></div>' if band else "")
+    at = f' data-mk="{mk_bars}"' if mk_bars else ""
+    return (f'<div class="card" style="position:relative;margin:8px 14px;padding:10px 12px"><div class="cap" style="align-items:center;margin-bottom:4px">'
+            f'<span>{title}</span>{_switch(on, mk_switch)}</div>'
+            f'<div style="display:flex;justify-content:space-between;font-size:11px;color:#5B6478;margin-bottom:4px"><span>{sub_l}</span><span>{sub_r}</span></div>'
+            f'<div{at} style="position:relative">{bd}<div style="position:relative">{bars}</div></div></div>')
+
+
+_KEY = ('<i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:{};margin-right:5px"></i>')
+SCREENS["guide_sales_zoom"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">DIXAN LAV. 40 MISURINI</div>'
+    '<div class="s">DETERSIVI · 6 pz/collo</div></div></div>'
+    + _zoom_card("VENDITE", 0, _KEY.format("#D5DAE3") + "Un anno prima · 16 &nbsp; " + _KEY.format("#C9D7FF") + "Ultimi 12 mesi",
+                 "media 19 pz", _pair_bars([14, 16, 18, 20, 16, 22, 24, 18, 20, 18, 20, 12], [12, 14, 16, 16, 14, 18, 22, 16, 16, 14, 18, 20],
+                                           list("GFMAMGLASOND")), mk_bars=1)
+    + _zoom_card("VENDITE", 1, "ott – dic 2026 · tocca una settimana", "media 4,6 pz",
+                 _wk_bars([5, 6, 4, 5, 3, 5, 6, 4, 5, 3], [41, 42, 43, 44, 45, 46, 47, 48, 49, 50], ["ott", "", "", "", "nov", "", "", "", "", "dic"]),
+                 mk_switch=2, band=(124, 120))
+    + _zoom_card("VENDITE", 2, "Sett. 46 · 9–15 nov 2026", "totale 5 pz",
+                 _wk_bars([0, 1, 0, 1, 0, 2, 1], list("LMMGVSD"), ["9", "10", "11", "12", "13", "14", "15"], cur_last=False), mk_bars=3)
 )
 
 def render(names=None):

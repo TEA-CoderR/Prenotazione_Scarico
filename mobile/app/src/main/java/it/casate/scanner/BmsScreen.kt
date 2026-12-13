@@ -378,10 +378,9 @@ internal fun MainActivity.showBmsOrder(id: Int, openKey: String? = null) {
     root.addView(dock)
 
     BmsState.page = { showBmsOrder(id) }
-    countBack = { BmsState.page = null; render() }
-    showFull(root, dark = false)
+    showFull(root, dark = false) { BmsState.page = null; render() }
     restoreScrolls(root)
-    countBack = { BmsState.page = null; render() }
+    pageBack = { BmsState.page = null; render() }
     scanHook = { raw -> bmsScan(raw, t.id); true }
     if (openKey != null) main.postDelayed({ bmsItem(t.id, openKey) }, 300)
 }
@@ -625,10 +624,9 @@ internal fun MainActivity.showBmsStore(st: String) {
     }
     root.addView(dock)
     BmsState.page = { showBmsStore(st) }
-    countBack = { BmsState.page = null; render() }
-    showFull(root, dark = false)
+    showFull(root, dark = false) { BmsState.page = null; render() }
     restoreScrolls(root)
-    countBack = { BmsState.page = null; render() }
+    pageBack = { BmsState.page = null; render() }
     scanHook = { raw -> bmsScan(raw); true }
 }
 

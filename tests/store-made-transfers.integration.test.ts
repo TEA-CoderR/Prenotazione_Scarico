@@ -1,0 +1,278 @@
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createDb, type Db } from "@/db/client";
+import { runMigrations } from "@/db/migrate";
+import { seed } from "@/db/seed";
+import { BookingError } from "@/lib/booking/errors";
+import { putProductsPart } from "@/lib/products";
+import {
+  clearDraft,
+  editRegistration,
+  joinDraft,
+  madeTransfers,
+  newDraft,
+  publishTransfers,
+  receiveTransfer,
+  restoreDraft,
+  scannerTransfers,
+  setDraftLine,
+  storeTransfers,
+  submitDraft,
+  transferDdtFile,
+  transferDraft,
+  transferEventsAfter,
+} from "@/lib/store/transfers";
+
+// «Nuovo trasferimento» (2026-12-12): S.FILIPPO scans its own goods and divides them among the other stores.
+const url = process.env.TEST_DATABASE_URL;
+const NOW = new Date("2026-12-12T09:00:00Z");
+const filippo = { name: "TC22 S.FILIPPO", entityCode: 3 };
+const filippo2 = { name: "TC22 S.FILIPPO 2", entityCode: 3 };
+const marlia = { name: "TC22 MARLIA", entityCode: 2 };
+const ACE = "8000000000048";
+const DIXAN = "8000000000017";
+
+/** Two scanners of S.FILIPPO (their own drafts). */
+async function devices(db: Db) {
+  const rows = await db.execute<{ id: number }>(sql`insert into scanner_device (name, entity_code) values ('TC22 A', 3), ('TC22 B', 3) returning id`);
+  return rows.rows.map((r: { id: number }, i: number) => ({ id: r.id, name: `TC22 ${"AB"[i]}`, entityCode: 3 }));
+}
+
+async function expectCode(p: Promise<unknown>, code: string) {
+  await expect(p).rejects.toSatisfy((e: unknown) => e instanceof BookingError && e.code === code);
+}
+
+describe.skipIf(!url)("store-made transfers (PostgreSQL)", () => {
+  let db: Db;
+  let close: () => Promise<void>;
+
+  beforeAll(async () => {
+    const c = createDb(url!);
+    db = c.db;
+    close = () => c.pool.end();
+    await db.execute(sql`drop schema if exists public cascade`);
+    await db.execute(sql`drop schema if exists drizzle cascade`);
+    await db.execute(sql`create schema public`);
+    await runMigrations(db);
+    await seed(db, { holidayYears: [2026] });
+    await putProductsPart(db, {
+      upload: "up-1212",
+      part: 0,
+      parts: 1,
+      dataDate: "2026-12-11",
+      rows: [
+        [ACE, "1001", "ACE CANDEGGINA 2 L", "BUCATO", "P&G", 1.99, null, null, { "3": 40, "2": 0 }, null, ["123", "ACE-2L"]],
+        [DIXAN, "1002", "DIXAN LAV. 40 MISURINI", "BUCATO", "HENKEL", 5.49, null, null, { "3": 20 }],
+      ],
+    });
+  });
+
+  beforeEach(async () => {
+    await db.execute(sql`truncate store_transfer_event, store_transfer, store_transfer_draft restart identity cascade`);
+    await db.execute(sql`delete from scanner_device where name like 'TC22 %'`);
+  });
+
+  afterAll(async () => close?.());
+
+  it("keeps the draft line by line, shared by the store's scanners, with this store's stock", async () => {
+    await setDraftLine(db, filippo, { ean: ACE, code: "1001", name: "ACE CANDEGGINA 2 L", alloc: { "1": 10, "2": 10, "4": 6 }, by: "Marco" }, NOW);
+    await setDraftLine(db, filippo2, { ean: DIXAN, code: "1002", name: "DIXAN", alloc: { "4": 12, "5": 0 }, by: "Anna" }, NOW);
+    await setDraftLine(db, filippo, { ean: ACE, code: "1001", name: "ACE CANDEGGINA 2 L", alloc: { "1": 8, "2": 10 }, by: "Marco" }, NOW);
+    const d = await transferDraft(db, filippo2);
+    expect(d.lines.map((l) => [l.ean, l.alloc, l.stock])).toEqual([
+      [ACE, { "1": 8, "2": 10 }, 40], // a correction keeps the product's place
+      [DIXAN, { "4": 12 }, 20], // zero pieces are not kept
+    ]);
+    expect(d.updatedBy).toBe("Marco");
+    await expectCode(setDraftLine(db, filippo, { ean: ACE, alloc: { "3": 1 }, by: "Marco" }), "VALIDATION"); // to itself
+    await expectCode(setDraftLine(db, filippo, { ean: ACE, alloc: { "2": 99999 }, by: "Marco" }), "VALIDATION");
+    await setDraftLine(db, filippo, { ean: DIXAN, alloc: { "4": 0 }, by: "Marco" }, NOW); // all zero: removed
+    expect((await transferDraft(db, filippo)).lines.map((l) => l.ean)).toEqual([ACE]);
+    expect((await transferDraft(db, marlia)).lines).toEqual([]); // another store's draft
+    await clearDraft(db, filippo);
+    expect((await transferDraft(db, filippo)).lines).toEqual([]);
+  });
+
+  it("registers one picked transfer per store with the DDT details; a retry writes nothing more", async () => {
+    await expectCode(submitDraft(db, filippo, { key: "k-12345678", by: "Marco" }, NOW), "VALIDATION"); // empty
+    await setDraftLine(db, filippo, { ean: ACE, code: "1001", name: "ACE CANDEGGINA 2 L", alloc: { "1": 10, "2": 10, "4": 6 }, by: "Marco" }, NOW);
+    await setDraftLine(db, filippo, { ean: DIXAN, code: "1002", name: "DIXAN", alloc: { "4": 12 }, by: "Marco" }, NOW);
+    const r = await submitDraft(db, filippo, { key: "k-12345678", by: "Marco" }, NOW);
+    expect(r.repeated).toBe(false);
+    expect(r.transfers.map((t) => t.to)).toEqual([1, 2, 4]);
+    expect((await transferDraft(db, filippo)).lines).toEqual([]);
+    const again = await submitDraft(db, filippo, { key: "k-12345678", by: "Marco" }, NOW);
+    expect(again.repeated).toBe(true);
+    expect(again.transfers).toHaveLength(3);
+
+    const v = await scannerTransfers(db, filippo, NOW);
+    const sm = v.out.find((t) => t.to === 4)!;
+    expect(sm.status).toBe("picked");
+    expect(sm.origin).toBe("scanner");
+    expect(sm.lines.map((l) => [l.ean, l.qty, l.sup, l.supCode])).toEqual([
+      [ACE, 6, "123", "ACE-2L"],
+      [DIXAN, 12, "", ""],
+    ]);
+    // the receiving store sees it coming; the sending store's web gives the ERP list
+    expect((await scannerTransfers(db, marlia, NOW)).in.map((t) => t.from)).toEqual([3]);
+    const web = await storeTransfers(db, 3, NOW);
+    expect(web.out).toHaveLength(3);
+    const f = await transferDdtFile(db, 3, sm.id);
+    expect(f.name).toContain("DDT_");
+  });
+
+  it("the program's snapshot never closes it; received = closed", async () => {
+    await setDraftLine(db, filippo, { ean: ACE, code: "1001", name: "ACE", alloc: { "2": 5 }, by: "Marco" }, NOW);
+    const r = await submitDraft(db, filippo, { key: "k-abcdefgh", by: "Marco" }, NOW);
+    await publishTransfers(db, { seen: 999, transfers: [], allowEmpty: true }, NOW);
+    const t = (await scannerTransfers(db, marlia, NOW)).in[0];
+    expect(t.id).toBe(r.transfers[0].id);
+    await receiveTransfer(db, marlia, t.id, { key: "rcv-abcdefgh", by: "Lucia" }, NOW);
+    const done = (await scannerTransfers(db, marlia, NOW)).done;
+    expect(done.find((x) => x.id === r.transfers[0].id)!.status).toBe("closed");
+  });
+
+  it("the program gets each scanner transfer once, with its lines, to export the DDT and count it on the way", async () => {
+    await setDraftLine(db, filippo, { ean: ACE, code: "1001", name: "ACE", alloc: { "2": 5, "4": 2 }, by: "Marco" }, NOW);
+    const r = await submitDraft(db, filippo, { key: "k-events01", by: "Marco" }, NOW);
+    const ev = await transferEventsAfter(db, 0);
+    expect(ev.events).toHaveLength(2);
+    const e = ev.events.find((x) => x.extId.endsWith("-2"))!;
+    expect(e).toMatchObject({ kind: "picked", origin: "scanner", byName: "Marco", lines: [{ i: 0, qty: 5, reason: null }] });
+    expect("transfer" in e && e.transfer).toMatchObject({ from: 3, to: 2, lines: [{ code: "1001", qty: 5, sup: "123", supCode: "ACE-2L" }] });
+    // asked again: nothing new (no second event); after receiving, the «received» event follows
+    expect((await transferEventsAfter(db, ev.next)).events).toHaveLength(0);
+    await receiveTransfer(db, marlia, r.transfers.find((t) => t.to === 2)!.id, { key: "rcv-events01", by: "Lucia" }, NOW);
+    const ev2 = await transferEventsAfter(db, ev.next);
+    expect(ev2.events.map((x) => [x.kind, x.origin])).toEqual([["received", "scanner"]]);
+  });
+
+  it("every scanner makes its own draft; another one adds to it only after «Lavora insieme»; only the owner throws it away", async () => {
+    const [a, b] = await devices(db);
+    const da = await newDraft(db, a, { by: "Marco", name: "Riordino Natale" }, NOW);
+    const dbb = await newDraft(db, b, { by: "Anna" }, NOW);
+    await setDraftLine(db, a, { draft: da.id, ean: ACE, code: "1001", name: "ACE", alloc: { "2": 5 }, by: "Marco" }, NOW);
+    await setDraftLine(db, b, { draft: dbb.id, ean: DIXAN, code: "1002", name: "DIXAN", alloc: { "4": 3 }, by: "Anna" }, NOW);
+    expect((await transferDraft(db, a, da.id)).lines.map((l) => l.ean)).toEqual([ACE]); // nothing of Anna's
+    expect((await transferDraft(db, a)).id).toBe(da.id); // no id (older scanners): this scanner's own
+    const list = await madeTransfers(db, a, NOW);
+    expect(list.drafts.map((d) => [d.name, d.owner, d.mine, d.articles])).toEqual([
+      ["Riordino Natale", "Marco", true, 1],
+      ["", "Anna", false, 1],
+    ]);
+    // Anna cannot add to Marco's, nor throw it away
+    await expectCode(setDraftLine(db, b, { draft: da.id, ean: DIXAN, alloc: { "1": 1 }, by: "Anna" }, NOW), "FORBIDDEN");
+    await expectCode(clearDraft(db, b, da.id, NOW), "FORBIDDEN");
+    await joinDraft(db, b, { draft: da.id });
+    await setDraftLine(db, b, { draft: da.id, ean: DIXAN, code: "1002", name: "DIXAN", alloc: { "1": 2 }, by: "Anna" }, NOW);
+    expect((await clearDraft(db, b, da.id, NOW)).left).toBe(true); // she only stops working on it
+    expect((await transferDraft(db, a, da.id)).lines).toHaveLength(2);
+    await expectCode(setDraftLine(db, b, { draft: da.id, ean: DIXAN, alloc: { "1": 3 }, by: "Anna" }, NOW), "FORBIDDEN");
+    // a change sent again later (no Wi-Fi) never overwrites a newer one
+    await setDraftLine(db, a, { draft: da.id, ean: ACE, code: "1001", alloc: { "2": 9 }, by: "Marco", at: NOW.getTime() + 2000 }, NOW);
+    expect((await setDraftLine(db, a, { draft: da.id, ean: ACE, code: "1001", alloc: { "2": 1 }, by: "Marco", at: NOW.getTime() + 1000 }, NOW)).older).toBe(true);
+    expect((await transferDraft(db, a, da.id)).lines[0].alloc).toEqual({ "2": 9 });
+    // thrown away by Marco: kept, he can restore it
+    await clearDraft(db, a, da.id, NOW);
+    const after = await madeTransfers(db, a, NOW);
+    expect(after.drafts.map((d) => d.id)).toEqual([dbb.id]);
+    expect(after.deleted.map((d) => d.id)).toEqual([da.id]);
+    await expectCode(restoreDraft(db, b, { draft: da.id }, NOW), "FORBIDDEN");
+    await restoreDraft(db, a, { draft: da.id }, NOW);
+    expect((await transferDraft(db, a, da.id)).lines).toHaveLength(2);
+    await clearDraft(db, a, da.id, NOW);
+    await expectCode(restoreDraft(db, a, { draft: da.id }, new Date(NOW.getTime() + 8 * 86_400_000)), "NOT_FOUND");
+  });
+
+  it("the store's one draft of before is kept: the first scanner opening it takes it", async () => {
+    const [a] = await devices(db);
+    await setDraftLine(db, filippo, { ean: ACE, code: "1001", name: "ACE", alloc: { "2": 5 }, by: "Marco" }, NOW); // a scanner of before
+    const list = await madeTransfers(db, a, NOW);
+    expect(list.drafts.map((d) => [d.free, d.owner])).toEqual([[true, "Marco"]]);
+    expect((await transferDraft(db, a)).lines.map((l) => l.ean)).toEqual([ACE]);
+    await setDraftLine(db, a, { ean: DIXAN, code: "1002", alloc: { "4": 2 }, by: "Marco" }, NOW);
+    expect((await madeTransfers(db, a, NOW)).drafts.map((d) => [d.mine, d.articles])).toEqual([[true, 2]]);
+  });
+
+  it("«Modifica» any registration: the transfers stay valid until «Aggiorna» rewrites them in one go", async () => {
+    const [a, b] = await devices(db);
+    const LATER = new Date("2026-12-12T10:00:00Z");
+    const d = await newDraft(db, a, { by: "Marco", name: "Riordino Natale" }, NOW);
+    await setDraftLine(db, a, { draft: d.id, ean: ACE, code: "1001", name: "ACE", alloc: { "2": 5, "4": 2 }, by: "Marco" }, NOW);
+    await setDraftLine(db, a, { draft: d.id, ean: DIXAN, code: "1002", name: "DIXAN", alloc: { "4": 3 }, by: "Marco" }, NOW);
+    const r = await submitDraft(db, a, { draft: d.id, key: "k-first001", by: "Marco" }, NOW);
+    const first = await transferEventsAfter(db, 0);
+    const to2 = r.transfers.find((t) => t.to === 2)!.id;
+    const to4 = r.transfers.find((t) => t.to === 4)!.id;
+    const made = (await madeTransfers(db, a, NOW)).made;
+    expect(made.map((m) => [m.name, m.locked, m.pieces, m.stores.map((s) => [s.to, s.step])])).toEqual([
+      ["Riordino Natale", null, 10, [[2, "ddt"], [4, "ddt"]]],
+    ]);
+    await transferDdtFile(db, 3, to2, NOW); // MARLIA's list is already in ITO
+
+    const e = await editRegistration(db, a, { key: made[0].key, by: "Marco" }, LATER);
+    const ed = await transferDraft(db, a, e.id);
+    expect(ed.name).toBe("Riordino Natale");
+    expect(ed.editing).toMatchObject({ stores: [2, 4], pieces: 10, locked: null, listed: true });
+    expect(ed.lines.map((l) => [l.ean, l.alloc])).toEqual([
+      [ACE, { "2": 5, "4": 2 }],
+      [DIXAN, { "4": 3 }],
+    ]);
+    // meanwhile everything stays valid, the web says it is being changed; nobody else can change it too
+    const web = await storeTransfers(db, 3, LATER);
+    expect(web.out.map((t) => [t.to, t.editingBy])).toEqual([[2, "Marco"], [4, "Marco"]]);
+    await expectCode(editRegistration(db, b, { key: made[0].key, by: "Anna" }, LATER), "CONFLICT");
+    expect((await transferEventsAfter(db, first.next)).events).toHaveLength(0);
+
+    // thrown away: nothing happened
+    await clearDraft(db, a, e.id, LATER);
+    expect((await storeTransfers(db, 3, LATER)).out.map((t) => [t.to, t.editingBy, t.lines.map((l) => l.qty)])).toEqual([[2, null, [5]], [4, null, [2, 3]]]);
+
+    // changed: more to MARLIA, nothing more to S.MARCO, FOIANO joins
+    const e2 = await editRegistration(db, a, { key: made[0].key, by: "Marco" }, LATER);
+    await setDraftLine(db, a, { draft: e2.id, ean: ACE, code: "1001", name: "ACE", alloc: { "2": 8, "1": 4 }, by: "Marco" }, LATER);
+    await setDraftLine(db, a, { draft: e2.id, ean: DIXAN, code: "1002", name: "DIXAN", alloc: {}, by: "Marco" }, LATER);
+    const r2 = await submitDraft(db, a, { draft: e2.id, key: "k-second01", by: "Marco" }, LATER);
+    expect(r2).toMatchObject({ repeated: false, updated: true });
+    expect(r2.transfers.find((t) => t.to === 2)!.id).toBe(to2); // the same transfer, same number
+    const v = await storeTransfers(db, 3, LATER);
+    expect(v.out.map((t) => [t.to, t.lines.map((l) => l.qty), t.stale]).sort()).toEqual([
+      [1, [4], false],
+      [2, [8], true], // its list was downloaded before: download it again
+    ]);
+    expect(v.done.find((t) => t.id === to4)!.status).toBe("cancelled");
+    const groups = (await madeTransfers(db, a, LATER)).made;
+    expect(groups).toHaveLength(1); // FOIANO joined the same registration
+    expect(groups[0].stores.map((s) => [s.to, s.step, s.stale])).toEqual([[1, "ddt", false], [2, "ddt", true], [4, "cancelled", false]]);
+    expect(groups[0].stores.find((s) => s.to === 4)).toMatchObject({ pieces: 0, articles: 0 });
+    expect((await submitDraft(db, a, { draft: e2.id, key: "k-second01", by: "Marco" }, LATER)).repeated).toBe(true);
+    // the program: one more event per changed transfer, with the transfer as it is now
+    const ev = await transferEventsAfter(db, first.next);
+    const byTo = (to: number) => ev.events.map((x) => ("transfer" in x ? x.transfer : null)).find((x) => x?.to === to);
+    expect(byTo(2)).toMatchObject({ state: "open", lines: [{ qty: 8 }] });
+    expect(byTo(4)).toMatchObject({ state: "cancelled" });
+    expect(byTo(1)).toMatchObject({ state: "open", lines: [{ qty: 4 }] });
+    await transferDdtFile(db, 3, to2, new Date("2026-12-12T11:00:00Z"));
+    expect((await storeTransfers(db, 3, LATER)).out.find((t) => t.id === to2)!.stale).toBe(false);
+
+    // a store got the goods: no more changes; a change already open can be saved as a new transfer
+    const e3 = await editRegistration(db, a, { key: made[0].key, by: "Marco" }, LATER);
+    await receiveTransfer(db, marlia, to2, { key: "rcv-second01", by: "Lucia" }, LATER);
+    await expectCode(submitDraft(db, a, { draft: e3.id, key: "k-third001", by: "Marco" }, LATER), "CONFLICT");
+    const asNew = await submitDraft(db, a, { draft: e3.id, key: "k-third001", by: "Marco", asNew: true }, LATER);
+    expect(asNew).toMatchObject({ repeated: false, updated: false });
+    await expectCode(editRegistration(db, a, { key: made[0].key, by: "Marco" }, LATER), "CONFLICT");
+    expect((await madeTransfers(db, a, LATER)).made.find((m) => m.key === made[0].key)!.locked).toContain("negozio 2");
+  });
+
+  it("the DDT list fills the supplier from the product table when the transfer was registered without it", async () => {
+    await setDraftLine(db, filippo, { ean: ACE, code: "", name: "ACE", alloc: { "2": 5 }, by: "Marco" }, NOW);
+    const r = await submitDraft(db, filippo, { key: "k-ddtsup01", by: "Marco" }, NOW);
+    const id = r.transfers[0].id;
+    await db.execute(sql`update store_transfer set lines = jsonb_set(jsonb_set(lines, '{0,sup}', '""'), '{0,supCode}', '""') where id = ${id}`);
+    const f = await transferDdtFile(db, 3, id);
+    const xml = f.file.toString("latin1"); // stored ZIP: the sheet's XML is readable as it is
+    expect(xml).toContain("ACE-2L");
+    expect(xml).toContain("<v>123</v>");
+  });
+});

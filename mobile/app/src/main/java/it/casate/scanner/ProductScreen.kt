@@ -267,7 +267,7 @@ internal fun MainActivity.showScanPage(typing: Boolean = false) {
         if (q.length >= 4 && q.all { it.isDigit() }) got(q) else main.post(lookup)
         true
     }
-    showFull(root, dark = true)
+    showFull(root, dark = true) { DataWedge.softScan(this, false); render() }     // the same as ✕
     window.statusBarColor = C.NAVY
     scanHook = { raw -> got(raw); true }
     if (typing) {
@@ -317,7 +317,17 @@ internal fun MainActivity.showProduct(raw: String) {
                     pr.addView(ui.chip("OFFERTA fino al ${it.substring(8, 10)}/${it.substring(5, 7)}", C.RED_INK, C.RED_SOFT, 10f), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8, bottom = 3))
                 }
             } else pr.addView(ui.num(eur(price), 26f, C.INK))
+            // pieces per box in the empty space at the right of the price (2026-12-12)
+            boxSize(ean, card)?.let { p ->
+                pr.addView(View(this), ui.lp(w = 0, weight = 1f))
+                pr.addView(packTag(p), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8, bottom = 3))
+            }
             hero.addView(pr, ui.lp(top = 12))
+        } else boxSize(ean, card)?.let { p ->
+            val pr = ui.row()
+            pr.addView(View(this), ui.lp(w = 0, weight = 1f))
+            pr.addView(packTag(p))
+            hero.addView(pr, ui.lp(top = 10))
         }
         body.addView(hero, ui.lp(top = 6))
 
@@ -423,7 +433,7 @@ internal fun MainActivity.showProduct(raw: String) {
     }
 
     paint(null, "loading")
-    showFull(root, dark = false)
+    showFull(root, dark = false) { render() }        // the page underneath (Oggi, Ordini, Ufficio…)
     beep(if (item != null) Kind.ORDER else Kind.UNKNOWN)
     // another scan on this page: the next product
     scanHook = { r -> showProduct(r); true }
@@ -436,4 +446,13 @@ internal fun MainActivity.showProduct(raw: String) {
             paint(r.getOrNull(), if (e != null) "offline" else "done")
         }
     }
+}
+
+/** «12 pz / collo»: small, quiet, at the right of the price on the product card. */
+internal fun MainActivity.packTag(p: Double): View {
+    val c = ui.col()
+    c.gravity = Gravity.END
+    c.addView(ui.text("COLLO", 10f, C.MUTED, ui.bold).apply { letterSpacing = 0.06f; gravity = Gravity.END })
+    c.addView(ui.num("${n(p)} pz", 16f, C.INK).apply { gravity = Gravity.END })
+    return c
 }
