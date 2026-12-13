@@ -590,6 +590,9 @@ internal object NtPending {
 
     @Synchronized private fun save(a: MainActivity) { a.api.pendingLines = JSONArray(all(a)).toString() }
 
+    /** A manager scanner changed store: the unsent changes of the new store are read again (kept per store). */
+    @Synchronized fun forget() { items = null }
+
     @Synchronized fun add(a: MainActivity, body: JSONObject) {
         val l = all(a)
         l.removeAll { key(it) == key(body) }

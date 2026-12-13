@@ -127,6 +127,15 @@ start --es page treceive;   back 6; shot 19f-indietro-ricevi-a-trasferimenti 1
 start --es page suppliers;  back 4; shot 19g-indietro-altri-fornitori-a-oggi 1
 start --es page home;       back 4; shot 19h-oggi-primo-indietro 0.3
 start --es page home;       back 4; adb shell input keyevent KEYCODE_BACK; shot 19i-oggi-secondo-indietro-esce 1
+# a manager scanner (pairCode GESTIONE, 2026-12-12): choose the store, Oggi, «Cambia negozio», unsent changes, next day
+start --es page mchoose --es pairCode GESTIONE; sleep 6
+start --es page mchoose --es pairCode GESTIONE;  shot 20-gestione-scegli 4
+start --es page mhome --es pairCode GESTIONE;    shot 20b-gestione-oggi 6
+start --es page mswitch --es pairCode GESTIONE;  shot 20c-gestione-cambia 6
+start --es page mlist --es pairCode GESTIONE;    shot 20d-gestione-lista 6
+start --es page mpending --es pairCode GESTIONE; shot 20e-gestione-non-inviate 6
+start --es page mstill --es pairCode GESTIONE;   shot 20f-gestione-ancora-qui 6
+start --es page mhome --es pairCode GESTIONE --es store 0; shot 20g-gestione-bms 6
 # the BMS warehouse scanner (pairCode BMS): its own app (2026-12-11)
 start --es page bms --es pairCode BMS; sleep 6
 start --es page bms --es pairCode BMS;        shot 18-bms-oggi 5

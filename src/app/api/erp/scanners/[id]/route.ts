@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db/client";
-import { deleteDevice, renewCode, setActive, updateDevice } from "@/lib/scanner";
+import { deleteDevice, listSwitches, renewCode, setActive, updateDevice } from "@/lib/scanner";
 import { bookingErrorResponse } from "../../../errors";
 import { requireErp } from "../../auth";
 
@@ -11,10 +11,11 @@ const body = z.discriminatedUnion("action", [
     action: z.literal("update"),
     name: z.string().optional(),
     entityCode: z.number().int().nullable().optional(),
+    stores: z.array(z.number().int()).optional(),
   }),
 ]);
 
-// POST /api/erp/scanners/:id {action: "renew" | "deactivate" | "activate" | "delete" | "update", name?, entityCode?}
+// POST /api/erp/scanners/:id {action: "renew" | "deactivate" | "activate" | "delete" | "update", name?, entityCode?, stores?}
 // "delete" only works on deactivated scanners.
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const denied = await requireErp(request);
@@ -28,10 +29,19 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (a.action === "renew") return Response.json(await renewCode(db, id));
     if (a.action === "delete") return Response.json(await deleteDevice(db, id));
     if (a.action === "update") {
-      return Response.json({ device: await updateDevice(db, id, { name: a.name, entityCode: a.entityCode }) });
+      return Response.json({ device: await updateDevice(db, id, { name: a.name, entityCode: a.entityCode, stores: a.stores }) });
     }
     return Response.json({ device: await setActive(db, id, a.action === "activate") });
   } catch (err) {
     return bookingErrorResponse(err);
   }
+}
+
+// GET /api/erp/scanners/:id → {switches: [{at, from, to}]}   (a manager scanner's store switches, newest first)
+export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await requireErp(request);
+  if (denied) return denied;
+  const id = Number((await params).id);
+  if (!Number.isInteger(id) || id <= 0) return Response.json({ error: "VALIDATION" }, { status: 400 });
+  return Response.json({ switches: await listSwitches(getDb(), id) });
 }

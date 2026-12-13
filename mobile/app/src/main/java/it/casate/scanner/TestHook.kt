@@ -25,6 +25,25 @@ internal fun MainActivity.testHook(i: Intent?) {
         TestHook.open = i.getStringExtra("open")
         when (page) {
             "transfers" -> { tab = MainActivity.Tab.HOME; showTransfers() }
+            // a manager scanner (pairCode GESTIONE): choose the store · Oggi of a store · «Cambia negozio» · inner page
+            "mchoose" -> { api.store = -1; render() }
+            "mhome", "mswitch", "mlist", "mpending", "mstill" -> {
+                val st = i.getStringExtra("store")?.toIntOrNull() ?: 2
+                if (api.store != st) doSwitch(st)
+                if (page == "mpending") {
+                    // five unsent changes at MARLIA, then the switch to FOIANO
+                    list.lines().take(5).forEach { l -> list.pending[l.ean] = l.copy(boxes = l.boxes + 1) }
+                    api.savePending(list)
+                }
+                tab = if (page == "mlist") MainActivity.Tab.LIST else MainActivity.Tab.HOME
+                render()
+                when (page) {
+                    "mswitch" -> main.postDelayed({ switchSheet() }, 400)
+                    "mpending" -> main.postDelayed({ switchTo(1) }, 400)
+                    "mstill" -> { api.storeAt = System.currentTimeMillis() - 2 * 86_400_000L; main.postDelayed({ askStillHere() }, 400) }
+                }
+                return
+            }
             // «Nuovo trasferimento» (+scan = opens the product with a stepper per store; open register = «Registra»)
             // «I miei trasferimenti»
             "made" -> { tab = MainActivity.Tab.HOME; render(); showMadeTransfers(); return }
@@ -167,7 +186,7 @@ internal fun MainActivity.testHook(i: Intent?) {
     }
     // pairCode BMS: the fake platform pairs the scanner with the BMS warehouse (store 0)
     val code = i.getStringExtra("pairCode") ?: "TEST"
-    if (url != null && (!api.paired || api.baseUrl != url || (code == "BMS") != isBms)) {
+    if (url != null && (!api.paired || api.baseUrl != url || (code == "GESTIONE") != isManager || (code == "BMS") != (isBms && !isManager))) {
         api.baseUrl = url
         io.execute {
             val ok = runCatching { api.pair(code) }.isSuccess

@@ -16,9 +16,23 @@ import android.widget.ScrollView
 object Guide {
     data class Page(val image: String, val title: String, val points: List<String>)
     /** bms = only for the scanners of the BMS warehouse (their own app); the others only for the stores. */
-    data class Release(val id: String, val title: String, val pages: List<Page>, val bms: Boolean = false)
+    data class Release(val id: String, val title: String, val pages: List<Page>, val bms: Boolean = false, val manager: Boolean = false)
 
     val RELEASES = listOf(
+        Release("2026-12-12-gestione", "Scanner di gestione", listOf(
+            Page("guide_manager_choose", "In quale negozio sei?", listOf(
+                "Questo è uno scanner di gestione: lavora per il negozio che scegli (o per il magazzino BMS).",
+                "Ogni riga dice cosa c'è da fare in quel negozio. Tocca il negozio dove sei.",
+                "Quello che fai (lista, trasferimenti, richieste, BMS) conta per quel negozio, a nome tuo.")),
+            Page("guide_manager_oggi", "Il negozio è sempre in alto", listOf(
+                "In Oggi il nome del negozio ha ▾: toccalo per cambiare negozio. Sotto c'è «Gestione · il tuo nome».",
+                "Nelle altre pagine il negozio è nel cerchietto viola in alto a destra; toccalo per cambiare.",
+                "Prima di inviare una lista l'app ripete il nome del negozio.")),
+            Page("guide_manager_switch", "Cambiare negozio", listOf(
+                "Scegli il negozio: lista, trasferimenti e richieste passano a quel negozio.",
+                "Se hai modifiche non inviate puoi inviarle prima o tenerle: restano sotto quel negozio e le ritrovi quando torni.",
+                "Il giorno dopo l'app chiede «Sei ancora a …?»: così non lavori per il negozio sbagliato.")),
+        ), manager = true),
         Release("2026-12-12-vendite-zoom", "Vendite: mese, settimana, giorno", listOf(
             Page("guide_sales_zoom", "Mese → settimana → giorno", listOf(
                 "Tocca un mese: il grafico si apre sulle sue settimane (sotto di loro un fondo azzurro). Tocca una settimana: i suoi 7 giorni.",
@@ -170,8 +184,9 @@ object Guide {
         )),
     )
 
-    val latest get() = RELEASES.first { !it.bms }
+    val latest get() = RELEASES.first { !it.bms && !it.manager }
     val latestBms get() = RELEASES.first { it.bms }
+    val latestManager get() = RELEASES.first { it.manager }
 
     /** The guide is on screen: a scan closes it (marked as seen) and is handled normally. */
     var open = false
@@ -184,7 +199,7 @@ internal fun MainActivity.maybeShowGuide() {
 }
 
 /** The newest guide of this scanner (the BMS warehouse has its own). */
-internal fun MainActivity.guideNow() = if (isBms) Guide.latestBms else Guide.latest
+internal fun MainActivity.guideNow() = if (isManager) Guide.latestManager else if (isBms) Guide.latestBms else Guide.latest
 
 internal fun MainActivity.showGuide(r: Guide.Release, start: Int = 0) {
     val i = start.coerceIn(0, r.pages.size - 1)

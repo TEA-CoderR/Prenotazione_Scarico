@@ -13,7 +13,8 @@ export async function GET(request: NextRequest) {
   return Response.json({ devices, catalog });
 }
 
-// POST /api/erp/scanners {name, entityCode?} → {device, pairCode}   (pairing code shown once)
+// POST /api/erp/scanners {name, entityCode?, kind?: "store" | "manager", stores?: [codes]} → {device, pairCode}
+// (pairing code shown once; a manager scanner switches between `stores`, BMS = 0)
 export async function POST(request: NextRequest) {
   const denied = await requireErp(request);
   if (denied) return denied;

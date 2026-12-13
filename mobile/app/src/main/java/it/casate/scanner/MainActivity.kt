@@ -82,7 +82,10 @@ class MainActivity : Activity() {
     /** The item on the card (see ItemSheet). */
     internal var pending: Pending? = null
 
-    internal val toCount: ToCount by lazy { ToCount(api.toCount) }
+    private var toCountNow: ToCount? = null
+    /** Products still to count (kept per store on a manager scanner: reset when it switches). */
+    internal val toCount: ToCount get() = toCountNow ?: ToCount(api.toCount).also { toCountNow = it }
+    internal fun resetToCount() { toCountNow = null }
     /** Waiting for the camera (a photo for the purchasing office, see Photos / RequestSheet). */
     internal var onPhoto: ((ByteArray?) -> Unit)? = null
 
@@ -336,6 +339,7 @@ class MainActivity : Activity() {
         if (api.paired) {
             if (catalog == null || System.currentTimeMillis() - api.lastCheck > 30 * 60_000) refreshCatalog(false)
             sync(quiet = true)
+            askStillHere()
         }
         if (System.currentTimeMillis() - updateAt > 3 * 3600_000L) checkUpdate(false)
         main.removeCallbacks(tick)
@@ -348,6 +352,7 @@ class MainActivity : Activity() {
         runCatching { unregisterReceiver(dwReceiver) }
         Scanners.release(this)
         main.removeCallbacks(tick)
+        if (isManager && api.store >= 0) api.storeAt = System.currentTimeMillis()      // «Sei ancora a …?» tomorrow
     }
 
     override fun onDestroy() {
@@ -395,6 +400,15 @@ class MainActivity : Activity() {
         imeHook = null
         val col = ui.col()
         col.setBackgroundColor(C.CANVAS)
+        // a manager scanner that has not chosen a store yet: «In quale negozio sei?» (ManagerSwitch.kt)
+        if (isManager && api.store < 0) {
+            navParts = null
+            col.addView(chooseStorePage(), ui.lp(h = 0, weight = 1f))
+            statusBar(dark = false)
+            page.removeAllViews()
+            page.addView(col)
+            return
+        }
         // the BMS warehouse has its own app: the orders to split among the stores (BmsScreen.kt)
         if (isBms && tab != Tab.HOME && tab != Tab.STORES) tab = Tab.HOME
         val content = if (isBms) (if (tab == Tab.STORES) bmsStoresTab() else bmsHome()) else when (tab) {
@@ -498,7 +512,7 @@ class MainActivity : Activity() {
             ui.tap(b, 10, true) { onBack() }
             r.addView(b, ui.fixed(40, 40))
         }
-        r.addView(ui.text(store, 15f, Color.WHITE, ui.bold))
+        r.addView(ui.text(store, 15f, Color.WHITE, ui.bold).also { if (isManager) ui.tap(it, 8, true) { switchSheet() } })
         val wk = list.server?.week?.let { weekNo(it).lowercase() }.orEmpty()
         if (wk.isNotEmpty()) r.addView(ui.text("  · $wk", 14f, C.ON_NAVY_MUTED))
         r.addView(View(this), ui.lp(w = 0, h = 1, weight = 1f))
@@ -660,13 +674,16 @@ class MainActivity : Activity() {
     /** Sends this scanner's changes and picks up the other scanners' ones. */
     internal fun sync(quiet: Boolean) {
         if (!api.paired || syncing) return
+        if (isManager && api.store < 0) return
         if (isBms) return loadBms(force = !quiet)
         syncing = true
         val sent = list.pending.values.toList()
+        val at = api.store
         io.execute {
             val r = runCatching { if (sent.isEmpty()) api.fetchList() else api.pushLines(sent) }
             main.post {
                 syncing = false
+                if (api.store != at) return@post sync(true)        // a manager switched meanwhile: that answer was for the other store
                 val e = r.exceptionOrNull()
                 if (e is ApiError && e.status == 401) return@post unpaired()
                 val was = offline
@@ -701,7 +718,9 @@ class MainActivity : Activity() {
         io.execute {
             val r = runCatching { api.refreshCatalog() }
             val loaded = if (r.getOrNull() == true || catalog == null) api.loadCatalog() else catalog
+            val at = api.store
             main.post {
+                if (api.store != at) return@post        // a manager switched meanwhile: the new store loads its own
                 val e = r.exceptionOrNull()
                 if (e is ApiError && e.status == 401) return@post unpaired()
                 val changed = loaded !== catalog
@@ -718,7 +737,8 @@ class MainActivity : Activity() {
     }
 
     internal fun menu() {
-        ui.choose(api.deviceName.ifEmpty { "Scanner" }, "$store · app " + Updater.installedName(this), null, listOf(
+        ui.choose(api.deviceName.ifEmpty { "Scanner" }, "$store · app " + Updater.installedName(this), null, listOfNotNull(
+            if (isManager) Opt("Cambia negozio", "Lavora per un altro negozio o per il BMS", Icons.SWAP, C.VIOLET, C.VIOLET_SOFT) { switchSheet() } else null,
             Opt("Aggiorna catalogo", "Scarica subito le ultime novità dall'ufficio", Icons.REFRESH, C.BLUE, C.BLUE_SOFT) { refreshCatalog(true); sync(false) },
             Opt("Aggiorna l'app", "Installa la nuova versione se c'è", Icons.DOWN, C.GREEN, C.GREEN_SOFT) { checkUpdate(true) },
             Opt("Novità e guida", "Cosa c'è di nuovo e come si usa", Icons.SPARK, C.VIOLET, C.VIOLET_SOFT) { showGuide(guideNow()) },

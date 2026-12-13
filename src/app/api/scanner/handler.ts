@@ -11,7 +11,10 @@ export function deviceRoute(handler: Handler) {
   return async (request: Request, ctx: Ctx) => {
     const device = await requireDevice(request);
     if (device instanceof Response) return device;
-    if (device.entityCode == null) return Response.json({ error: "FORBIDDEN", message: "Questo scanner non è collegato a un negozio" }, { status: 403 });
+    if (device.entityCode == null) {
+      const message = device.kind === "manager" ? "Scegli prima il negozio" : "Questo scanner non è collegato a un negozio";
+      return Response.json({ error: "FORBIDDEN", message }, { status: 403 });
+    }
     const params = (await ctx.params) ?? {};
     const id = params.id !== undefined ? Number(params.id) : NaN;
     if (params.id !== undefined && (!Number.isInteger(id) || id <= 0)) return Response.json({ error: "VALIDATION", message: "id" }, { status: 400 });

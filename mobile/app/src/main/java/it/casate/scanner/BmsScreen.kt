@@ -204,12 +204,13 @@ internal fun MainActivity.bmsHome(): View {
     val top = ui.row()
     top.addView(ui.text("BMS", 15f, C.BLUE_INK, ui.bold).apply { gravity = Gravity.CENTER; background = ui.bg(C.BLUE_SOFT, 14) }, ui.fixed(48, 48))
     val who = ui.col()
-    who.addView(ui.text("BMS · Magazzino", 22f, C.INK, ui.bold).oneLine())
+    who.addView(ui.text("BMS · Magazzino" + (if (isManager) " ▾" else ""), 22f, C.INK, ui.bold).oneLine())
     val today = Instant.now().atZone(rome).format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ITALIAN))
-    who.addView(ui.text(today.replaceFirstChar { it.uppercase() }, 13f, C.MUTED).oneLine(), ui.lp(top = 1))
+    if (isManager) who.addView(ui.text(managerSubtitle(Instant.now().atZone(rome).format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ITALIAN))), 13f, C.MUTED).oneLine(), ui.lp(top = 1))
+    else who.addView(ui.text(today.replaceFirstChar { it.uppercase() }, 13f, C.MUTED).oneLine(), ui.lp(top = 1))
     top.addView(who, ui.lp(w = 0, weight = 1f, start = 12))
     if (isTest) top.addView(ui.chip("PROVA", C.BROWN, C.BROWN_SOFT, 11f), wrapLp())
-    ui.tap(top, 14) { menu() }
+    ui.tap(top, 14) { if (isManager) switchSheet() else menu() }
     body.addView(top)
     statusLine(body)
     val v = BmsState.view

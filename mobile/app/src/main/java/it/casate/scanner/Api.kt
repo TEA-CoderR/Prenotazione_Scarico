@@ -31,9 +31,41 @@ class Api(private val ctx: Context) {
     var deviceName: String
         get() = prefs.getString("device", "") ?: ""
         set(v) = prefs.edit().putString("device", v).apply()
+    /** The store the scanner works for (0 = BMS, -1 = none): a store scanner's own; a manager scanner's chosen one. */
     var store: Int
         get() = prefs.getInt("store", -1)
         set(v) = prefs.edit().putInt("store", v).apply()
+
+    // ---- manager scanners (2026-12-12): one device a manager carries from store to store, switching between the
+    // stores (and BMS) the office ticked. Every call says which store it is for (X-Store); everything the app keeps
+    // for one store (the list and its unsent changes, the catalog with the store's numbers, what is left to count,
+    // the BMS events not sent yet) is kept apart per store, so nothing is lost or mixed when switching.
+    /** "store" or "manager". */
+    var kind: String
+        get() = prefs.getString("kind", "store") ?: "store"
+        set(v) = prefs.edit().putString("kind", v).apply()
+    val isManager get() = kind == "manager"
+    /** Manager scanner: the codes it may switch to, in the office's order. */
+    var stores: List<Int>
+        get() = (prefs.getString("stores", "") ?: "").split(',').mapNotNull { it.trim().toIntOrNull() }
+        set(v) = prefs.edit().putString("stores", v.joinToString(",")).apply()
+    /** Manager scanner: when the store was last confirmed (switch, «Sì, resto qui», the app put away). */
+    var storeAt: Long
+        get() = prefs.getLong("store_at", 0)
+        set(v) = prefs.edit().putLong("store_at", v).apply()
+
+    /** The preference key of something kept per store (a store scanner keeps the old names). */
+    private fun scoped(key: String, at: Int = store) = if (isManager) "$key@$at" else key
+
+    /** Manager scanner: work for another store from now on (its own list / catalog / counts are picked up). */
+    fun switchStore(to: Int) {
+        store = to
+        storeAt = System.currentTimeMillis()
+    }
+
+    /** Manager scanner: unsent list changes kept for a store (to show before switching back to it). */
+    fun pendingCount(at: Int): Int =
+        runCatching { JSONArray(prefs.getString(scoped("pending", at), null) ?: "[]").length() }.getOrDefault(0)
     var lastCheck: Long
         get() = prefs.getLong("lastCheck", 0)
         set(v) = prefs.edit().putLong("lastCheck", v).apply()
@@ -41,8 +73,12 @@ class Api(private val ctx: Context) {
     val paired get() = !token.isNullOrEmpty()
 
     fun forget() {
-        prefs.edit().remove("token").remove("device").remove("store").remove("list_view").remove("pending").remove("etag").apply()
+        val e = prefs.edit().remove("token").remove("device").remove("store").remove("list_view").remove("pending").remove("etag")
+            .remove("kind").remove("stores").remove("store_at")
+        for (k in prefs.all.keys) if (k.contains('@')) e.remove(k)
+        e.apply()
         catalogFile.delete()
+        ctx.filesDir.listFiles()?.filter { it.name.startsWith("catalog@") }?.forEach { it.delete() }
     }
 
     private fun request(method: String, path: String, body: JSONObject? = null, etag: String? = null): Triple<Int, String, String?> {
@@ -53,6 +89,7 @@ class Api(private val ctx: Context) {
             c.readTimeout = 60_000
             c.setRequestProperty("Accept", "application/json")
             token?.let { c.setRequestProperty("Authorization", "Bearer $it") }
+            if (isManager && store >= 0) c.setRequestProperty("X-Store", store.toString())
             etag?.let { c.setRequestProperty("If-None-Match", it) }
             if (body != null) {
                 c.doOutput = true
@@ -81,31 +118,57 @@ class Api(private val ctx: Context) {
         token = o.getString("token")
         val d = o.getJSONObject("device")
         deviceName = d.optString("name")
+        kind = d.optString("kind", "store").ifEmpty { "store" }
+        stores = d.optJSONArray("stores")?.let { a -> (0 until a.length()).map { a.getInt(it) } }.orEmpty()
         store = if (d.isNull("entityCode")) -1 else d.optInt("entityCode", -1)
+    }
+
+    /** Manager scanner: one line per store it may switch to (GET /api/scanner/stores); also refreshes the stores. */
+    fun fetchStores(): List<StoreLine> {
+        val o = JSONObject(request("GET", "/api/scanner/stores").second)
+        val a = o.optJSONArray("stores") ?: JSONArray()
+        val out = (0 until a.length()).map { i ->
+            val x = a.getJSONObject(i)
+            val l = x.optJSONObject("list")
+            val t = x.optJSONObject("transfers")
+            val b = x.optJSONObject("bms")
+            StoreLine(
+                x.getInt("store"),
+                l?.optString("status").orEmpty(), l?.optInt("items") ?: 0, l?.optInt("boxes") ?: 0,
+                l?.let { time(str(it, "submittedAt")) } ?: 0L,
+                t?.optInt("toPick") ?: 0, t?.optInt("toReceive") ?: 0,
+                b?.optInt("open") ?: 0, b?.optInt("todo") ?: 0,
+            )
+        }
+        if (out.isNotEmpty()) stores = out.map { it.store }
+        return out
     }
 
     /** Downloads the catalog when the server has a newer one. Returns true if it changed. */
     fun refreshCatalog(): Boolean {
-        val etag = prefs.getString("etag", null)?.takeIf { catalogFile.exists() && it.contains("-") } // old tags (no store data): full download once
+        // file and tag fixed before the call: a manager switching meanwhile never gets one store's numbers in another's file
+        val file = catalogFile
+        val tagKey = scoped("etag")
+        val etag = prefs.getString(tagKey, null)?.takeIf { file.exists() && it.contains("-") } // old tags (no store data): full download once
         val (status, text, newTag) = request("GET", "/api/scanner/catalog", etag = etag)
         lastCheck = System.currentTimeMillis()
         if (status == 304) return false
-        val tmp = File(ctx.filesDir, "catalog.json.tmp")
+        val tmp = File(ctx.filesDir, file.name + ".tmp")
         tmp.writeText(text, Charsets.UTF_8)
-        tmp.renameTo(catalogFile)
-        prefs.edit().putString("etag", newTag).apply()
+        tmp.renameTo(file)
+        prefs.edit().putString(tagKey, newTag).apply()
         return true
     }
 
-    private val catalogFile get() = File(ctx.filesDir, "catalog.json")
+    private val catalogFile get() = File(ctx.filesDir, if (isManager) "catalog@$store.json" else "catalog.json")
 
     // ------------------------------------------------------------------ the store's list
 
     /** The server's list as last seen, plus this scanner's unsent changes (kept across restarts). */
     fun loadList(): StoreList {
-        val view = prefs.getString("list_view", null)?.let { t -> runCatching { parseView(JSONObject(t)) }.getOrNull() }
+        val view = prefs.getString(scoped("list_view"), null)?.let { t -> runCatching { parseView(JSONObject(t)) }.getOrNull() }
         val pending = LinkedHashMap<String, Line>()
-        prefs.getString("pending", null)?.let { t ->
+        prefs.getString(scoped("pending"), null)?.let { t ->
             runCatching {
                 val a = JSONArray(t)
                 for (i in 0 until a.length()) parseLine(a.getJSONObject(i)).let { pending[it.ean] = it }
@@ -117,12 +180,12 @@ class Api(private val ctx: Context) {
     fun savePending(list: StoreList) {
         val a = JSONArray()
         for (l in list.pending.values) a.put(lineJson(l))
-        prefs.edit().putString("pending", a.toString()).apply()
+        prefs.edit().putString(scoped("pending"), a.toString()).apply()
     }
 
     private fun keepView(text: String): ServerView {
         val v = parseView(JSONObject(text))
-        prefs.edit().putString("list_view", text).apply()
+        prefs.edit().putString(scoped("list_view"), text).apply()
         return v
     }
 
@@ -150,8 +213,8 @@ class Api(private val ctx: Context) {
 
     /** Items marked "count later" on this scanner (ToCount.save()). */
     var toCount: String
-        get() = prefs.getString("to_count", "") ?: ""
-        set(v) = prefs.edit().putString("to_count", v).apply()
+        get() = prefs.getString(scoped("to_count"), "") ?: ""
+        set(v) = prefs.edit().putString(scoped("to_count"), v).apply()
 
     /** Id of the newest «Novità e guida» this scanner has seen (Guide.RELEASES). */
     var guideSeen: String
@@ -242,12 +305,12 @@ class Api(private val ctx: Context) {
         JSONObject(request("POST", "/api/scanner/transfers/made/edit", JSONObject().put("key", key).put("by", by)).second).optInt("id")
     /** «Nuovo trasferimento»: changes not sent yet (no Wi-Fi), JSON array of PUT bodies (NewTransferScreen.Pending) */
     var pendingLines: String
-        get() = prefs.getString("new_transfer_pending", null) ?: "[]"
-        set(v) = prefs.edit().putString("new_transfer_pending", v).apply()
+        get() = prefs.getString(scoped("new_transfer_pending"), null) ?: "[]"
+        set(v) = prefs.edit().putString(scoped("new_transfer_pending"), v).apply()
     /** The key of a «Registra» not confirmed yet (a retry after bad Wi-Fi must not write twice). */
     var newDraftKey: String?
-        get() = prefs.getString("new_transfer_key", null)
-        set(v) = prefs.edit().apply { if (v == null) remove("new_transfer_key") else putString("new_transfer_key", v) }.apply()
+        get() = prefs.getString(scoped("new_transfer_key"), null)
+        set(v) = prefs.edit().apply { if (v == null) remove(scoped("new_transfer_key")) else putString(scoped("new_transfer_key"), v) }.apply()
     // ---- «Distribuzione BMS» (Bms.kt / BmsScreen.kt), only the BMS warehouse
     fun fetchBms(): BmsView = Bms.parseView(JSONObject(request("GET", "/api/scanner/bms").second))
     /** One event of the warehouse → the order as the server has it now. */
@@ -255,8 +318,8 @@ class Api(private val ctx: Context) {
         JSONObject(request("POST", "/api/scanner/bms/$id/event", e).second).optJSONObject("split")?.let(Bms::parse)
     /** Events not sent yet (BmsQueue). */
     var bmsQueue: String
-        get() = prefs.getString("bms_queue", "") ?: ""
-        set(v) = prefs.edit().putString("bms_queue", v).apply()
+        get() = prefs.getString(scoped("bms_queue"), "") ?: ""
+        set(v) = prefs.edit().putString(scoped("bms_queue"), v).apply()
     /** A pick in progress (PickDraft.save), kept until it is sent. */
     fun pickDraft(id: Int): String? = prefs.getString("pick_$id", null)
     fun savePickDraft(id: Int, s: String?) { prefs.edit().apply { if (s == null) remove("pick_$id") else putString("pick_$id", s) }.apply() }

@@ -4,6 +4,7 @@ import { createDb, type Db } from "@/db/client";
 import { runMigrations } from "@/db/migrate";
 import { seed } from "@/db/seed";
 import { BookingError } from "@/lib/booking/errors";
+import { managerStores } from "@/lib/store/manager";
 import {
   catalogFor,
   createDevice,
@@ -12,6 +13,7 @@ import {
   latestCatalog,
   latestCatalogInfo,
   listDevices,
+  listSwitches,
   normCode,
   pair,
   putCatalogPart,
@@ -49,7 +51,7 @@ describe.skipIf(!url)("store scanners (PostgreSQL)", () => {
   });
 
   beforeEach(async () => {
-    await db.execute(sql`truncate scanner_device, catalog_snapshot, catalog_part restart identity`);
+    await db.execute(sql`truncate scanner_device, scanner_switch, catalog_snapshot, catalog_part restart identity cascade`);
   });
 
   afterAll(async () => close());
@@ -127,5 +129,54 @@ describe.skipIf(!url)("store scanners (PostgreSQL)", () => {
     expect(foiano).not.toHaveProperty("stores");
     expect(catalogFor(c?.payload, 5).store).toEqual([]);
     expect(catalogFor(c?.payload, null).store).toEqual([]);
+  });
+
+  it("manager scanner: switches between its stores, each call counts for the chosen one, switches are logged", async () => {
+    await expectCode(createDevice(db, { name: "Gestione · Luca", kind: "manager", stores: [] }, NOW), "VALIDATION");
+    const { device, pairCode } = await createDevice(db, { name: "Gestione · Luca", kind: "manager", stores: [2, 5, 0, 2], entityCode: 3 }, NOW);
+    expect(device).toMatchObject({ kind: "manager", stores: [2, 5, 0], entityCode: null, currentStore: null });
+    const { token, device: paired } = await pair(db, pairCode, NOW);
+    expect(paired).toMatchObject({ kind: "manager", entityCode: null });
+
+    // no store yet: works, but counts for none
+    expect((await deviceFor(db, token, NOW))!.entityCode).toBeNull();
+    // MARLIA
+    const t1 = new Date(NOW.getTime() + 60_000);
+    expect(await deviceFor(db, token, t1, 2)).toMatchObject({ entityCode: 2, currentStore: 2, currentSince: t1.toISOString() });
+    // same store again: no new switch; without the header it stays on MARLIA
+    await deviceFor(db, token, new Date(NOW.getTime() + 120_000), 2);
+    expect((await deviceFor(db, token, NOW))!.entityCode).toBe(2);
+    // BMS, then a store it may not use
+    expect((await deviceFor(db, token, new Date(NOW.getTime() + 180_000), 0))!.entityCode).toBe(0);
+    await expectCode(deviceFor(db, token, NOW, 1), "FORBIDDEN");
+    expect(await listSwitches(db, device.id)).toEqual([
+      { at: new Date(NOW.getTime() + 180_000).toISOString(), from: 2, to: 0 },
+      { at: t1.toISOString(), from: null, to: 2 },
+    ]);
+
+    // the office takes BMS away: it has to choose again; a store scanner ignores X-Store
+    expect(await updateDevice(db, device.id, { stores: [2, 5] })).toMatchObject({ stores: [2, 5], currentStore: null, entityCode: null });
+    await expectCode(updateDevice(db, device.id, { stores: [] }), "VALIDATION");
+    const store = await createDevice(db, { name: "TC22 FOIANO", entityCode: 1 }, NOW);
+    const st = await pair(db, store.pairCode, NOW);
+    expect(await deviceFor(db, st.token, NOW, 4)).toMatchObject({ kind: "store", entityCode: 1, stores: [], currentStore: null });
+    expect((await listDevices(db)).map((d) => d.kind)).toEqual(["manager", "store"]);
+
+    // deactivated: the key stops working, the log goes with the device when deleted
+    await setActive(db, device.id, false);
+    expect(await deviceFor(db, token, NOW, 2)).toBeNull();
+    await deleteDevice(db, device.id);
+    expect(await listSwitches(db, device.id)).toEqual([]);
+  });
+
+  it("manager scanner: one line per store it may switch to (list, transfers, BMS splits)", async () => {
+    const { pairCode } = await createDevice(db, { name: "Gestione · Luca", kind: "manager", stores: [2, 0] }, NOW);
+    const { token } = await pair(db, pairCode, NOW);
+    const dev = (await deviceFor(db, token, NOW, 2))!;
+    const got = await managerStores(db, dev, NOW);
+    expect(got.current).toBe(2);
+    expect(got.stores.map((x) => x.store)).toEqual([2, 0]);
+    expect(got.stores[0]).toMatchObject({ list: { items: 0, boxes: 0 }, transfers: { toPick: 0, toReceive: 0 } });
+    expect(got.stores[1]).toMatchObject({ bms: { open: 0, todo: 0 } });
   });
 });
