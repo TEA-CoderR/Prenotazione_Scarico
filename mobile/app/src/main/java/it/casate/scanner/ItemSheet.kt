@@ -21,6 +21,8 @@ internal class Pending(val scan: String, val verdict: Verdict, var boxes: Int, v
     var chart: ChartState? = null
     /** First draw after the scan: the coloured header pops in. */
     var fresh = true
+    /** The office's answer to a stock report (corrected / rejected) shown on this card: it stays while the card is redrawn. */
+    var answerShown: Int? = null
     val orderable get() = verdict.kind == Kind.ORDER || verdict.kind == Kind.SUBSTITUTE || verdict.kind == Kind.URGENT_ONLY
 }
 
@@ -349,10 +351,18 @@ private fun MainActivity.stockRow(p: Pending, ean: String, name: String, sys: St
     when {
         rep?.status == "open" -> set(C.BLUE_SOFT, 0xFFC6D5FF.toInt(), Icons.CLOCK, C.BLUE_INK, "Giacenza segnalata · ${rep.counted} pz",
             "In attesa dell'ufficio · conto con i pezzi contati", ui.outline("Riconta", C.BLUE_INK, 0xFFC6D5FF.toInt()) { recount() })
-        rep?.status == "fixed" -> set(C.GREEN_SOFT, C.GREEN_SOFT, Icons.CHECK, C.GREEN_INK, "Giacenza corretta dall'ufficio",
-            "Era ${n(rep.systemQty)} pz · contati ${rep.counted}", null)
-        rep?.status == "rejected" -> set(C.RED_BG, 0xFFF7C6C0.toInt(), Icons.ALERT, C.RED_INK, "Segnalazione respinta",
-            rep.answer.ifEmpty { "Chiedi all'ufficio acquisti" }, ui.outline("Riconta", C.RED_INK, 0xFFF7C6C0.toInt()) { recount() })
+        // the office's answer (corrected / rejected) is said once (2026-12-13, the user): scanned again later,
+        // the row is back to normal
+        rep?.status == "fixed" && (p.answerShown == rep.id || api.firstStockAnswer(rep.id)) -> {
+            p.answerShown = rep.id
+            set(C.GREEN_SOFT, C.GREEN_SOFT, Icons.CHECK, C.GREEN_INK, "Giacenza corretta dall'ufficio",
+                "Era ${n(rep.systemQty)} pz · contati ${rep.counted}", null)
+        }
+        rep?.status == "rejected" && (p.answerShown == rep.id || api.firstStockAnswer(rep.id)) -> {
+            p.answerShown = rep.id
+            set(C.RED_BG, 0xFFF7C6C0.toInt(), Icons.ALERT, C.RED_INK, "Segnalazione respinta",
+                rep.answer.ifEmpty { "Chiedi all'ufficio acquisti" }, ui.outline("Riconta", C.RED_INK, 0xFFF7C6C0.toInt()) { recount() })
+        }
         toCount.has(ean) -> set(C.AMBER_SOFT, C.AMBER_LINE, Icons.LIST, C.AMBER_INK, "In «Da contare»", "Contalo prima di inviare la lista",
             ui.outline("Conta ora", C.AMBER_INK, C.AMBER) { recount() })
         sys.suspect && (sys.stock ?: 0.0) > 0 -> set(C.AMBER_SOFT, C.AMBER_LINE, Icons.ALERT, C.AMBER_INK, "Giacenza da verificare",

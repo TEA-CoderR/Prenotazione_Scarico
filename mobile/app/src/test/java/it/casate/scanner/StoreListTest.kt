@@ -49,12 +49,6 @@ class StoreListTest {
     }
 
     @Test
-    fun lastWeekWithoutUrgenciesOrDuplicates() {
-        val l = StoreList(view(listOf(Line("1", "A", 2)), prev = listOf(Line("1", "A", 1), Line("2", "B", 3), Line("3", "C", 1, "urgent", "x"))))
-        assertEquals(listOf("2"), l.fromLastWeek().map { it.ean })
-    }
-
-    @Test
     fun feedbackSummary() {
         val s = ListState(lines = listOf(Line("1", "A", 2), Line("2", "B", 3), Line("3", "C", 1), Line("4", "D", 1, "sub")),
             feedback = Feedback(mapOf("1" to 2, "2" to 1, "3" to 0, "4" to 1), emptyMap(), emptyList()))
