@@ -242,10 +242,10 @@ class Api(private val ctx: Context) {
         set(v) = prefs.edit().putString("why_use", v).apply()
 
     /**
-     * «Giacenza corretta dall'ufficio» is shown once per correction: true the first time (and remembers it),
-     * false after. Keeps the last 200 ids.
+     * The office's answer to a stock report («Giacenza corretta dall'ufficio» / «Segnalazione respinta») is shown
+     * once per report: true the first time (and remembers it), false after. Keeps the last 200 ids.
      */
-    fun firstStockFix(id: Int): Boolean {
+    fun firstStockAnswer(id: Int): Boolean {
         val seen = (prefs.getString("fix_seen", "") ?: "").split(',').filter { it.isNotEmpty() }
         if (id.toString() in seen) return false
         prefs.edit().putString("fix_seen", (seen + id.toString()).takeLast(200).joinToString(",")).apply()
