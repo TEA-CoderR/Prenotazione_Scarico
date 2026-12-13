@@ -281,6 +281,10 @@ export const scannerDevice = pgTable("scanner_device", {
   stores: smallint("stores").array().notNull().default([]),
   currentStore: smallint("current_store"),
   currentSince: tstz("current_since"),
+  /** 0023: what the scanner last reported (every call): app versionCode, Android version, night update state. */
+  appVersion: integer("app_version"),
+  android: text("android"),
+  autoUpdate: text("auto_update"),
 });
 
 /** 0022: every store switch of a manager scanner. */

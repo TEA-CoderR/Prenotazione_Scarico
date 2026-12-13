@@ -10,6 +10,7 @@ import {
   createDevice,
   deleteDevice,
   deviceFor,
+  deviceInfoFrom,
   latestCatalog,
   latestCatalogInfo,
   listDevices,
@@ -32,6 +33,19 @@ async function expectCode(p: Promise<unknown>, code: string) {
 describe("pairing code", () => {
   it("ignores case, spaces and dashes", () => {
     expect(normCode(" abcd-23 45 ")).toBe("ABCD2345");
+  });
+});
+
+describe("what a scanner reports about itself", () => {
+  it("reads app version, Android and night update; leaves out anything malformed", () => {
+    const h = (o: Record<string, string>) => new Headers(o);
+    expect(deviceInfoFrom(h({ "X-App-Version": "164", "X-Android": "14", "X-Auto-Update": "tap" }))).toEqual({
+      appVersion: 164,
+      android: "14",
+      autoUpdate: "tap",
+    });
+    expect(deviceInfoFrom(h({}))).toEqual({}); // an old app sends nothing: the last values stay
+    expect(deviceInfoFrom(h({ "X-App-Version": "0", "X-Android": "<script>", "X-Auto-Update": "maybe" }))).toEqual({});
   });
 });
 
@@ -67,6 +81,10 @@ describe.skipIf(!url)("store scanners (PostgreSQL)", () => {
     await expectCode(pair(db, pairCode, later), "NOT_FOUND"); // a code works once
     expect(await deviceFor(db, "forged")).toBeNull();
     expect((await listDevices(db))[0]).toMatchObject({ paired: true, lastSeenAt: later.toISOString() });
+    // What the app reports with each call is kept; a call without it (old app) keeps the last values.
+    await deviceFor(db, token, later, null, { appVersion: 150, android: "14", autoUpdate: "tap" });
+    await deviceFor(db, token, later);
+    expect((await listDevices(db))[0]).toMatchObject({ appVersion: 150, android: "14", autoUpdate: "tap" });
 
     // Lost scanner: a new code cuts off the old key.
     const { pairCode: code2 } = await renewCode(db, device.id, later);

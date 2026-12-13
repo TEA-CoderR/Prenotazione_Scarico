@@ -142,6 +142,20 @@ object Updater {
         ctx.packageManager.getInstallSourceInfo(ctx.packageName).installingPackageName == ctx.packageName
     }.getOrDefault(false)
 
+    /**
+     * Can the night update install by itself on this scanner? Sent to the platform with every call (X-Auto-Update)
+     * so the office sees which scanners still need a tap. ok = yes; tap = the next update needs one tap on «Aggiorna»
+     * (first update after a manual install); perm = «install unknown apps» not allowed yet; old = Android < 12 always
+     * asks; nojob = the night job is not scheduled.
+     */
+    fun autoState(ctx: Context): String = when {
+        Build.VERSION.SDK_INT < 31 -> "old"
+        !canInstall(ctx) -> "perm"
+        !installsItself(ctx) -> "tap"
+        ctx.getSystemService(JobScheduler::class.java)?.getPendingJob(AutoUpdate.JOB_ID) == null -> "nojob"
+        else -> "ok"
+    }
+
     /** Hands the APK to the system installer; the result arrives in [InstallReceiver]. auto = the night update (nobody to ask). */
     fun install(ctx: Context, apk: File, auto: Boolean = false) {
         val pi = ctx.packageManager.packageInstaller

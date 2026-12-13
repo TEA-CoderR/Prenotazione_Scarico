@@ -25,6 +25,8 @@ class Api(private val ctx: Context) {
         @Suppress("DEPRECATION") ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionCode
     }.getOrDefault(0)
 
+    private val autoState: String by lazy { runCatching { Updater.autoState(ctx) }.getOrDefault("") }
+
     var token: String?
         get() = prefs.getString("token", null)
         set(v) = prefs.edit().putString("token", v).apply()
@@ -90,6 +92,10 @@ class Api(private val ctx: Context) {
             c.setRequestProperty("Accept", "application/json")
             token?.let { c.setRequestProperty("Authorization", "Bearer $it") }
             if (isManager && store >= 0) c.setRequestProperty("X-Store", store.toString())
+            // which app / Android this scanner runs and whether the night update can install by itself (office: «Scanner»)
+            c.setRequestProperty("X-App-Version", appVersion.toString())
+            c.setRequestProperty("X-Android", android.os.Build.VERSION.RELEASE ?: "")
+            c.setRequestProperty("X-Auto-Update", autoState)
             etag?.let { c.setRequestProperty("If-None-Match", it) }
             if (body != null) {
                 c.doOutput = true
