@@ -15,7 +15,6 @@ import android.widget.ScrollView
 internal fun MainActivity.showInStore(ean: String, name: String, info: StoreInfo, pack: Double?, salesOnly: Boolean = false, back: () -> Unit) {
     var allArrivals = false
     var chartState: ChartState? = null
-    var chartView: SalesChartView? = null
     lateinit var draw: () -> Unit
     draw = {
         val root = ui.col()
@@ -126,13 +125,11 @@ internal fun MainActivity.showInStore(ean: String, name: String, info: StoreInfo
         }
 
         // sales month → week → day (SalesChart.kt), the same chart as on the item's card
-        chartView = null
-        salesChart(info, chartState, 124) { chartState = it }?.let { (v, ch) ->
+        salesChart(info, chartState, 124) { chartState = it }?.let { (v, _) ->
             val mc = ui.card(16)
             mc.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(12))
             mc.addView(v)
             body.addView(mc, ui.lp(top = 10))
-            chartView = ch
         }
 
         // other stores (only to look: transfers are still worked out by the office)
@@ -148,8 +145,8 @@ internal fun MainActivity.showInStore(ean: String, name: String, info: StoreInfo
             body.addView(oc, ui.lp(top = 10))
         }
         root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
-        // the back key: the chart one step back first, then the page before (the ← arrow always leaves)
-        showFull(root, dark = false, back = { if (chartView?.back() != true) back() })
+        // the back key goes to the page before, like the ← arrow (the chart switches level only inside itself)
+        showFull(root, dark = false, back = back)
     }
     draw()
 }
