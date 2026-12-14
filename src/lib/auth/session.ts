@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, gt, lt } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { appUser, site, staffSession, userSite, userStore } from "@/db/schema";
+import { appUser, site, staffSession, trustedDevice, userSite, userStore } from "@/db/schema";
 import { hashToken } from "@/lib/booking/service";
 import QRCode from "qrcode";
 import { hashPassword, verifyPassword } from "./password";
@@ -11,6 +11,14 @@ import type { SessionUser } from "./site-access";
 export const SESSION_COOKIE = "sid";
 /** Sessions last 14 days and are renewed when used in the second week (tablets at the dock stay signed in). */
 export const SESSION_DAYS = 14;
+/**
+ * The cookie itself is kept much longer than the session (the server decides when it ends): the session is
+ * renewed on the server while in use, and a cookie ending 14 days after sign-in signed people out anyway.
+ */
+export const SESSION_COOKIE_DAYS = 400;
+/** «Ricorda questo dispositivo»: after the authenticator code, this browser needs only the password for 90 days. */
+export const TRUSTED_DEVICE_COOKIE = "tdev";
+export const TRUSTED_DEVICE_DAYS = 90;
 const DAY = 86_400_000;
 
 export interface StaffUser extends SessionUser {
@@ -39,23 +47,50 @@ export async function checkCredentials(db: Db, email: string, password: string):
 }
 
 export type AuthResult =
-  | { status: "ok"; userId: number; mfaVerified: boolean }
+  | { status: "ok"; userId: number; mfaVerified: boolean; usedCode?: boolean }
   | { status: "bad_credentials" | "totp_required" | "bad_totp" };
 
 /**
- * Password, then the authenticator code for users who have set one up. Users without
- * one get a session that can only be used to set it up (mfaVerified = false).
+ * Password, then the authenticator code for users who have set one up (not asked on a browser
+ * this user trusted, see trustDevice). Users without one get a session that can only be used
+ * to set it up (mfaVerified = false).
  */
-export async function authenticate(db: Db, email: string, password: string, code: string | undefined, now = new Date()): Promise<AuthResult> {
+export async function authenticate(
+  db: Db,
+  email: string,
+  password: string,
+  code: string | undefined,
+  now = new Date(),
+  deviceToken?: string,
+): Promise<AuthResult> {
   const userId = await checkCredentials(db, email, password);
   if (!userId) return { status: "bad_credentials" };
   const [u] = await db.select({ secret: appUser.totpSecret, last: appUser.totpLastStep }).from(appUser).where(eq(appUser.id, userId));
   if (!u.secret) return { status: "ok", userId, mfaVerified: false };
+  if (!code && (await isTrustedDevice(db, userId, deviceToken, now))) return { status: "ok", userId, mfaVerified: true };
   if (!code) return { status: "totp_required" };
   const step = verifyTotp(u.secret, code, now, u.last);
   if (step === null) return { status: "bad_totp" };
   await db.update(appUser).set({ totpLastStep: step }).where(eq(appUser.id, userId));
-  return { status: "ok", userId, mfaVerified: true };
+  return { status: "ok", userId, mfaVerified: true, usedCode: true };
+}
+
+async function isTrustedDevice(db: Db, userId: number, token: string | undefined, now: Date): Promise<boolean> {
+  if (!token || token.length > 100) return false;
+  const [row] = await db
+    .select({ userId: trustedDevice.userId })
+    .from(trustedDevice)
+    .where(and(eq(trustedDevice.tokenHash, hashToken(token)), eq(trustedDevice.userId, userId), gt(trustedDevice.expiresAt, now)));
+  return !!row;
+}
+
+/** Remembers this browser for TRUSTED_DEVICE_DAYS (call only right after the code was given). */
+export async function trustDevice(db: Db, userId: number, now = new Date()): Promise<{ token: string; expiresAt: Date }> {
+  const token = randomBytes(32).toString("base64url");
+  const expiresAt = new Date(now.getTime() + TRUSTED_DEVICE_DAYS * DAY);
+  await db.insert(trustedDevice).values({ tokenHash: hashToken(token), userId, createdAt: now, expiresAt });
+  await db.delete(trustedDevice).where(and(eq(trustedDevice.userId, userId), lt(trustedDevice.expiresAt, now)));
+  return { token, expiresAt };
 }
 
 export async function createSession(

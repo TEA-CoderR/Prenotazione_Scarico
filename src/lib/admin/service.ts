@@ -16,6 +16,7 @@ import {
   site,
   slotRule,
   staffSession,
+  trustedDevice,
   userRole,
   type UserRole,
   userSite,
@@ -400,7 +401,10 @@ export async function updateUser(db: Db, admin: SessionUser, userId: number, raw
     await setSites(tx, userId, v.role, v.siteIds);
     await setStores(tx, userId, v.role, v.storeCodes);
     // Less access, or disabled: sign out everywhere.
-    if (!v.isActive || v.role !== current.role) await tx.delete(staffSession).where(eq(staffSession.userId, userId));
+    if (!v.isActive || v.role !== current.role) {
+      await tx.delete(staffSession).where(eq(staffSession.userId, userId));
+      await tx.delete(trustedDevice).where(eq(trustedDevice.userId, userId));
+    }
     await audit(tx, admin, "user.update", `user:${userId}`, v);
   });
 }
@@ -416,6 +420,7 @@ export async function resetPassword(db: Db, admin: SessionUser, userId: number) 
     .returning({ id: appUser.id });
   if (!res.length) throw new BookingError("NOT_FOUND", "Unknown user");
   await db.delete(staffSession).where(eq(staffSession.userId, userId));
+  await db.delete(trustedDevice).where(eq(trustedDevice.userId, userId));
   await audit(db, admin, "user.reset_password", `user:${userId}`);
   return { password };
 }
@@ -430,6 +435,7 @@ export async function resetTotp(db: Db, admin: SessionUser, userId: number) {
     .returning({ id: appUser.id });
   if (!res.length) throw new BookingError("NOT_FOUND", "Unknown user");
   await db.delete(staffSession).where(eq(staffSession.userId, userId));
+  await db.delete(trustedDevice).where(eq(trustedDevice.userId, userId));
   await audit(db, admin, "user.reset_2fa", `user:${userId}`);
 }
 

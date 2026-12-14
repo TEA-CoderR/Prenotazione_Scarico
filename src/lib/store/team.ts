@@ -1,7 +1,7 @@
 import { desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
-import { appUser, auditLog, staffSession, userStore } from "@/db/schema";
+import { appUser, auditLog, staffSession, trustedDevice, userStore } from "@/db/schema";
 import { tempPassword } from "@/lib/admin/service";
 import { hashPassword } from "@/lib/auth/password";
 import type { SessionUser } from "@/lib/auth/site-access";
@@ -99,7 +99,11 @@ export async function teamAction(db: Db, user: SessionUser, code: number, userId
   if (!parsed.success) throw new BookingError("VALIDATION", "Unknown action");
   await memberFor(db, user, code, userId);
   const { action } = parsed.data;
-  const signOut = () => db.delete(staffSession).where(eq(staffSession.userId, userId));
+  // Signed out everywhere, and every browser asks for the authenticator code again.
+  const signOut = async () => {
+    await db.delete(staffSession).where(eq(staffSession.userId, userId));
+    await db.delete(trustedDevice).where(eq(trustedDevice.userId, userId));
+  };
   if (action === "deactivate" || action === "activate") {
     await db.update(appUser).set({ isActive: action === "activate" }).where(eq(appUser.id, userId));
     if (action === "deactivate") await signOut();

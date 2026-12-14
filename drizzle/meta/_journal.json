@@ -162,6 +162,13 @@
       "when": 1796889600000,
       "tag": "0023_scanner_app_version",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796976000000,
+      "tag": "0024_trusted_device",
+      "breakpoints": true
     }
   ]
 }

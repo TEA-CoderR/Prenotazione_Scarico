@@ -10,6 +10,7 @@ export function StaffLogin({ title = "Accesso magazzino" }: { title?: string }) 
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [needCode, setNeedCode] = useState(false);
+  const [remember, setRemember] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -21,7 +22,7 @@ export function StaffLogin({ title = "Accesso magazzino" }: { title?: string }) 
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, password, code: needCode ? code : undefined }),
+        body: JSON.stringify({ email, password, code: needCode ? code : undefined, remember: needCode ? remember : undefined }),
       });
       const body = await res.json().catch(() => ({}));
       if (res.ok) {
@@ -88,6 +89,12 @@ export function StaffLogin({ title = "Accesso magazzino" }: { title?: string }) 
             />
           )}
         </Field>
+      )}
+      {needCode && (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="h-5 w-5 accent-blue-700" />
+          Ricorda questo dispositivo per 90 giorni
+        </label>
       )}
       {error && <ErrorNote>{error}</ErrorNote>}
       <Button type="submit" disabled={busy}>
