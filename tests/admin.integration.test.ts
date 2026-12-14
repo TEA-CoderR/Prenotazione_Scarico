@@ -20,7 +20,7 @@ import {
   updateUser,
 } from "@/lib/admin/service";
 import { hashPassword } from "@/lib/auth/password";
-import { authenticate, beginTotpSetup, confirmTotpSetup, createSession, getSessionUser } from "@/lib/auth/session";
+import { authenticate, beginTotpSetup, confirmTotpSetup, createSession, getSessionUser, trustDevice } from "@/lib/auth/session";
 import type { SessionUser } from "@/lib/auth/site-access";
 import { totpCode } from "@/lib/auth/totp";
 import { publicSlotRules } from "@/lib/booking/carrier";
@@ -224,6 +224,33 @@ describe.skipIf(!url)("administration (PostgreSQL)", () => {
     await resetTotp(db, admin, clerk.id);
     expect((await getSessionUser(db, user.token, NOW))).toBeNull(); // signed out
     expect(await authenticate(db, "clerk@casa-te.com", "password-123", undefined, later)).toMatchObject({ status: "ok", mfaVerified: false });
+  });
+
+  it("asks no code on a remembered browser for 90 days, until the password is reset", async () => {
+    const user = await getSessionUserFor("clerk@casa-te.com");
+    const { secret } = await beginTotpSetup(db, user);
+    expect(await confirmTotpSetup(db, user, user.token, totpCode(secret, NOW), NOW)).toBe(true);
+
+    const later = new Date(NOW.getTime() + 60_000);
+    const r = await authenticate(db, "clerk@casa-te.com", "password-123", totpCode(secret, later), later);
+    expect(r).toMatchObject({ status: "ok", mfaVerified: true, usedCode: true });
+    const device = await trustDevice(db, clerk.id, later);
+
+    const day = 86_400_000;
+    const in89 = new Date(later.getTime() + 89 * day);
+    expect(await authenticate(db, "clerk@casa-te.com", "password-123", undefined, in89, device.token)).toEqual({ status: "ok", userId: clerk.id, mfaVerified: true });
+    expect((await authenticate(db, "clerk@casa-te.com", "wrong-password", undefined, in89, device.token)).status).toBe("bad_credentials");
+    expect((await authenticate(db, "clerk@casa-te.com", "password-123", undefined, in89, "someone-elses")).status).toBe("totp_required");
+    expect((await authenticate(db, "clerk@casa-te.com", "password-123", undefined, new Date(later.getTime() + 91 * day), device.token)).status).toBe("totp_required");
+    // Another account cannot use this browser's token.
+    const mgr = await getSessionUserFor("manager@casa-te.com");
+    const s2 = await beginTotpSetup(db, mgr);
+    expect(await confirmTotpSetup(db, mgr, mgr.token, totpCode(s2.secret, NOW), NOW)).toBe(true);
+    expect((await authenticate(db, "manager@casa-te.com", "password-123", undefined, in89, device.token)).status).toBe("totp_required");
+
+    // A new password from the office: every browser asks for the code again.
+    const { password } = await resetPassword(db, admin, clerk.id);
+    expect((await authenticate(db, "clerk@casa-te.com", password, undefined, in89, device.token)).status).toBe("totp_required");
   });
 
   async function getSessionUserFor(email: string) {

@@ -256,6 +256,16 @@ export const staffSession = pgTable("staff_session", {
   mfaVerified: boolean("mfa_verified").notNull().default(false),
 });
 
+/** Browsers where the authenticator code was given with «Ricorda questo dispositivo»: password only there until expiresAt. */
+export const trustedDevice = pgTable("trusted_device", {
+  tokenHash: text("token_hash").primaryKey(),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => appUser.id, { onDelete: "cascade" }),
+  createdAt: tstz("created_at").notNull().defaultNow(),
+  expiresAt: tstz("expires_at").notNull(),
+});
+
 export const auditLog = pgTable("audit_log", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   userId: integer("user_id").references(() => appUser.id),
