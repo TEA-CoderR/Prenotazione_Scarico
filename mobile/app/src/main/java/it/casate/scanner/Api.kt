@@ -83,7 +83,8 @@ class Api(private val ctx: Context) {
         ctx.filesDir.listFiles()?.filter { it.name.startsWith("catalog@") }?.forEach { it.delete() }
     }
 
-    private fun request(method: String, path: String, body: JSONObject? = null, etag: String? = null): Triple<Int, String, String?> {
+    /** into: a successful answer goes straight into this file (the catalog: ~10 MB, never held as one big text in memory) */
+    private fun request(method: String, path: String, body: JSONObject? = null, etag: String? = null, into: File? = null): Triple<Int, String, String?> {
         val c = URL(baseUrl + path).openConnection() as HttpURLConnection
         try {
             c.requestMethod = method
@@ -104,6 +105,10 @@ class Api(private val ctx: Context) {
             }
             val status = c.responseCode
             val stream = if (status >= 400) c.errorStream else if (status == 304) null else c.inputStream
+            if (into != null && status in 200..299) {
+                stream?.use { i -> into.outputStream().use { o -> i.copyTo(o, 64 * 1024) } } ?: into.writeText("")
+                return Triple(status, "", c.getHeaderField("ETag"))
+            }
             val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
             if (status >= 400) {
                 val code = runCatching { JSONObject(text).optString("error") }.getOrNull().orEmpty().ifEmpty { "HTTP $status" }
@@ -156,11 +161,10 @@ class Api(private val ctx: Context) {
         val file = catalogFile
         val tagKey = scoped("etag")
         val etag = prefs.getString(tagKey, null)?.takeIf { file.exists() && it.contains("-") } // old tags (no store data): full download once
-        val (status, text, newTag) = request("GET", "/api/scanner/catalog", etag = etag)
+        val tmp = File(ctx.filesDir, file.name + ".tmp")
+        val (status, _, newTag) = request("GET", "/api/scanner/catalog", etag = etag, into = tmp)
         lastCheck = System.currentTimeMillis()
         if (status == 304) return false
-        val tmp = File(ctx.filesDir, file.name + ".tmp")
-        tmp.writeText(text, Charsets.UTF_8)
         tmp.renameTo(file)
         prefs.edit().putString(tagKey, newTag).apply()
         return true
@@ -473,6 +477,13 @@ class Api(private val ctx: Context) {
             answer = str(o, "answer") ?: "", createdAt = time(str(o, "createdAt")), handledAt = time(str(o, "handledAt")),
         )
 
+        /**
+         * A JSON array of numbers kept as plain doubles (8 bytes each), not a list of boxed Double (~24 bytes each):
+         * the sales of every item (12 + 12 months, 53 weeks, 91 days) are ~2.6 million numbers in a big store, too much
+         * memory for the older scanners (FOIANO TC22, Android 11, closed itself while loading the catalog, 2026-12-15).
+         */
+        internal fun doubles(a: JSONArray): List<Double> = DoubleList(DoubleArray(a.length()) { k -> a.optDouble(k, 0.0) })
+
         private fun num(a: JSONArray, i: Int): Double? = if (i >= a.length() || a.isNull(i)) null else a.optDouble(i).takeIf { !it.isNaN() }
 
         fun parse(o: JSONObject): Catalog {
@@ -519,7 +530,7 @@ class Api(private val ctx: Context) {
                         (0 until a.length()).mapNotNull { k -> a.optJSONArray(k)?.let { x ->
                             Arrival(x.optInt(0), x.optDouble(1, 0.0), x.optInt(2) == 1, x.optString(3), num(x, 4)) } }
                     }.orEmpty(),
-                    months = r.optJSONArray(13)?.let { a -> (0 until a.length()).map { k -> a.optDouble(k, 0.0) } },
+                    months = r.optJSONArray(13)?.let(::doubles),
                     others = r.optJSONArray(14)?.let { a ->
                         (0 until a.length()).mapNotNull { k -> a.optJSONArray(k)?.let { x -> x.optString(0) to x.optDouble(1, 0.0) } }
                     }.orEmpty(),
@@ -528,12 +539,12 @@ class Api(private val ctx: Context) {
                             num(x, 4)?.toInt(), x.optInt(5) == 1, if (x.length() > 6 && !x.isNull(6)) x.optString(6).trim() else "")
                     },
                     sold60 = r.optJSONArray(16)?.let { num(it, 0) }, sold90 = r.optJSONArray(16)?.let { num(it, 1) },
-                    prev = r.optJSONArray(17)?.let { a -> (0 until a.length()).map { k -> a.optDouble(k, 0.0) } }?.takeIf { it.size == 12 },
-                    weeks = r.optJSONArray(18)?.optJSONArray(1)?.let { a -> (0 until a.length()).map { k -> a.optDouble(k, 0.0) } }?.takeIf { it.isNotEmpty() },
+                    prev = r.optJSONArray(17)?.let(::doubles)?.takeIf { it.size == 12 },
+                    weeks = r.optJSONArray(18)?.optJSONArray(1)?.let(::doubles)?.takeIf { it.isNotEmpty() },
                     weeksFrom = r.optJSONArray(18)?.optString(0).orEmpty(),
                     salesFrom = r.optJSONArray(19)?.optString(0).orEmpty(),
-                    salesWeeks = r.optJSONArray(19)?.optJSONArray(1)?.let { a -> (0 until a.length()).map { k -> a.optDouble(k, 0.0) } }?.takeIf { it.isNotEmpty() },
-                    salesDays = r.optJSONArray(19)?.optJSONArray(2)?.let { a -> (0 until a.length()).map { k -> a.optDouble(k, 0.0) } }?.takeIf { it.isNotEmpty() },
+                    salesWeeks = r.optJSONArray(19)?.optJSONArray(1)?.let(::doubles)?.takeIf { it.isNotEmpty() },
+                    salesDays = r.optJSONArray(19)?.optJSONArray(2)?.let(::doubles)?.takeIf { it.isNotEmpty() },
                 )
             }
             val adv = o.optJSONObject("advice")
