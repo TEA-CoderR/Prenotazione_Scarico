@@ -49,6 +49,10 @@ describe("store access rules", () => {
     expect(homeFor("buyer")).toBe("/negozio");
     expect(homeFor("warehouse_manager")).toBe("/magazzino");
     expect(homeFor("admin")).toBe("/magazzino");
+    // The administrator signing in from /negozio/login stays in the store app; others go home.
+    expect(homeFor("admin", "negozio")).toBe("/negozio");
+    expect(homeFor("warehouse_clerk", "negozio")).toBe("/magazzino");
+    expect(homeFor("store_staff", "magazzino")).toBe("/negozio");
   });
 });
 
@@ -164,6 +168,17 @@ describe.skipIf(!url)("store web app (PostgreSQL)", () => {
     expect((await listUsers(db, admin)).find((u) => u.id === managerMarlia.id)?.mfaRequired).toBe(false);
     await setUserMfa(db, admin, managerMarlia.id, true);
     await expectCode(setUserMfa(db, managerMarlia, staffMarliaId, false), "FORBIDDEN");
+  });
+
+  it("only the administrator promotes staff to store manager and back, without a new account", async () => {
+    await expectCode(teamAction(db, managerMarlia, 2, staffMarliaId, { action: "set-role", role: "store_manager" }), "FORBIDDEN");
+    await expectCode(teamAction(db, admin, 2, staffMarliaId, { action: "set-role", role: "admin" }), "VALIDATION");
+    await teamAction(db, admin, 2, staffMarliaId, { action: "set-role", role: "store_manager" });
+    expect((await storeTeam(db, admin, 2)).find((m) => m.id === staffMarliaId)?.role).toBe("store_manager");
+    const { token } = await createSession(db, staffMarliaId, NOW, true);
+    await teamAction(db, admin, 2, staffMarliaId, { action: "set-role", role: "store_staff" });
+    expect(await getSessionUser(db, token, NOW)).toBeNull(); // less access: signed out
+    expect((await storeTeam(db, admin, 2)).find((m) => m.id === staffMarliaId)?.role).toBe("store_staff");
   });
 
   it("changing an account to a warehouse role drops its stores", async () => {

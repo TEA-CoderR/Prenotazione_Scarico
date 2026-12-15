@@ -350,6 +350,7 @@ const ACTION_TEXT: Record<string, string> = {
   "team.reset_2fa": "Ha azzerato la verifica in 2 passaggi",
   "team.mfa_on": "Ha attivato la verifica in 2 passaggi",
   "team.mfa_off": "Ha disattivato la verifica in 2 passaggi",
+  "team.set_role": "Ha cambiato il ruolo di un account",
 };
 
 export function TeamView() {
@@ -358,8 +359,9 @@ export function TeamView() {
   const activity = useLoad<{ entries: Entry[] }>(useCallback(() => get("activity"), [get]));
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState({ name: "", email: "" });
-  const [notice, setNotice] = useState<{ kind: "ok" | "warn" | "error"; text: string; password?: string } | null>(null);
-  const [confirm, setConfirm] = useState<{ id: number; action: string; text: string } | null>(null);
+  // forId: shown inside that person's row, where the button was pressed (user 2026-12-15: the new password was out of sight).
+  const [notice, setNotice] = useState<{ kind: "ok" | "warn" | "error"; text: string; password?: string; forId?: number } | null>(null);
+  const [confirm, setConfirm] = useState<{ id: number; action: string; text: string; role?: StoreRole } | null>(null);
   const [busy, setBusy] = useState(false);
 
   if (!store.manage) return <p>Solo il responsabile del negozio gestisce il personale.</p>;
@@ -380,29 +382,35 @@ export function TeamView() {
   async function run() {
     if (!confirm) return;
     setBusy(true);
-    const r = await post<{ password?: string }>(`team/${confirm.id}`, { action: confirm.action });
+    const r = await post<{ password?: string }>(`team/${confirm.id}`, { action: confirm.action, role: confirm.role });
     setBusy(false);
     const who = team.data!.members.find((m) => m.id === confirm.id)?.name ?? "";
     setConfirm(null);
-    if (!r.ok) return setNotice({ kind: "error", text: r.message ?? "Operazione non riuscita" });
-    setNotice(r.data.password ? { kind: "warn", text: `Nuova password temporanea per ${who} (visibile solo ora):`, password: r.data.password } : { kind: "ok", text: "Fatto." });
+    if (!r.ok) return setNotice({ kind: "error", text: r.message ?? "Operazione non riuscita", forId: confirm.id });
+    setNotice(
+      r.data.password
+        ? { kind: "warn", text: `Nuova password temporanea per ${who} (visibile solo ora):`, password: r.data.password, forId: confirm.id }
+        : { kind: "ok", text: "Fatto.", forId: confirm.id },
+    );
     team.reload();
     activity.reload();
   }
 
   const canChange = (m: Member) => m.id !== me.user.id && (me.user.role === "admin" || m.role === "store_staff");
+  const noticeBox = (className: string) =>
+    notice && (
+      <div role="status" className={`${className} rounded-xl border px-4 py-3 ${noticeStyle[notice.kind]}`}>
+        {notice.text}
+        {notice.password && <div className="mt-2 select-all font-mono text-xl">{notice.password}</div>}
+        {notice.password && <div className="mt-1 text-sm">La comunichi di persona. Al primo accesso il collega attiverà l&apos;app di autenticazione.</div>}
+      </div>
+    );
   const noticeStyle = { ok: "border-emerald-200 bg-emerald-50 text-emerald-900", warn: "border-amber-200 bg-amber-50 text-amber-900", error: "border-red-200 bg-red-50 text-red-800" };
 
   return (
     <>
       <PageTitle title="Personale" sub={`Chi lavora con l'app per ${store.name}`} />
-      {notice && (
-        <div role="status" className={`mb-4 rounded-xl border px-4 py-3 ${noticeStyle[notice.kind]}`}>
-          {notice.text}
-          {notice.password && <div className="mt-2 select-all font-mono text-xl">{notice.password}</div>}
-          {notice.password && <div className="mt-1 text-sm">La comunichi di persona. Al primo accesso il collega attiverà l&apos;app di autenticazione.</div>}
-        </div>
-      )}
+      {notice && notice.forId === undefined && noticeBox("mb-4")}
       <div className="mb-4 flex justify-end">
         {!adding && (
           <Button onClick={() => (setAdding(true), setNotice(null))} className="min-h-11">
@@ -476,6 +484,21 @@ export function TeamView() {
                         Attiva 2 passaggi
                       </Button>
                     )}
+                    {me.user.role === "admin" && (
+                      <Button
+                        variant="secondary"
+                        className="min-h-10 px-3 text-sm"
+                        onClick={() =>
+                          setConfirm(
+                            m.role === "store_staff"
+                              ? { id: m.id, action: "set-role", role: "store_manager", text: `Rendere ${m.name} responsabile del negozio? Potrà gestire il personale.` }
+                              : { id: m.id, action: "set-role", role: "store_staff", text: `Rendere ${m.name} addetto? Non gestirà più il personale e verrà disconnesso.` },
+                          )
+                        }
+                      >
+                        {m.role === "store_staff" ? "Rendi responsabile" : "Rendi addetto"}
+                      </Button>
+                    )}
                     {m.isActive ? (
                       <Button variant="secondary" className="min-h-10 px-3 text-sm" onClick={() => setConfirm({ id: m.id, action: "deactivate", text: `Disattivare ${m.name}? Non potrà più entrare.` })}>
                         Disattiva account
@@ -488,6 +511,7 @@ export function TeamView() {
                   </div>
                 )
               )}
+              {notice?.forId === m.id && noticeBox("basis-full")}
             </li>
           ))}
         </ul>

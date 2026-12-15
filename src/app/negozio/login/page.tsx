@@ -8,7 +8,7 @@ export default function StoreLoginPage() {
         <div className="text-blue-700 dark:text-blue-400">Negozio</div>
       </div>
       <div className="w-full max-w-sm">
-        <StaffLogin title="Accedi" />
+        <StaffLogin title="Accedi" area="negozio" />
       </div>
     </main>
   );

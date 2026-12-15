@@ -46,7 +46,8 @@ export function UsersTab() {
   const [stores, setStores] = useState<{ code: number; name: string }[]>([]);
   const [editing, setEditing] = useState<number | "new" | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY);
-  const [msg, setMsg] = useState<{ kind: "ok" | "warn" | "error"; text: React.ReactNode } | null>(null);
+  // forId: shown inside that user's row (user 2026-12-15: the new password appeared at the top, out of sight).
+  const [msg, setMsg] = useState<{ kind: "ok" | "warn" | "error"; text: React.ReactNode; forId?: number } | null>(null);
   const [confirm, setConfirm] = useState<{ id: number; action: "reset-password" | "reset-2fa" | "mfa-on" | "mfa-off" } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -115,11 +116,10 @@ export function UsersTab() {
     const r = await api<{ password?: string }>("POST", `/api/admin/users/${confirm.id}`, { action: confirm.action });
     setConfirm(null);
     if (!r.ok) return setMsg({ kind: "error", text: errorText(r) });
-    setMsg(
-      confirm.action === "reset-password"
-        ? passwordNotice(u.name, r.data.password!)
-        : { kind: "ok", text: DONE_TEXT[confirm.action].replace("{n}", u.name) },
-    );
+    setMsg({
+      ...(confirm.action === "reset-password" ? passwordNotice(u.name, r.data.password!) : { kind: "ok" as const, text: DONE_TEXT[confirm.action].replace("{n}", u.name) }),
+      forId: u.id,
+    });
     await load();
   }
 
@@ -206,7 +206,7 @@ export function UsersTab() {
 
   return (
     <div className="flex flex-col gap-4">
-      {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
+      {msg && msg.forId === undefined && <Notice kind={msg.kind}>{msg.text}</Notice>}
       {editing === null && (
         <Button
           className="self-start"
@@ -264,7 +264,7 @@ export function UsersTab() {
                       setMsg(null);
                     }}
                   >
-                    Modifica
+                    Modifica ruolo e accesso
                   </button>
                   <button className="text-blue-700 underline dark:text-blue-400" onClick={() => setConfirm({ id: u.id, action: "reset-password" })}>
                     Nuova password
@@ -277,6 +277,11 @@ export function UsersTab() {
                   <button className="text-blue-700 underline dark:text-blue-400" onClick={() => setConfirm({ id: u.id, action: u.mfaRequired ? "mfa-off" : "mfa-on" })}>
                     {u.mfaRequired ? "Disattiva verifica in 2 passaggi" : "Attiva verifica in 2 passaggi"}
                   </button>
+                </div>
+              )}
+              {msg?.forId === u.id && (
+                <div className="mt-3">
+                  <Notice kind={msg.kind}>{msg.text}</Notice>
                 </div>
               )}
             </li>

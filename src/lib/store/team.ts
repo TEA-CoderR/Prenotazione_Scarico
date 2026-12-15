@@ -97,6 +97,8 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("reset-2fa") }),
   z.object({ action: z.literal("mfa-on") }),
   z.object({ action: z.literal("mfa-off") }),
+  /** Addetto ↔ Responsabile, administrator only (user 2026-12-15: «需要有给账号升权限的设置，不然每次都要删除重新创建»). */
+  z.object({ action: z.literal("set-role"), role: z.enum(["store_staff", "store_manager"]) }),
 ]);
 
 export async function teamAction(db: Db, user: SessionUser, code: number, userId: number, raw: unknown) {
@@ -104,6 +106,17 @@ export async function teamAction(db: Db, user: SessionUser, code: number, userId
   if (!parsed.success) throw new BookingError("VALIDATION", "Unknown action");
   await memberFor(db, user, code, userId);
   const { action } = parsed.data;
+  if (parsed.data.action === "set-role") {
+    if (user.role !== "admin") throw new BookingError("FORBIDDEN", "Only the administrator changes roles");
+    const { role } = parsed.data;
+    // Less access: signed out everywhere. More access: the next request already has it.
+    await db.transaction(async (tx) => {
+      await tx.update(appUser).set({ role }).where(eq(appUser.id, userId));
+      if (role === "store_staff") await tx.delete(staffSession).where(eq(staffSession.userId, userId));
+    });
+    await audit(db, user, "team.set_role", `user:${userId}`, { store: code, role });
+    return { ok: true };
+  }
   // Signed out everywhere, and every browser asks for the authenticator code again.
   const signOut = async () => {
     await db.delete(staffSession).where(eq(staffSession.userId, userId));

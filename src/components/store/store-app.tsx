@@ -68,7 +68,7 @@ export function StoreShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     api<StoreMe>("GET", "/api/store/me").then((r) => {
       if (!r.ok && r.status === 401) return router.replace("/negozio/login");
-      if (!r.ok && r.status === 403 && r.error === "MFA_REQUIRED") return router.replace("/magazzino/2fa");
+      if (!r.ok && r.status === 403 && r.error === "MFA_REQUIRED") return router.replace("/magazzino/2fa?next=/negozio");
       if (!r.ok && r.status === 403) return router.replace("/magazzino");
       if (!r.ok) return setError(errorText(r));
       setMe(r.data);
@@ -166,6 +166,11 @@ export function StoreShell({ children }: { children: ReactNode }) {
               <Link href="/magazzino/account" className="text-blue-700 underline dark:text-blue-400">
                 Account
               </Link>
+              {me.user.role === "admin" && (
+                <Link href="/magazzino" className="text-blue-700 underline dark:text-blue-400">
+                  Magazzino
+                </Link>
+              )}
               <button onClick={logout} className="text-blue-700 underline dark:text-blue-400">
                 Esci
               </button>

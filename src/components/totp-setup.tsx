@@ -4,6 +4,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { Button, ErrorNote, Field, inputClass } from "./ui";
 
+/** Back to where the user signed in (?next=/negozio), else the warehouse console. */
+function nextPage() {
+  return new URLSearchParams(window.location.search).get("next") === "/negozio" ? "/negozio" : "/magazzino";
+}
+
 export function TotpSetup() {
   const router = useRouter();
   const [setup, setSetup] = useState<{ secret: string; qrSvg: string } | null>(null);
@@ -15,7 +20,7 @@ export function TotpSetup() {
     fetch("/api/auth/2fa", { cache: "no-store" })
       .then(async (res) => {
         if (res.status === 401) return router.replace("/magazzino/login");
-        if (res.status === 409) return router.replace("/magazzino");
+        if (res.status === 409) return router.replace(nextPage());
         if (!res.ok) throw new Error();
         setSetup(await res.json());
       })
@@ -32,7 +37,7 @@ export function TotpSetup() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ code }),
       });
-      if (res.ok) return router.replace("/magazzino");
+      if (res.ok) return router.replace(nextPage());
       setError(res.status === 429 ? "Troppi tentativi. Riprovi tra 15 minuti." : "Codice non corretto. Controlli l'ora del telefono e riprovi.");
       setCode("");
     } finally {
