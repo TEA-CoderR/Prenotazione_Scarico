@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { Card, dateTime, Loading, PageTitle, useLoad, useStore } from "./store-app";
+import { Thumb } from "./thumb";
 
 /**
  * «Trasferimenti»: goods between the stores. The scanner prepares and receives; here the sending store
@@ -69,43 +70,6 @@ function Chip({ t, out }: { t: Transfer; out: boolean }) {
             ? ["Ricevuto", "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"]
             : ["Annullato", "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"];
   return <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${cls}`}>{text}</span>;
-}
-
-/** The product photo (same pictures as the scanner: main one, else the backup one; none = an empty box). */
-const PHOTO = ["https://img.casaete.top/prodotti/{ean}/01.webp", "https://img.casaete.top/scheda/{ean}/01.webp"];
-
-function Thumb({ ean }: { ean: string }) {
-  const [at, setAt] = useState(0);
-  const [big, setBig] = useState<{ x: number; y: number } | null>(null);
-  const e = ean.replace(/\D/g, "");
-  const src = e && at < PHOTO.length ? PHOTO[at].replace("{ean}", e) : null;
-  return (
-    <div
-      className="h-10 w-10 shrink-0 rounded-md border border-slate-200 bg-white dark:border-slate-700"
-      onMouseEnter={(ev) => {
-        const r = ev.currentTarget.getBoundingClientRect();
-        // the bigger photo beside the small one, kept inside the window (the table scrolls: a fixed box is not cut)
-        setBig({ x: r.right + 8, y: Math.max(8, Math.min(window.innerHeight - 232, r.top + r.height / 2 - 112)) });
-      }}
-      onMouseLeave={() => setBig(null)}
-    >
-      {src ? (
-        <>
-          {/* eslint-disable-next-line @next/next/no-img-element -- photos from the image server, any size */}
-          <img src={src} alt="" loading="lazy" onError={() => setAt(at + 1)} className="h-full w-full rounded-md object-contain" />
-          {big ? (
-            // eslint-disable-next-line @next/next/no-img-element -- the same photo, bigger, while the mouse is on it
-            <img
-              src={src}
-              alt=""
-              style={{ left: big.x, top: big.y }}
-              className="pointer-events-none fixed z-50 h-56 w-56 rounded-xl border border-slate-200 bg-white object-contain p-1 shadow-xl dark:border-slate-700"
-            />
-          ) : null}
-        </>
-      ) : null}
-    </div>
-  );
 }
 
 function Lines({ t }: { t: Transfer }) {
