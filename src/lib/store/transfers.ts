@@ -101,6 +101,7 @@ const snapshotSchema = z.object({
  * state are taken; the lines only while nothing was picked yet (the store is working on them).
  * A transfer with store events after `seen` is never closed or cancelled in this round: the program has not
  * read them yet. Open transfers missing from the snapshot are closed (received) or cancelled (not received).
+ * Transfers made on a scanner come back only once the program has their DDT: only the DDT (and state) is taken.
  */
 export async function publishTransfers(db: Db, raw: unknown, now = new Date()) {
   const parsed = snapshotSchema.safeParse(raw);
@@ -143,9 +144,11 @@ export async function publishTransfers(db: Db, raw: unknown, now = new Date()) {
       }
       if (old.fromCode !== t.from || old.toCode !== t.to) throw new BookingError("VALIDATION", `Transfer ${t.extId}: stores cannot change`);
       const keepState = fresh.has(old.id) && old.state === "open";
+      // made on a scanner: the program only sends it back with its DDT (2026-12-15); the store's name and date stay
+      const scanner = old.origin === "scanner";
       const next = {
-        due: t.due,
-        note: t.note,
+        due: scanner ? old.due : t.due,
+        note: scanner ? old.note : t.note,
         ddt: t.ddt,
         ddtOn: t.ddtOn,
         state: keepState ? old.state : t.state,

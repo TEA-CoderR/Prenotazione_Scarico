@@ -132,6 +132,34 @@ describe.skipIf(!url)("store-made transfers (PostgreSQL)", () => {
     expect(done.find((x) => x.id === r.transfers[0].id)!.status).toBe("closed");
   });
 
+  it("the program sends it back with its DDT: the DDT is taken, the store's name, date and rows stay", async () => {
+    await setDraftLine(db, filippo, { ean: ACE, code: "1001", name: "ACE", alloc: { "2": 5 }, by: "Marco" }, NOW);
+    const r = await submitDraft(db, filippo, { key: "k-ddtback1", by: "Marco" }, NOW);
+    const ext = (await transferEventsAfter(db, 0)).events.find((x) => x.extId.endsWith("-2"))!.extId;
+    const before = (await scannerTransfers(db, filippo, NOW)).out.find((t) => t.id === r.transfers[0].id)!;
+    await publishTransfers(
+      db,
+      {
+        seen: 999,
+        transfers: [
+          { extId: ext, from: 3, to: 2, due: "2026-12-20", note: "Marco", ddt: "2603/573", ddtOn: "2026-12-14", state: "open",
+            lines: [{ ean: ACE, code: "1001", name: "ACE 2L", qty: 5, sup: "123", supCode: "ACE-2L", stock: 7 }] },
+        ],
+      },
+      NOW,
+    );
+    const web = await storeTransfers(db, 3, NOW);
+    const t = web.out.find((x) => x.id === r.transfers[0].id)!;
+    expect(t.status).toBe("shipped");
+    expect(t.ddt).toBe("2603/573");
+    expect([t.note, t.due]).toEqual([before.note, before.due]);
+    expect(t.lines.map((l) => [l.ean, l.qty])).toEqual(before.lines.map((l) => [l.ean, l.qty]));
+    expect(t.picked).toEqual(before.picked);
+    // the next snapshot without it does not close or cancel it
+    await publishTransfers(db, { seen: 999, transfers: [], allowEmpty: true }, NOW);
+    expect((await storeTransfers(db, 3, NOW)).out.find((x) => x.id === r.transfers[0].id)!.status).toBe("shipped");
+  });
+
   it("the program gets each scanner transfer once, with its lines, to export the DDT and count it on the way", async () => {
     await setDraftLine(db, filippo, { ean: ACE, code: "1001", name: "ACE", alloc: { "2": 5, "4": 2 }, by: "Marco" }, NOW);
     const r = await submitDraft(db, filippo, { key: "k-events01", by: "Marco" }, NOW);

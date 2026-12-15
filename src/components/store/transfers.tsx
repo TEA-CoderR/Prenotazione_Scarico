@@ -147,9 +147,10 @@ function Lines({ t }: { t: Transfer }) {
   );
 }
 
-type Tab = "out" | "in" | "done";
+type Tab = "out" | "sent" | "in" | "done";
 const TABS: { k: Tab; label: string; empty: string }[] = [
   { k: "out", label: "Da spedire", empty: "Nessun trasferimento da spedire." },
+  { k: "sent", label: "In viaggio", empty: "Niente in viaggio verso gli altri negozi." },
   { k: "in", label: "In arrivo", empty: "Niente in arrivo dagli altri negozi." },
   { k: "done", label: "Ultimi 7 giorni", empty: "Nessun trasferimento negli ultimi 7 giorni." },
 ];
@@ -225,10 +226,16 @@ function Row({ t, out, storeCode }: { t: Transfer; out: boolean; storeCode: numb
 
 /** The list as it is shown (the page and the tests use the same function). */
 export function TransfersList({ data, storeCode, storeName }: { data: Data; storeCode: number; storeName: string }) {
-  const lists: Record<Tab, Transfer[]> = { out: newestFirst(data.out), in: newestFirst(data.in), done: newestFirst(data.done) };
+  // sent with its DDT: nothing left to do here, it waits for the other store (own tab, «Da spedire» = only the work to do)
+  const lists: Record<Tab, Transfer[]> = {
+    out: newestFirst(data.out.filter((t) => t.status !== "shipped")),
+    sent: newestFirst(data.out.filter((t) => t.status === "shipped")),
+    in: newestFirst(data.in),
+    done: newestFirst(data.done),
+  };
   const [tab, setTab] = useState<Tab>(() => (TABS.find((x) => lists[x.k].length) ?? TABS[0]).k);
   const [shop, setShop] = useState<string | null>(null);
-  const isOut = (t: Transfer) => (tab === "out" ? true : tab === "in" ? false : t.from === data.store);
+  const isOut = (t: Transfer) => (tab === "out" || tab === "sent" ? true : tab === "in" ? false : t.from === data.store);
   const other = (t: Transfer) => (isOut(t) ? t.toName : t.fromName);
   const all = lists[tab];
   const shops = [...new Map(all.map((t) => [other(t), 0])).keys()].sort();
