@@ -147,4 +147,21 @@ class CatalogTest {
         assertEquals(99.0 to false, exact.sold(90, today))
         assertEquals(null, StoreInfo(sold30 = 3.0).sold(90, today).first)
     }
+
+    @Test
+    fun salesKeptAsPlainNumbersButReadLikeAList() {
+        val months = (1..12).joinToString(",")
+        val c = Api.parse(org.json.JSONObject("""{"items":[["8001","X",1,[],"","",-1]],
+            "store":[["8001",5,3,0,null,null,1.5,null,"",6,2,0,[],[$months],[],null,[4,9],[$months],
+              ["2026-12-14",[1,2.5]],["2026-12-14",[0,1,2],[0,0,0,0,0,0,7]]]]}"""))
+        val i = c.info("8001")!!
+        assertTrue(i.months is DoubleList)
+        assertEquals((1..12).map { it.toDouble() }, i.months)
+        assertEquals(78.0, i.months!!.sum(), 0.0)
+        assertEquals(listOf(1.0, 2.5), i.weeks)
+        assertEquals(listOf(0.0, 1.0, 2.0), i.salesWeeks)
+        assertEquals(7.0, i.salesDays!!.last(), 0.0)
+        assertEquals(i, i.copy())                       // still a normal value: equal lists, same hash
+        assertEquals(i.months!!.hashCode(), (1..12).map { it.toDouble() }.hashCode())
+    }
 }

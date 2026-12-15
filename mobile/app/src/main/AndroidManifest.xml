@@ -20,8 +20,11 @@
         </intent>
     </queries>
 
+    <!-- largeHeap: the catalog with every item's sales (2026-12-12) needs more memory than the default limit of the
+         older scanners (FOIANO TC22, Android 11, closed itself, 2026-12-15) -->
     <application
         android:allowBackup="false"
+        android:largeHeap="true"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="false"

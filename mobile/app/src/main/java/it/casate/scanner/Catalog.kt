@@ -292,3 +292,9 @@ class Catalog(
         }
     }
 }
+
+/** A read-only List<Double> over a DoubleArray: same use as a normal list, a third of the memory (see Api.doubles). */
+class DoubleList(private val a: DoubleArray) : AbstractList<Double>(), RandomAccess {
+    override val size: Int get() = a.size
+    override fun get(index: Int): Double = a[index]
+}
