@@ -24,6 +24,7 @@ import {
   vehicleType,
 } from "@/db/schema";
 import { hashPassword } from "@/lib/auth/password";
+import { setMfaRequired } from "@/lib/auth/session";
 import type { SessionUser } from "@/lib/auth/site-access";
 import { BookingError, PG_UNIQUE_VIOLATION, pgErrorCode } from "@/lib/booking/errors";
 import { LIVE_STATUSES } from "@/lib/booking/service";
@@ -310,6 +311,7 @@ export async function listUsers(db: Db, user: SessionUser) {
         role: appUser.role,
         isActive: appUser.isActive,
         totpSecret: appUser.totpSecret,
+        mfaRequired: appUser.mfaRequired,
         createdAt: appUser.createdAt,
       })
       .from(appUser)
@@ -423,6 +425,16 @@ export async function resetPassword(db: Db, admin: SessionUser, userId: number) 
   await db.delete(trustedDevice).where(eq(trustedDevice.userId, userId));
   await audit(db, admin, "user.reset_password", `user:${userId}`);
   return { password };
+}
+
+/** Two-step verification on or off for one account (also the administrator's own). */
+export async function setUserMfa(db: Db, admin: SessionUser, userId: number, required: boolean) {
+  requireAdmin(admin);
+  const [u] = await db.select({ id: appUser.id }).from(appUser).where(eq(appUser.id, userId));
+  if (!u) throw new BookingError("NOT_FOUND", "Unknown user");
+  await setMfaRequired(db, userId, required);
+  await audit(db, admin, required ? "user.mfa_on" : "user.mfa_off", `user:${userId}`);
+  return { ok: true };
 }
 
 /** For a lost phone: the user sets up the authenticator again at next sign-in. */

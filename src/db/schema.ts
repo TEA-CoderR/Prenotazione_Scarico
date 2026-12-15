@@ -180,6 +180,8 @@ export const appUser = pgTable("app_user", {
   totpSecret: text("totp_secret"),
   totpPendingSecret: text("totp_pending_secret"),
   totpLastStep: bigint("totp_last_step", { mode: "number" }),
+  /** false = signs in with the password only (migration 0025, chosen per account by the store manager / admin). */
+  mfaRequired: boolean("mfa_required").notNull().default(true),
   isActive: boolean("is_active").notNull().default(true),
   createdAt: tstz("created_at").notNull().defaultNow(),
 });

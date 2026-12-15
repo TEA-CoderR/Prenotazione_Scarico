@@ -169,6 +169,13 @@
       "when": 1796976000000,
       "tag": "0024_trusted_device",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797062400000,
+      "tag": "0025_mfa_optional",
+      "breakpoints": true
     }
   ]
 }

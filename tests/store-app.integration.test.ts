@@ -1,11 +1,11 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb, type Db } from "@/db/client";
 import { runMigrations } from "@/db/migrate";
 import { appUser, auditLog } from "@/db/schema";
 import { seed } from "@/db/seed";
-import { createUser, listUsers, updateUser } from "@/lib/admin/service";
-import { checkCredentials, createSession, getSessionUser } from "@/lib/auth/session";
+import { createUser, listUsers, setUserMfa, updateUser } from "@/lib/admin/service";
+import { authenticate, checkCredentials, createSession, getSessionUser, setMfaRequired } from "@/lib/auth/session";
 import type { SessionUser } from "@/lib/auth/site-access";
 import { BookingError } from "@/lib/booking/errors";
 import { assertCanAccessStore, canAccessStore, canManageTeam, homeFor, storesFor } from "@/lib/store/access";
@@ -132,6 +132,38 @@ describe.skipIf(!url)("store web app (PostgreSQL)", () => {
     expect(log.map((e) => e.action)).toEqual(["team.reset_password", "team.activate", "team.deactivate", "team.add"]);
     const staff: SessionUser = { id: staffMarliaId, role: "store_staff", siteIds: [], storeCodes: [2] };
     await expectCode(teamActivity(db, staff, 2), "FORBIDDEN");
+  });
+
+  it("the store manager switches two-step verification off and on for staff", async () => {
+    const { password } = (await teamAction(db, managerMarlia, 2, staffMarliaId, { action: "reset-password" })) as { password: string };
+    // Default on: without an authenticator the session can only set one up.
+    expect(await authenticate(db, "marco@casa-te.com", password, undefined, NOW)).toMatchObject({ status: "ok", mfaVerified: false });
+    await setMfaRequired(db, staffMarliaId, true);
+    const secret = "JBSWY3DPEHPK3PXP";
+    await db.update(appUser).set({ totpSecret: secret }).where(eq(appUser.id, staffMarliaId));
+    expect(await authenticate(db, "marco@casa-te.com", password, undefined, NOW)).toEqual({ status: "totp_required" });
+    const { token } = await createSession(db, staffMarliaId, NOW, false);
+
+    await teamAction(db, managerMarlia, 2, staffMarliaId, { action: "mfa-off" });
+    expect(await authenticate(db, "marco@casa-te.com", password, undefined, NOW)).toMatchObject({ status: "ok", mfaVerified: true });
+    expect((await getSessionUser(db, token, NOW))?.mfaVerified).toBe(true); // the open session works now
+    let m = (await storeTeam(db, managerMarlia, 2)).find((x) => x.id === staffMarliaId)!;
+    expect(m).toMatchObject({ mfaRequired: false, hasTotp: false });
+
+    await teamAction(db, managerMarlia, 2, staffMarliaId, { action: "mfa-on" });
+    expect(await getSessionUser(db, token, NOW)).toBeNull(); // signed out
+    expect(await authenticate(db, "marco@casa-te.com", password, undefined, NOW)).toMatchObject({ status: "ok", mfaVerified: false });
+    m = (await storeTeam(db, managerMarlia, 2)).find((x) => x.id === staffMarliaId)!;
+    expect(m.mfaRequired).toBe(true);
+    expect((await teamActivity(db, managerMarlia, 2)).slice(0, 2).map((e) => e.action)).toEqual(["team.mfa_on", "team.mfa_off"]);
+    // Not for the own account, nor for another manager.
+    await expectCode(teamAction(db, managerMarlia, 2, managerMarlia.id, { action: "mfa-off" }), "FORBIDDEN");
+
+    // The admin switches it for anyone, also the own account.
+    await setUserMfa(db, admin, managerMarlia.id, false);
+    expect((await listUsers(db, admin)).find((u) => u.id === managerMarlia.id)?.mfaRequired).toBe(false);
+    await setUserMfa(db, admin, managerMarlia.id, true);
+    await expectCode(setUserMfa(db, managerMarlia, staffMarliaId, false), "FORBIDDEN");
   });
 
   it("changing an account to a warehouse role drops its stores", async () => {

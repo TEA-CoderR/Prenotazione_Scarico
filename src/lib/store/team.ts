@@ -4,6 +4,7 @@ import type { Db } from "@/db/client";
 import { appUser, auditLog, staffSession, trustedDevice, userStore } from "@/db/schema";
 import { tempPassword } from "@/lib/admin/service";
 import { hashPassword } from "@/lib/auth/password";
+import { setMfaRequired } from "@/lib/auth/session";
 import type { SessionUser } from "@/lib/auth/site-access";
 import { BookingError, PG_UNIQUE_VIOLATION, pgErrorCode } from "@/lib/booking/errors";
 import { assertCanAccessStore, assertCanManageTeam, isStoreRole } from "./access";
@@ -12,7 +13,8 @@ import { assertCanAccessStore, assertCanManageTeam, isStoreRole } from "./access
  * The team of one store, run by its store manager (user 2026-12-02: «店长的权限可以放大一点»):
  * add staff accounts, switch them off, give a new temporary password or a new authenticator, and see
  * what the store's people did. Store managers only touch store_staff accounts that work for stores they
- * manage themselves; store manager accounts are made by the administrator.
+ * manage themselves; store manager accounts are made by the administrator. Two-step verification can be
+ * switched off per account (user 2026-12-15: «可以让门店自己去选择开启两步验证»).
  */
 
 async function audit(db: Db, user: SessionUser, action: string, target: string, details?: unknown) {
@@ -31,6 +33,7 @@ export async function storeTeam(db: Db, user: SessionUser, code: number) {
       role: appUser.role,
       isActive: appUser.isActive,
       totpSecret: appUser.totpSecret,
+      mfaRequired: appUser.mfaRequired,
       createdAt: appUser.createdAt,
     })
     .from(appUser)
@@ -92,6 +95,8 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("activate") }),
   z.object({ action: z.literal("reset-password") }),
   z.object({ action: z.literal("reset-2fa") }),
+  z.object({ action: z.literal("mfa-on") }),
+  z.object({ action: z.literal("mfa-off") }),
 ]);
 
 export async function teamAction(db: Db, user: SessionUser, code: number, userId: number, raw: unknown) {
@@ -116,6 +121,11 @@ export async function teamAction(db: Db, user: SessionUser, code: number, userId
     await signOut();
     await audit(db, user, "team.reset_password", `user:${userId}`, { store: code });
     return { password };
+  }
+  if (action === "mfa-on" || action === "mfa-off") {
+    await setMfaRequired(db, userId, action === "mfa-on");
+    await audit(db, user, `team.${action.replace("-", "_")}`, `user:${userId}`, { store: code });
+    return { ok: true };
   }
   await db.update(appUser).set({ totpSecret: null, totpPendingSecret: null, totpLastStep: null }).where(eq(appUser.id, userId));
   await signOut();

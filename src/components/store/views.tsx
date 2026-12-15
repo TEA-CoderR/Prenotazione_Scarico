@@ -332,6 +332,7 @@ interface Member {
   role: StoreRole;
   isActive: boolean;
   hasTotp: boolean;
+  mfaRequired: boolean;
 }
 interface Entry {
   id: number;
@@ -347,6 +348,8 @@ const ACTION_TEXT: Record<string, string> = {
   "team.activate": "Ha riattivato un account",
   "team.reset_password": "Ha dato una nuova password",
   "team.reset_2fa": "Ha azzerato la verifica in 2 passaggi",
+  "team.mfa_on": "Ha attivato la verifica in 2 passaggi",
+  "team.mfa_off": "Ha disattivato la verifica in 2 passaggi",
 };
 
 export function TeamView() {
@@ -432,7 +435,7 @@ export function TeamView() {
                   {m.name} {!m.isActive && <span className="text-sm font-normal text-slate-500">(disattivato)</span>}
                 </div>
                 <div className="text-sm text-slate-500">
-                  {ROLE_TEXT[m.role]} · {m.email} · {m.hasTotp ? "verifica in 2 passaggi attiva" : "2 passaggi da attivare"}
+                  {ROLE_TEXT[m.role]} · {m.email} · {!m.mfaRequired ? "senza verifica in 2 passaggi" : m.hasTotp ? "verifica in 2 passaggi attiva" : "2 passaggi da attivare"}
                 </div>
               </div>
               {confirm?.id === m.id ? (
@@ -451,14 +454,31 @@ export function TeamView() {
                     <Button variant="secondary" className="min-h-10 px-3 text-sm" onClick={() => setConfirm({ id: m.id, action: "reset-password", text: "Dare una nuova password? Verrà disconnesso." })}>
                       Nuova password
                     </Button>
-                    {m.hasTotp && (
+                    {m.mfaRequired && m.hasTotp && (
                       <Button variant="secondary" className="min-h-10 px-3 text-sm" onClick={() => setConfirm({ id: m.id, action: "reset-2fa", text: "Azzerare l'app di autenticazione (telefono perso)?" })}>
                         Azzera 2 passaggi
                       </Button>
                     )}
+                    {m.mfaRequired ? (
+                      <Button
+                        variant="secondary"
+                        className="min-h-10 px-3 text-sm"
+                        onClick={() => setConfirm({ id: m.id, action: "mfa-off", text: `Disattivare la verifica in 2 passaggi per ${m.name}? Entrerà solo con la password.` })}
+                      >
+                        Disattiva 2 passaggi
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="secondary"
+                        className="min-h-10 px-3 text-sm"
+                        onClick={() => setConfirm({ id: m.id, action: "mfa-on", text: `Attivare la verifica in 2 passaggi per ${m.name}? Verrà disconnesso e al prossimo accesso attiverà l'app di autenticazione.` })}
+                      >
+                        Attiva 2 passaggi
+                      </Button>
+                    )}
                     {m.isActive ? (
                       <Button variant="secondary" className="min-h-10 px-3 text-sm" onClick={() => setConfirm({ id: m.id, action: "deactivate", text: `Disattivare ${m.name}? Non potrà più entrare.` })}>
-                        Disattiva
+                        Disattiva account
                       </Button>
                     ) : (
                       <Button variant="secondary" className="min-h-10 px-3 text-sm" onClick={() => setConfirm({ id: m.id, action: "activate", text: `Riattivare ${m.name}?` })}>
