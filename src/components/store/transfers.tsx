@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { buttonClass } from "../ui";
 import { Card, dateTime, Loading, PageTitle, useLoad, useStore } from "./store-app";
 
 /**
@@ -17,7 +16,7 @@ interface Line {
   dept: string;
   qty: number;
 }
-interface Transfer {
+export interface Transfer {
   id: number;
   from: number;
   to: number;
@@ -43,7 +42,7 @@ interface Transfer {
   /** someone is changing it on the scanner («Modifica»): valid as it is until «Aggiorna» */
   editingBy?: string | null;
 }
-interface Data {
+export interface Data {
   store: number;
   out: Transfer[];
   in: Transfer[];
@@ -148,79 +147,164 @@ function Lines({ t }: { t: Transfer }) {
   );
 }
 
-function TransferCard({ t, out }: { t: Transfer; out: boolean }) {
-  const { store } = useStore();
+type Tab = "out" | "sent" | "in" | "done";
+const TABS: { k: Tab; label: string; empty: string }[] = [
+  { k: "out", label: "Da spedire", empty: "Nessun trasferimento da spedire." },
+  { k: "sent", label: "In viaggio", empty: "Niente in viaggio verso gli altri negozi." },
+  { k: "in", label: "In arrivo", empty: "Niente in arrivo dagli altri negozi." },
+  { k: "done", label: "Ultimi 7 giorni", empty: "Nessun trasferimento negli ultimi 7 giorni." },
+];
+
+/** When it happened: prepared, else received (newest first in every list). */
+const when = (t: Transfer) => t.pickedAt ?? t.receivedAt ?? "";
+/** Newest on top; the ones still to prepare (no date yet) first of all, they are the next job. */
+export const newestFirst = (list: Transfer[]) =>
+  [...list].sort((a, b) => (when(a) ? 1 : 0) - (when(b) ? 1 : 0) || when(b).localeCompare(when(a)) || b.id - a.id);
+
+const small = (variant: "primary" | "secondary") =>
+  `inline-flex min-h-9 items-center justify-center whitespace-nowrap rounded-lg px-3 text-sm font-semibold transition-colors ${
+    variant === "primary"
+      ? "bg-blue-700 text-white hover:bg-blue-800"
+      : "border border-slate-300 bg-white text-slate-900 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:hover:bg-slate-800"
+  }`;
+
+/** Computer: one line with columns; phone: the same things stacked in a small card. */
+const GRID = "md:grid md:grid-cols-[6.5rem_minmax(9rem,13rem)_11rem_7.5rem_minmax(0,1fr)_auto] md:items-center md:gap-3";
+
+function Row({ t, out, storeCode }: { t: Transfer; out: boolean; storeCode: number }) {
   const [open, setOpen] = useState(false);
-  const info = [
-    `${t.lines.length} ${t.lines.length === 1 ? "articolo" : "articoli"} · ${pieces(t)} pz`,
-    ship(t) || null,
-    t.pickedBy ? `preparato da ${t.pickedBy} ${dateTime(t.pickedAt)}` : day(t.due) ? `entro ${day(t.due)}` : null,
-    t.receivedBy ? `ricevuto da ${t.receivedBy} ${dateTime(t.receivedAt)}` : null,
-    t.note,
-  ]
-    .filter(Boolean)
-    .join(" · ");
   const canDdt = out && !!t.picked && t.ddtRows > 0;
+  const who = t.receivedBy ? `ricevuto da ${t.receivedBy}` : t.pickedBy ? t.pickedBy : day(t.due) ? `entro ${day(t.due)}` : "";
   return (
-    <Card>
-      <div className="flex flex-wrap items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-lg font-semibold">{out ? `Per ${t.toName}` : `Da ${t.fromName}`}</h3>
-            <Chip t={t} out={out} />
-          </div>
-          <p className="mt-1 text-sm text-slate-500">{info}</p>
+    <div className={`border-t border-slate-100 first:border-t-0 dark:border-slate-800 ${open ? "bg-slate-50 dark:bg-slate-800/40" : ""}`}>
+      <div className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5 text-sm ${GRID}`}>
+        <div className="order-2 w-full tabular-nums text-slate-500 md:order-none md:w-auto">{when(t) ? dateTime(when(t)).replace(/\/\d{4},?/, "") : "—"}</div>
+        <div className="order-1 font-semibold md:order-none">{out ? `Per ${t.toName}` : `Da ${t.fromName}`}</div>
+        <div className="order-1 md:order-none">
+          <Chip t={t} out={out} />
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className={buttonClass("secondary")} onClick={() => setOpen(!open)} aria-expanded={open}>
-            {open ? "Chiudi articoli" : "Vedi articoli"}
+        <div className="order-2 tabular-nums md:order-none md:text-right">
+          {pieces(t)} pz <span className="text-slate-500">· {t.lines.length} art.</span>
+        </div>
+        <div className="order-2 min-w-0 text-slate-600 md:order-none dark:text-slate-300">
+          {who}
+          {ship(t) ? <span className="text-slate-500"> · {ship(t)}</span> : null}
+          {t.note ? <div className="truncate text-xs text-slate-500">{t.note}</div> : null}
+        </div>
+        <div className="order-3 flex w-full gap-2 md:order-none md:w-auto md:justify-end">
+          <button type="button" className={small("secondary")} onClick={() => setOpen(!open)} aria-expanded={open}>
+            {open ? "Chiudi" : "Articoli"}
           </button>
           {canDdt && (
             <a
-              className={buttonClass("primary")}
-              href={`/api/store/transfers/${t.id}/ddt?store=${store.code}`}
+              className={small("primary")}
+              href={`/api/store/transfers/${t.id}/ddt?store=${storeCode}`}
               title="Importa questo file in ITO per fare il DDT, poi metti il DDT con la merce"
             >
-              Scarica lista per ITO
+              Lista per ITO
             </a>
           )}
         </div>
       </div>
-      {out && t.stale && (
-        <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-800 dark:bg-red-950/50 dark:text-red-100">
+      {out && t.stale ? (
+        <p className="mx-4 mb-2.5 rounded-lg bg-red-50 px-3 py-1.5 text-sm font-semibold text-red-800 dark:bg-red-950/50 dark:text-red-100">
           Cambiato sullo scanner dopo che hai scaricato la lista ({dateTime(t.listedAt ?? null)}): scaricala di nuovo e rifai l&apos;import in ITO.
         </p>
-      )}
-      {out && t.editingBy && (
-        <p className="mt-3 rounded-lg bg-violet-50 px-3 py-2 text-sm text-violet-900 dark:bg-violet-950/50 dark:text-violet-100">
+      ) : out && t.editingBy ? (
+        <p className="mx-4 mb-2.5 rounded-lg bg-violet-50 px-3 py-1.5 text-sm text-violet-900 dark:bg-violet-950/50 dark:text-violet-100">
           {t.editingBy} lo sta modificando sullo scanner: vale così finché non tocca «Aggiorna».
         </p>
-      )}
-      {canDdt && !t.ddt && !t.stale && (
-        <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/50 dark:text-amber-100">
-          Importa la lista in ITO e fai il DDT da {t.fromName} a {t.toName}: il DDT va con la merce.
-        </p>
-      )}
-      {open && (
-        <div className="mt-4 border-t border-slate-200 dark:border-slate-800">
+      ) : null}
+      {open ? (
+        <div className="px-5 pb-3">
           <Lines t={t} />
         </div>
-      )}
-    </Card>
+      ) : null}
+    </div>
   );
 }
 
-function Section({ title, list, out, empty }: { title: string; list: Transfer[]; out: (t: Transfer) => boolean; empty?: string }) {
-  if (!list.length && !empty) return null;
+/** The list as it is shown (the page and the tests use the same function). */
+export function TransfersList({ data, storeCode, storeName }: { data: Data; storeCode: number; storeName: string }) {
+  // sent with its DDT: nothing left to do here, it waits for the other store (own tab, «Da spedire» = only the work to do)
+  const lists: Record<Tab, Transfer[]> = {
+    out: newestFirst(data.out.filter((t) => t.status !== "shipped")),
+    sent: newestFirst(data.out.filter((t) => t.status === "shipped")),
+    in: newestFirst(data.in),
+    done: newestFirst(data.done),
+  };
+  const [tab, setTab] = useState<Tab>(() => (TABS.find((x) => lists[x.k].length) ?? TABS[0]).k);
+  const [shop, setShop] = useState<string | null>(null);
+  const isOut = (t: Transfer) => (tab === "out" || tab === "sent" ? true : tab === "in" ? false : t.from === data.store);
+  const other = (t: Transfer) => (isOut(t) ? t.toName : t.fromName);
+  const all = lists[tab];
+  const shops = [...new Map(all.map((t) => [other(t), 0])).keys()].sort();
+  const list = shop && shops.includes(shop) ? all.filter((t) => other(t) === shop) : all;
+  const toDdt = tab === "out" && all.some((t) => t.picked && !t.ddt && t.ddtRows > 0);
   return (
     <>
-      <h2 className="mb-3 mt-8 text-base font-semibold first:mt-0">{title}</h2>
+      <PageTitle title="Trasferimenti" sub={`Merce tra i negozi · ${storeName}`} />
+      <div role="tablist" className="mb-4 flex flex-wrap gap-1 border-b border-slate-200 dark:border-slate-800">
+        {TABS.map((x) => (
+          <button
+            key={x.k}
+            type="button"
+            role="tab"
+            aria-selected={tab === x.k}
+            onClick={() => {
+              setTab(x.k);
+              setShop(null);
+            }}
+            className={`-mb-px border-b-2 px-4 py-2.5 text-sm font-semibold ${
+              tab === x.k ? "border-blue-700 text-blue-700 dark:border-blue-400 dark:text-blue-300" : "border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white"
+            }`}
+          >
+            {x.label}
+            <span className={`ml-2 rounded-full px-2 py-0.5 text-xs tabular-nums ${tab === x.k ? "bg-blue-100 dark:bg-blue-950" : "bg-slate-100 dark:bg-slate-800"}`}>
+              {lists[x.k].length}
+            </span>
+          </button>
+        ))}
+      </div>
+      {toDdt && (
+        <p className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/50 dark:text-amber-100">
+          Per quelli «Pronto · fare il DDT»: scarica la lista per ITO, importala in ITO e fai il DDT. Il DDT va con la merce.
+        </p>
+      )}
+      {shops.length > 1 && (
+        <div className="mb-3 flex flex-wrap gap-2">
+          {[null, ...shops].map((s) => {
+            const n = s ? all.filter((t) => other(t) === s).length : all.length;
+            const on = (shop ?? null) === s;
+            return (
+              <button
+                key={s ?? "*"}
+                type="button"
+                onClick={() => setShop(s)}
+                className={`rounded-full border px-3 py-1 text-sm ${
+                  on ? "border-blue-700 bg-blue-50 font-semibold text-blue-800 dark:border-blue-400 dark:bg-blue-950 dark:text-blue-200" : "border-slate-300 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                }`}
+              >
+                {s ?? "Tutti"} <span className="tabular-nums text-slate-500">{n}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
       {list.length === 0 ? (
-        <Card>{empty}</Card>
+        <Card>{TABS.find((x) => x.k === tab)!.empty}</Card>
       ) : (
-        <div className="flex flex-col gap-3">
+        <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <div className={`hidden px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500 md:grid ${GRID}`}>
+            <div>{tab === "done" ? "Data" : "Preparato"}</div>
+            <div>Negozio</div>
+            <div>Stato</div>
+            <div className="text-right">Merce</div>
+            <div>Chi</div>
+            <div />
+          </div>
           {list.map((t) => (
-            <TransferCard key={t.id} t={t} out={out(t)} />
+            <Row key={t.id} t={t} out={isOut(t)} storeCode={storeCode} />
           ))}
         </div>
       )}
@@ -232,12 +316,5 @@ export function TransfersView() {
   const { store, get } = useStore();
   const { data, error } = useLoad<Data>(useCallback(() => get("transfers"), [get]));
   if (!data) return <Loading error={error} />;
-  return (
-    <>
-      <PageTitle title="Trasferimenti" sub={`Merce tra i negozi · ${store.name}`} />
-      <Section title="Da spedire" list={data.out} out={() => true} empty="Nessun trasferimento da spedire." />
-      <Section title="In arrivo" list={data.in} out={() => false} />
-      <Section title="Ultimi 7 giorni" list={data.done} out={(t) => t.from === data.store} />
-    </>
-  );
+  return <TransfersList data={data} storeCode={store.code} storeName={store.name} />;
 }
