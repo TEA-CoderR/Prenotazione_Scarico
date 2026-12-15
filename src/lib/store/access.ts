@@ -19,7 +19,12 @@ export function isStoreRole(role: UserRole): role is (typeof STORE_ROLES)[number
 }
 
 /** Where a user lands after signing in. */
-export function homeFor(role: UserRole): "/negozio" | "/magazzino" {
+/**
+ * Where the user lands after signing in. `area` is the login page used: the administrator, who can
+ * use both, stays in the store app when signing in from /negozio/login (user 2026-12-15).
+ */
+export function homeFor(role: UserRole, area?: "negozio" | "magazzino"): "/negozio" | "/magazzino" {
+  if (role === "admin") return area === "negozio" ? "/negozio" : "/magazzino";
   return isStoreRole(role) || role === "buyer" ? "/negozio" : "/magazzino";
 }
 

@@ -264,7 +264,7 @@ export function UsersTab() {
                       setMsg(null);
                     }}
                   >
-                    Modifica
+                    Modifica ruolo e accesso
                   </button>
                   <button className="text-blue-700 underline dark:text-blue-400" onClick={() => setConfirm({ id: u.id, action: "reset-password" })}>
                     Nuova password

@@ -350,6 +350,7 @@ const ACTION_TEXT: Record<string, string> = {
   "team.reset_2fa": "Ha azzerato la verifica in 2 passaggi",
   "team.mfa_on": "Ha attivato la verifica in 2 passaggi",
   "team.mfa_off": "Ha disattivato la verifica in 2 passaggi",
+  "team.set_role": "Ha cambiato il ruolo di un account",
 };
 
 export function TeamView() {
@@ -359,7 +360,7 @@ export function TeamView() {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState({ name: "", email: "" });
   const [notice, setNotice] = useState<{ kind: "ok" | "warn" | "error"; text: string; password?: string } | null>(null);
-  const [confirm, setConfirm] = useState<{ id: number; action: string; text: string } | null>(null);
+  const [confirm, setConfirm] = useState<{ id: number; action: string; text: string; role?: StoreRole } | null>(null);
   const [busy, setBusy] = useState(false);
 
   if (!store.manage) return <p>Solo il responsabile del negozio gestisce il personale.</p>;
@@ -380,7 +381,7 @@ export function TeamView() {
   async function run() {
     if (!confirm) return;
     setBusy(true);
-    const r = await post<{ password?: string }>(`team/${confirm.id}`, { action: confirm.action });
+    const r = await post<{ password?: string }>(`team/${confirm.id}`, { action: confirm.action, role: confirm.role });
     setBusy(false);
     const who = team.data!.members.find((m) => m.id === confirm.id)?.name ?? "";
     setConfirm(null);
@@ -474,6 +475,21 @@ export function TeamView() {
                         onClick={() => setConfirm({ id: m.id, action: "mfa-on", text: `Attivare la verifica in 2 passaggi per ${m.name}? Verrà disconnesso e al prossimo accesso attiverà l'app di autenticazione.` })}
                       >
                         Attiva 2 passaggi
+                      </Button>
+                    )}
+                    {me.user.role === "admin" && (
+                      <Button
+                        variant="secondary"
+                        className="min-h-10 px-3 text-sm"
+                        onClick={() =>
+                          setConfirm(
+                            m.role === "store_staff"
+                              ? { id: m.id, action: "set-role", role: "store_manager", text: `Rendere ${m.name} responsabile del negozio? Potrà gestire il personale.` }
+                              : { id: m.id, action: "set-role", role: "store_staff", text: `Rendere ${m.name} addetto? Non gestirà più il personale e verrà disconnesso.` },
+                          )
+                        }
+                      >
+                        {m.role === "store_staff" ? "Rendi responsabile" : "Rendi addetto"}
                       </Button>
                     )}
                     {m.isActive ? (

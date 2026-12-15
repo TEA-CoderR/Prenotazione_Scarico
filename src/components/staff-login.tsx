@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Button, ErrorNote, Field, inputClass } from "./ui";
 
-export function StaffLogin({ title = "Accesso magazzino" }: { title?: string }) {
+export function StaffLogin({ title = "Accesso magazzino", area = "magazzino" }: { title?: string; area?: "negozio" | "magazzino" }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -22,11 +22,11 @@ export function StaffLogin({ title = "Accesso magazzino" }: { title?: string }) 
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, password, code: needCode ? code : undefined, remember: needCode ? remember : undefined }),
+        body: JSON.stringify({ email, password, code: needCode ? code : undefined, remember: needCode ? remember : undefined, area }),
       });
       const body = await res.json().catch(() => ({}));
       if (res.ok) {
-        router.replace(body.mfaSetupRequired ? "/magazzino/2fa" : (body.home ?? "/magazzino"));
+        router.replace(body.mfaSetupRequired ? `/magazzino/2fa?next=${body.home ?? "/magazzino"}` : (body.home ?? "/magazzino"));
         return;
       }
       if (body.error === "TOTP_REQUIRED") {

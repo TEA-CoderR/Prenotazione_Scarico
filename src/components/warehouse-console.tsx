@@ -205,6 +205,11 @@ export function WarehouseConsole() {
               {me.user.role === "admin" ? "Amministrazione" : "Report e chiusure"}
             </Link>
           )}
+          {me.user.role === "admin" && (
+            <Link href="/negozio" className="font-medium text-blue-700 underline dark:text-blue-400">
+              Negozi
+            </Link>
+          )}
           <Link href="/magazzino/account" className="underline">
             Password
           </Link>
