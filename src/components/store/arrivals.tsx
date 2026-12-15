@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { ARRIVAL_TABS, findInOrder, groupArrivals, lineMatches, type ArrivalTab } from "@/lib/store/arrivals-find";
 import { Button, ErrorNote, Field, inputClass } from "../ui";
 import { errorText } from "../admin/api";
 import { BookingCalendar, HALF_TEXT, longDay, type CalDay } from "./calendar";
 import { Card, dateTime, Loading, PageTitle, useLoad, useStore } from "./store-app";
+import { Thumb } from "./thumb";
 
 /**
  * «Arrivi»: the orders on their way to the store (published by the purchasing program) and the delivery
@@ -15,6 +17,10 @@ import { Card, dateTime, Loading, PageTitle, useLoad, useStore } from "./store-a
  * «Aggiungi ordine» for a delivery the program does not know, and the registration takes the photo of the
  * delivery note (bolla), pallets / boxes, the amount (optional) and who received the goods (names kept). It
  * replaces the paper «registro arrivi».
+ *
+ * Finding things (2026-12-15): a search box (supplier, order number, article name, barcode) and filters with counts
+ * (In arrivo · Da prenotare · Prenotati · In ritardo · Arrivati); every article has its photo, and a long article
+ * list has its own search box.
  */
 
 interface Line {
@@ -131,67 +137,119 @@ function receiptText(r: Receipt) {
     .join(" · ");
 }
 
-function Lines({ o, got, setGot }: { o: Order; got?: number[]; setGot?: (g: number[]) => void }) {
+/** Over this many articles the list gets its own search box. */
+const LINES_FIND = 8;
+
+function Lines({ o, got, setGot, initialQ = "" }: { o: Order; got?: number[]; setGot?: (g: number[]) => void; initialQ?: string }) {
   const edit = !!got && !!setGot;
+  const [q, setQ] = useState(initialQ);
+  const [onlyDiff, setOnlyDiff] = useState(false);
+  const many = o.lines.length > LINES_FIND;
+  const diff = edit ? o.lines.filter((l, i) => got![i] !== l.boxes).length : 0;
+  const rows = o.lines.flatMap((l, i) => ((!q.trim() || lineMatches(l, q)) && (!onlyDiff || got![i] !== l.boxes) ? [i] : []));
   return (
-    <div className="-mx-5 overflow-x-auto">
-      <table className="w-full min-w-[34rem] text-sm">
-        <thead className="text-left text-xs uppercase tracking-wide text-slate-500">
-          <tr className="border-b border-slate-200 dark:border-slate-800">
-            <th className="px-5 py-2 font-semibold">Articolo</th>
-            <th className="px-2 py-2 font-semibold">EAN</th>
-            <th className="px-2 py-2 text-right font-semibold">Ordinati</th>
-            {edit && <th className="px-5 py-2 text-right font-semibold">Arrivati</th>}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-          {o.lines.map((l, i) => {
-            const short = edit && got![i] < l.boxes;
-            return (
-              <tr key={i} className={short ? "bg-amber-50 dark:bg-amber-950/40" : ""}>
-                <td className="px-5 py-2">
-                  <div className="font-medium">{l.name || l.code}</div>
-                  {l.pack ? <div className="text-xs text-slate-500">{l.pack} pezzi per collo</div> : null}
+    <div>
+      {(many || edit) && (
+        <div className="flex flex-wrap items-center gap-2 pt-3">
+          {many && (
+            <input
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Cerca articolo o codice a barre"
+              aria-label={`Cerca negli articoli di ${o.supplier}`}
+              className={`${inputClass} max-w-xs`}
+            />
+          )}
+          {edit && (
+            <button
+              type="button"
+              aria-pressed={onlyDiff}
+              onClick={() => setOnlyDiff(!onlyDiff)}
+              className={`min-h-11 rounded-full border px-4 text-sm font-medium ${onlyDiff ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300 bg-white hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900"}`}
+            >
+              Solo con differenze
+              <span className={`ml-2 rounded-full px-1.5 text-xs tabular-nums ${onlyDiff ? "bg-white/20" : "bg-slate-100 dark:bg-slate-800"}`}>{diff}</span>
+            </button>
+          )}
+          <span className="text-sm tabular-nums text-slate-500">
+            {rows.length} / {o.lines.length}
+          </span>
+        </div>
+      )}
+      {/* a long order scrolls inside its own box (header stays visible) instead of making the page endless */}
+      <div className={`-mx-5 overflow-x-auto ${many ? "max-h-[60vh] overflow-y-auto" : ""}`}>
+        <table className="w-full min-w-[34rem] text-sm">
+          <thead className="sticky top-0 z-[1] bg-white text-left text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-900">
+            <tr className="border-b border-slate-200 dark:border-slate-800">
+              <th className="px-5 py-2 font-semibold">Articolo</th>
+              <th className="px-2 py-2 font-semibold">EAN</th>
+              <th className={`${edit ? "px-2" : "px-5"} py-2 text-right font-semibold`}>Ordinati</th>
+              {edit && <th className="px-5 py-2 text-right font-semibold">Arrivati</th>}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={edit ? 4 : 3} className="px-5 py-4 text-slate-500">
+                  Nessun articolo trovato.
                 </td>
-                <td className="px-2 py-2 font-mono text-xs text-slate-500">{l.ean || l.code}</td>
-                <td className="px-2 py-2 text-right tabular-nums">{num(l.boxes)}</td>
-                {edit && (
+              </tr>
+            )}
+            {rows.map((i) => {
+              const l = o.lines[i];
+              const short = edit && got![i] < l.boxes;
+              return (
+                <tr key={i} className={short ? "bg-amber-50 dark:bg-amber-950/40" : ""}>
                   <td className="px-5 py-1.5">
-                    <div className="flex items-center justify-end gap-1">
-                      <button
-                        type="button"
-                        aria-label={`Un collo in meno: ${l.name}`}
-                        className="h-10 w-10 rounded-lg border border-slate-300 text-lg dark:border-slate-700"
-                        onClick={() => setGot!(got!.map((g, k) => (k === i ? Math.max(0, g - 1) : g)))}
-                      >
-                        −
-                      </button>
-                      <input
-                        aria-label={`Colli arrivati: ${l.name}`}
-                        inputMode="decimal"
-                        value={got![i]}
-                        onChange={(e) => {
-                          const v = Number(e.target.value.replace(",", "."));
-                          if (Number.isFinite(v) && v >= 0) setGot!(got!.map((g, k) => (k === i ? v : g)));
-                        }}
-                        className="h-10 w-16 rounded-lg border border-slate-300 bg-white text-center tabular-nums dark:border-slate-700 dark:bg-slate-900"
-                      />
-                      <button
-                        type="button"
-                        aria-label={`Un collo in più: ${l.name}`}
-                        className="h-10 w-10 rounded-lg border border-slate-300 text-lg dark:border-slate-700"
-                        onClick={() => setGot!(got!.map((g, k) => (k === i ? g + 1 : g)))}
-                      >
-                        +
-                      </button>
+                    <div className="flex items-center gap-3">
+                      <Thumb ean={l.ean} />
+                      <div className="min-w-0">
+                        <div className="font-medium">{l.name || l.code}</div>
+                        {l.pack ? <div className="text-xs text-slate-500">{l.pack} pezzi per collo</div> : null}
+                      </div>
                     </div>
                   </td>
-                )}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                  <td className="px-2 py-2 font-mono text-xs text-slate-500">{l.ean || l.code}</td>
+                  <td className={`${edit ? "px-2" : "px-5"} py-2 text-right tabular-nums`}>{num(l.boxes)}</td>
+                  {edit && (
+                    <td className="px-5 py-1.5">
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          aria-label={`Un collo in meno: ${l.name}`}
+                          className="h-10 w-10 rounded-lg border border-slate-300 text-lg dark:border-slate-700"
+                          onClick={() => setGot!(got!.map((g, k) => (k === i ? Math.max(0, g - 1) : g)))}
+                        >
+                          −
+                        </button>
+                        <input
+                          aria-label={`Colli arrivati: ${l.name}`}
+                          inputMode="decimal"
+                          value={got![i]}
+                          onChange={(e) => {
+                            const v = Number(e.target.value.replace(",", "."));
+                            if (Number.isFinite(v) && v >= 0) setGot!(got!.map((g, k) => (k === i ? v : g)));
+                          }}
+                          className="h-10 w-16 rounded-lg border border-slate-300 bg-white text-center tabular-nums dark:border-slate-700 dark:bg-slate-900"
+                        />
+                        <button
+                          type="button"
+                          aria-label={`Un collo in più: ${l.name}`}
+                          className="h-10 w-10 rounded-lg border border-slate-300 text-lg dark:border-slate-700"
+                          onClick={() => setGot!(got!.map((g, k) => (k === i ? g + 1 : g)))}
+                        >
+                          +
+                        </button>
+                      </div>
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -593,10 +651,15 @@ function BookingLine({ o }: { o: Order }) {
   );
 }
 
-function OrderCard({ o, canRegister, receivers, onDone }: { o: Order; canRegister: boolean; receivers: string[]; onDone: (text: string) => void }) {
+function OrderCard({ o, q = "", canRegister, receivers, onDone }: { o: Order; q?: string; canRegister: boolean; receivers: string[]; onDone: (text: string) => void }) {
   const { store } = useStore();
-  const [mode, setMode] = useState<"closed" | "lines" | "register" | "book">("closed");
+  // "hidden" = closed by hand (stays closed even when the search found its articles)
+  const [mode, setMode] = useState<"closed" | "hidden" | "lines" | "register" | "book">("closed");
   const items = o.lines.length;
+  const found = q.trim() ? findInOrder(o, q) : null;
+  // found only by its articles: the article list opens by itself, showing those articles
+  const byLines = !!found && !found.order && found.lines.length > 0;
+  const showLines = mode === "lines" || (mode === "closed" && byLines);
   return (
     <Card>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -605,6 +668,11 @@ function OrderCard({ o, canRegister, receivers, onDone }: { o: Order; canRegiste
             <h2 className="text-lg font-semibold">{o.supplier}</h2>
             <StatusChip o={o} />
             {o.manual && <span className="rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-semibold text-violet-900 dark:bg-violet-950 dark:text-violet-200">Aggiunto dal negozio</span>}
+            {byLines && (
+              <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-900 dark:bg-blue-950 dark:text-blue-200">
+                {found!.lines.length} {found!.lines.length === 1 ? "articolo trovato" : "articoli trovati"}
+              </span>
+            )}
           </div>
           <p className="mt-1 text-sm text-slate-500">
             {o.manual ? `Aggiunto il ${day(o.orderedOn)}` : `Ordinato il ${day(o.orderedOn)} · previsto ${day(o.expected)}`}
@@ -632,8 +700,8 @@ function OrderCard({ o, canRegister, receivers, onDone }: { o: Order; canRegiste
         {mode !== "register" && mode !== "book" && (
           <div className="flex shrink-0 flex-wrap gap-2">
             {items > 0 && (
-              <Button variant="secondary" className="min-h-11 px-4" onClick={() => setMode(mode === "lines" ? "closed" : "lines")} aria-expanded={mode === "lines"}>
-                {mode === "lines" ? "Nascondi articoli" : "Vedi articoli"}
+              <Button variant="secondary" className="min-h-11 px-4" onClick={() => setMode(showLines ? "hidden" : "lines")} aria-expanded={showLines}>
+                {showLines ? "Nascondi articoli" : "Vedi articoli"}
               </Button>
             )}
             {canRegister && o.isOpen && (
@@ -649,9 +717,9 @@ function OrderCard({ o, canRegister, receivers, onDone }: { o: Order; canRegiste
           </div>
         )}
       </div>
-      {mode === "lines" && (
+      {showLines && (
         <div className="mt-4 border-t border-slate-200 dark:border-slate-800">
-          <Lines o={o} />
+          <Lines key={byLines ? q : ""} o={o} initialQ={byLines ? q : ""} />
         </div>
       )}
       {mode === "book" && <BookPanel o={o} onCancel={() => setMode("closed")} onDone={(t) => (setMode("closed"), onDone(t))} />}
@@ -722,6 +790,8 @@ export function ArrivalsView() {
   const { data, error, reload } = useLoad<View>(useCallback(() => get("arrivals"), [get]));
   const [notice, setNotice] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [tab, setTab] = useState<ArrivalTab>("open");
+  const [q, setQ] = useState("");
   if (!data) return <Loading error={error} />;
   const canRegister = me.user.role !== "buyer";
   const done = (t: string) => {
@@ -729,8 +799,22 @@ export function ArrivalsView() {
     setAdding(false);
     reload();
   };
-  const recent = data.recent.filter((o) => !o.isOpen);
-  const toBook = data.open.filter((o) => !o.booking).length;
+  const all = groupArrivals(data.open, data.recent);
+  const hit = (o: Order) => {
+    const f = findInOrder(o, q);
+    return f.order || f.lines.length > 0;
+  };
+  const groups = Object.fromEntries(ARRIVAL_TABS.map(([k]) => [k, q.trim() ? all[k].filter(hit) : all[k]])) as Record<ArrivalTab, Order[]>;
+  const rows = groups[tab];
+  const elsewhere = q.trim() && rows.length === 0 ? ARRIVAL_TABS.filter(([k]) => k !== tab && groups[k].length > 0) : [];
+  const toBook = all.tobook.length;
+  const empty: Record<ArrivalTab, string> = {
+    open: "Nessun ordine in arrivo.",
+    tobook: "Tutti gli ordini in arrivo hanno lo scarico prenotato.",
+    booked: "Nessuno scarico prenotato.",
+    late: "Nessun ordine in ritardo.",
+    done: "Nessun ordine arrivato di recente.",
+  };
 
   return (
     <>
@@ -748,24 +832,58 @@ export function ArrivalsView() {
         </div>
       )}
       {adding && <AddOrder suppliers={data.suppliers ?? []} onCancel={() => setAdding(false)} onDone={done} />}
-      {data.open.length === 0 ? (
-        <Card>Nessun ordine in arrivo.</Card>
-      ) : (
-        <div className="flex flex-col gap-3">
-          {data.open.map((o) => (
-            <OrderCard key={o.id} o={o} canRegister={canRegister} receivers={data.receivers ?? []} onDone={done} />
+
+      <div className="z-10 -mx-1 mb-4 md:sticky md:top-0 flex flex-col gap-3 bg-slate-50/95 px-1 py-2 backdrop-blur lg:flex-row lg:items-center dark:bg-slate-950/95">
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Cerca fornitore, ordine, articolo, EAN"
+          aria-label="Cerca negli arrivi"
+          className={`${inputClass} lg:w-80 lg:flex-none`}
+        />
+        <div role="tablist" aria-label="Filtra gli ordini" className="inline-flex max-w-full flex-wrap gap-1 self-start rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
+          {ARRIVAL_TABS.map(([k, label]) => (
+            <button
+              key={k}
+              role="tab"
+              aria-selected={tab === k}
+              onClick={() => setTab(k)}
+              className={`flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-sm ${tab === k ? "bg-blue-700 font-semibold text-white" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"}`}
+            >
+              {label}
+              <span
+                className={`rounded-full px-1.5 text-xs tabular-nums ${
+                  tab === k ? "bg-white/20" : k === "late" && groups[k].length ? "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200" : "bg-slate-100 dark:bg-slate-800"
+                }`}
+              >
+                {groups[k].length}
+              </span>
+            </button>
           ))}
         </div>
-      )}
-      {recent.length > 0 && (
-        <>
-          <h2 className="mb-3 mt-8 text-base font-semibold">Arrivati</h2>
-          <div className="flex flex-col gap-3">
-            {recent.map((o) => (
-              <OrderCard key={o.id} o={o} canRegister={false} receivers={[]} onDone={done} />
-            ))}
-          </div>
-        </>
+      </div>
+
+      {rows.length === 0 ? (
+        <Card>
+          {q.trim() ? `Nessun ordine trovato per «${q.trim()}» in «${ARRIVAL_TABS.find(([k]) => k === tab)![1]}».` : empty[tab]}
+          {elsewhere.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-slate-500">Trovati in:</span>
+              {elsewhere.map(([k, label]) => (
+                <button key={k} type="button" onClick={() => setTab(k)} className="min-h-10 rounded-full border border-slate-300 px-3 font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">
+                  {label} ({groups[k].length})
+                </button>
+              ))}
+            </div>
+          )}
+        </Card>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {rows.map((o) => (
+            <OrderCard key={o.id} o={o} q={q} canRegister={canRegister && o.isOpen} receivers={data.receivers ?? []} onDone={done} />
+          ))}
+        </div>
       )}
     </>
   );

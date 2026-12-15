@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useState } from "react";
 import { Button, Field, inputClass } from "../ui";
 import { Card, dateTime, Loading, PageTitle, ROLE_TEXT, useLoad, useStore, weekText, type StoreRole } from "./store-app";
+import { Thumb } from "./thumb";
 
 // ------------------------------------------------------------------ Oggi
 
@@ -187,7 +188,12 @@ export function HistoryView() {
                           const got = f?.boxes ?? (l.feedback ? 0 : null);
                           return (
                             <tr key={x.ean}>
-                              <td className="py-2 pr-3">{x.name || "—"}</td>
+                              <td className="py-1.5 pr-3">
+                                <div className="flex items-center gap-3">
+                                  <Thumb ean={x.ean} size="sm" />
+                                  <span>{x.name || "—"}</span>
+                                </div>
+                              </td>
                               <td className="py-2 pr-3 font-mono text-xs text-slate-500">{x.ean}</td>
                               <td className="py-2 pr-3 text-right tabular-nums">{x.boxes}</td>
                               <td className={`py-2 pr-3 text-right tabular-nums ${got === 0 ? "text-red-700" : ""}`}>{got ?? "—"}</td>
@@ -272,9 +278,12 @@ export function RequestsView() {
           {rows.map((r) => (
             <li key={r.id}>
               <button className="flex min-h-14 w-full items-center justify-between gap-3 px-5 py-3 text-left" onClick={() => setOpen(open === r.id ? null : r.id)} aria-expanded={open === r.id}>
-                <span className="min-w-0">
-                  <span className="block truncate font-medium">{r.name || r.ean}</span>
-                  <span className="block truncate text-sm text-slate-500">{r.answer ?? r.messages[0]?.text ?? ""}</span>
+                <span className="flex min-w-0 items-center gap-3">
+                  <Thumb ean={r.ean} />
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium">{r.name || r.ean}</span>
+                    <span className="block truncate text-sm text-slate-500">{r.answer ?? r.messages[0]?.text ?? ""}</span>
+                  </span>
                 </span>
                 <span className="flex shrink-0 flex-col items-end gap-1">
                   <ReqBadge r={r} />
