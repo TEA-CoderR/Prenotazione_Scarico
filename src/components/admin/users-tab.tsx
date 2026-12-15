@@ -13,6 +13,7 @@ interface User {
   role: Role;
   isActive: boolean;
   hasTotp: boolean;
+  mfaRequired: boolean;
   siteIds: number[];
   storeCodes: number[];
 }
@@ -27,6 +28,17 @@ interface Draft {
 const EMPTY: Draft = { email: "", name: "", role: "warehouse_clerk", siteIds: [], storeCodes: [], isActive: true };
 const isWarehouseRole = (r: Role) => r === "warehouse_clerk" || r === "warehouse_manager";
 const isStoreRole = (r: Role) => r === "store_staff" || r === "store_manager";
+const CONFIRM_TEXT = {
+  "reset-password": "Generare una nuova password? L'utente verrà disconnesso.",
+  "reset-2fa": "Azzerare l'app di autenticazione (es. telefono perso)?",
+  "mfa-off": "Disattivare la verifica in 2 passaggi? Entrerà solo con la password.",
+  "mfa-on": "Attivare la verifica in 2 passaggi? L'utente verrà disconnesso e al prossimo accesso attiverà l'app di autenticazione.",
+};
+const DONE_TEXT = {
+  "reset-2fa": "Verifica in due passaggi azzerata per {n}: al prossimo accesso la riconfigurerà.",
+  "mfa-off": "{n} entra solo con la password.",
+  "mfa-on": "Verifica in due passaggi attivata per {n}: al prossimo accesso la configurerà.",
+};
 
 export function UsersTab() {
   const [users, setUsers] = useState<User[] | null>(null);
@@ -35,7 +47,7 @@ export function UsersTab() {
   const [editing, setEditing] = useState<number | "new" | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [msg, setMsg] = useState<{ kind: "ok" | "warn" | "error"; text: React.ReactNode } | null>(null);
-  const [confirm, setConfirm] = useState<{ id: number; action: "reset-password" | "reset-2fa" } | null>(null);
+  const [confirm, setConfirm] = useState<{ id: number; action: "reset-password" | "reset-2fa" | "mfa-on" | "mfa-off" } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -106,7 +118,7 @@ export function UsersTab() {
     setMsg(
       confirm.action === "reset-password"
         ? passwordNotice(u.name, r.data.password!)
-        : { kind: "ok", text: `Verifica in due passaggi azzerata per ${u.name}: al prossimo accesso la riconfigurerà.` },
+        : { kind: "ok", text: DONE_TEXT[confirm.action].replace("{n}", u.name) },
     );
     await load();
   }
@@ -224,14 +236,16 @@ export function UsersTab() {
                     {ROLE_LABEL[u.role]} · {scopeText(u)}
                   </div>
                 </div>
-                <span className={`rounded-full px-3 py-1 text-xs font-semibold ${u.hasTotp ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200"}`}>
-                  {u.hasTotp ? "Verifica in 2 passaggi attiva" : "2 passaggi da attivare"}
+                <span
+                  className={`rounded-full px-3 py-1 text-xs font-semibold ${!u.mfaRequired ? "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300" : u.hasTotp ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200"}`}
+                >
+                  {!u.mfaRequired ? "Senza verifica in 2 passaggi" : u.hasTotp ? "Verifica in 2 passaggi attiva" : "2 passaggi da attivare"}
                 </span>
               </div>
               {confirm?.id === u.id ? (
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <span className="text-sm">
-                    {confirm.action === "reset-password" ? "Generare una nuova password? L'utente verrà disconnesso." : "Azzerare l'app di autenticazione (es. telefono perso)?"}
+                    {CONFIRM_TEXT[confirm.action]}
                   </span>
                   <Button variant="secondary" onClick={() => setConfirm(null)}>
                     No
@@ -255,11 +269,14 @@ export function UsersTab() {
                   <button className="text-blue-700 underline dark:text-blue-400" onClick={() => setConfirm({ id: u.id, action: "reset-password" })}>
                     Nuova password
                   </button>
-                  {u.hasTotp && (
+                  {u.mfaRequired && u.hasTotp && (
                     <button className="text-blue-700 underline dark:text-blue-400" onClick={() => setConfirm({ id: u.id, action: "reset-2fa" })}>
                       Azzera verifica in 2 passaggi
                     </button>
                   )}
+                  <button className="text-blue-700 underline dark:text-blue-400" onClick={() => setConfirm({ id: u.id, action: u.mfaRequired ? "mfa-off" : "mfa-on" })}>
+                    {u.mfaRequired ? "Disattiva verifica in 2 passaggi" : "Attiva verifica in 2 passaggi"}
+                  </button>
                 </div>
               )}
             </li>

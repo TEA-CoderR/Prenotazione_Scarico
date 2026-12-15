@@ -53,7 +53,8 @@ export type AuthResult =
 /**
  * Password, then the authenticator code for users who have set one up (not asked on a browser
  * this user trusted, see trustDevice). Users without one get a session that can only be used
- * to set it up (mfaVerified = false).
+ * to set it up (mfaVerified = false). Accounts with two-step verification switched off
+ * (mfaRequired = false) sign in with the password only.
  */
 export async function authenticate(
   db: Db,
@@ -65,7 +66,11 @@ export async function authenticate(
 ): Promise<AuthResult> {
   const userId = await checkCredentials(db, email, password);
   if (!userId) return { status: "bad_credentials" };
-  const [u] = await db.select({ secret: appUser.totpSecret, last: appUser.totpLastStep }).from(appUser).where(eq(appUser.id, userId));
+  const [u] = await db
+    .select({ secret: appUser.totpSecret, last: appUser.totpLastStep, required: appUser.mfaRequired })
+    .from(appUser)
+    .where(eq(appUser.id, userId));
+  if (!u.required) return { status: "ok", userId, mfaVerified: true }; // switched off for this account
   if (!u.secret) return { status: "ok", userId, mfaVerified: false };
   if (!code && (await isTrustedDevice(db, userId, deviceToken, now))) return { status: "ok", userId, mfaVerified: true };
   if (!code) return { status: "totp_required" };
@@ -182,4 +187,21 @@ export async function confirmTotpSetup(db: Db, user: StaffUser, sessionToken: st
     await tx.update(staffSession).set({ mfaVerified: true }).where(eq(staffSession.tokenHash, hashToken(sessionToken)));
   });
   return true;
+}
+
+/**
+ * Two-step verification on or off for one account (store manager in «Personale», admin in «Utenti»).
+ * Off: the authenticator is forgotten, open sessions keep working (also one stuck on the setup page).
+ * On again: signed out everywhere, at the next sign-in the authenticator is set up from scratch.
+ */
+export async function setMfaRequired(db: Db, userId: number, required: boolean) {
+  await db.transaction(async (tx) => {
+    await tx
+      .update(appUser)
+      .set({ mfaRequired: required, totpSecret: null, totpPendingSecret: null, totpLastStep: null })
+      .where(eq(appUser.id, userId));
+    await tx.delete(trustedDevice).where(eq(trustedDevice.userId, userId));
+    if (required) await tx.delete(staffSession).where(eq(staffSession.userId, userId));
+    else await tx.update(staffSession).set({ mfaVerified: true }).where(eq(staffSession.userId, userId));
+  });
 }

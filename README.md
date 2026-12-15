@@ -27,7 +27,7 @@
 | 报表 | 管理端「Report」（管理员看全部，仓库主管看自己的仓库）：请求量、准时率、爽约率、确认用时、码头等待；每日车次；星期 × 小时热力图；各车型实际卸货时长与预约时长对比（偏长时提示调整「Durate」）；承运商表现（经常迟到/缺席会标出）；按主体统计；导出 CSV（Excel 可直接打开，含个人信息，仅限内部使用） |
 | 修改密码 | `/magazzino/account`：员工自己修改密码，其他设备自动退出登录 |
 
-| 门店网页端 `/negozio`（CASA&TE Negozio，2026-12-02 第 0 阶段） | 门店的人用自己的账号登录（Addetto 店员 / Responsabile 店长；Ufficio acquisti 采购部能看所有店），电脑、平板、手机都能用，意大利文。Oggi（本周 DETERSIVO 清单截止、办公室回复、上次订单）、Ordini passati、Richieste、Personale（店长给本店加店员、停用、新密码、重置两步验证、看操作记录）。所有 `/api/store/*` 都带 `?store=`，在 `src/app/api/store/handler.ts` 统一检查只能看自己的店。账号：管理端「Utenti」或 `create-user --role store_manager --stores 3`。设计见 claude.ai「门店端采购系统 · 设计方案」 |
+| 门店网页端 `/negozio`（CASA&TE Negozio，2026-12-02 第 0 阶段） | 门店的人用自己的账号登录（Addetto 店员 / Responsabile 店长；Ufficio acquisti 采购部能看所有店），电脑、平板、手机都能用，意大利文。Oggi（本周 DETERSIVO 清单截止、办公室回复、上次订单）、Ordini passati、Richieste、Personale（店长给本店加店员、停用、新密码、重置两步验证、每个账号开关两步验证（关掉的只用密码登录，2026-12-15 迁移 0025）、看操作记录；管理员在「Utenti」也能开关，包括自己的账号）。所有 `/api/store/*` 都带 `?store=`，在 `src/app/api/store/handler.ts` 统一检查只能看自己的店。账号：管理端「Utenti」或 `create-user --role store_manager --stores 3`。设计见 claude.ai「门店端采购系统 · 设计方案」 |
 
 | 和采购系统对接 `/api/erp/*` | 采购系统（CASA&TE 采购系统）用密钥 `ERP_API_TOKEN` 调用：按订单号查预约（订单号写在承运商填的文字里也认得）；采购部替打电话的司机、或登记发货时直接选时间（不受承运商的提前一天 16:00 截止限制，只要还没过的时间；直接「已确认」，填了承运商邮箱就发确认信）；确认收货一次走完 到场 → 卸货 → 完成；**拒收**（新状态 `refused`「Respinta allo scarico」，必须写原因，原因同时记在异常记录里，卸货口时段放出来）。程序只能改到场 / 卸货 / 完成 / 拒收 / 取消 / 爽约，确认或驳回预约请求还是仓库在平台上做。密钥由 `deploy/install.sh` / `deploy/update.sh` 第一次运行时生成并显示一次，之后在 `.env` 里 |
 
