@@ -17,10 +17,24 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-latest
-    env:
-      BUILD_NUMBER: ${{ github.run_number }}
+    # two merges at once must not both take the same version number
+    concurrency:
+      group: scanner-apk-${{ github.ref }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v5
+      # Version = the published one + 1, so a release always goes up by exactly one (1.0.170 → 1.0.171); the checks on a
+      # pull request don't use up numbers any more (they build the number the merge would get). If the published
+      # version can't be read, the run number (always bigger than any version published so far) keeps it going up.
+      - name: Version number
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ID=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/scanner-latest" --jq '.assets[]|select(.name=="version.json")|.id' 2>/dev/null || true)
+          LAST=$([ -n "$ID" ] && gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$ID" 2>/dev/null | jq -r '.versionCode // empty' 2>/dev/null || true)
+          if [[ "$LAST" =~ ^[0-9]+$ ]]; then NEXT=$((LAST + 1)); else NEXT=${{ github.run_number }}; echo "::warning::published version not readable, using the run number $NEXT"; fi
+          echo "BUILD_NUMBER=$NEXT" >> "$GITHUB_ENV"
+          echo "version 1.0.$NEXT (published: ${LAST:-?})"
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
