@@ -94,6 +94,14 @@ const snapshotSchema = z.object({
   transfers: z.array(transferSchema).max(MAX_TRANSFERS),
   /** An empty snapshot closes every open transfer: the program must say so on purpose. */
   allowEmpty: z.boolean().default(false),
+  /**
+   * The DDT the program found in the ERP for transfers made on a scanner (2026-12-15: they are not in `transfers`,
+   * the platform owns them; without this the store's web page kept showing «fare il DDT» after the DDT was made).
+   */
+  scannerDdts: z
+    .array(z.object({ extId: z.string().min(1).max(80), ddt: z.string().trim().min(1).max(40), ddtOn: ymd.nullable().default(null) }))
+    .max(MAX_TRANSFERS)
+    .default([]),
 });
 
 /**
@@ -105,7 +113,7 @@ const snapshotSchema = z.object({
 export async function publishTransfers(db: Db, raw: unknown, now = new Date()) {
   const parsed = snapshotSchema.safeParse(raw);
   if (!parsed.success) throw new BookingError("VALIDATION", z.prettifyError(parsed.error));
-  const { seen, transfers, allowEmpty } = parsed.data;
+  const { seen, transfers, allowEmpty, scannerDdts } = parsed.data;
   const ids = new Set<string>();
   for (const t of transfers) {
     if (ids.has(t.extId)) throw new BookingError("VALIDATION", `Transfer ${t.extId} is twice in the snapshot`);
@@ -158,6 +166,18 @@ export async function publishTransfers(db: Db, raw: unknown, now = new Date()) {
         .where(eq(storeTransfer.id, old.id));
       written++;
     }
+    // the DDT of the scanner's transfers: only the DDT, the rest stays as the store registered it
+    let ddts = 0;
+    const byExt = new Map(open.filter((o) => o.origin === "scanner").map((o) => [o.extId, o]));
+    for (const d of scannerDdts) {
+      const o = byExt.get(d.extId);
+      if (!o || (o.ddt === d.ddt && o.ddtOn === d.ddtOn)) continue;
+      await tx
+        .update(storeTransfer)
+        .set({ ddt: d.ddt, ddtOn: d.ddtOn, status: statusOf({ ...o, ddt: d.ddt }), updatedAt: now })
+        .where(eq(storeTransfer.id, o.id));
+      ddts++;
+    }
     let closed = 0;
     for (const o of open) {
       if (ids.has(o.extId) || fresh.has(o.id) || o.origin === "scanner") continue; // made on a scanner: not the program's
@@ -165,7 +185,7 @@ export async function publishTransfers(db: Db, raw: unknown, now = new Date()) {
       await tx.update(storeTransfer).set({ state, status: state, updatedAt: now }).where(eq(storeTransfer.id, o.id));
       closed++;
     }
-    return { written, closed };
+    return { written, closed, ddts };
   });
 }
 

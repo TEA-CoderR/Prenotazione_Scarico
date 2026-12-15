@@ -64,7 +64,7 @@ describe.skipIf(!url)("store transfers (PostgreSQL)", () => {
     await expectCode(publishTransfers(db, { seen: 0, transfers: [tr("T1", { to: 3 })] }), "VALIDATION");
     await expectCode(publishTransfers(db, { seen: 0, transfers: [tr("T1", { lines: [{ ean: "1", qty: 6000 }] })] }), "VALIDATION");
     await expectCode(publishTransfers(db, { seen: 0, transfers: [tr("T1"), tr("T1")] }), "VALIDATION");
-    expect(await publishTransfers(db, { seen: 0, transfers: [tr("T1")] }, NOW)).toEqual({ written: 1, closed: 0 });
+    expect(await publishTransfers(db, { seen: 0, transfers: [tr("T1")] }, NOW)).toEqual({ written: 1, closed: 0, ddts: 0 });
     await expectCode(publishTransfers(db, { seen: 0, transfers: [] }), "VALIDATION");
     const s = await scannerTransfers(db, filippo, NOW);
     expect(s.out.map((t) => t.status)).toEqual(["approved"]);
@@ -128,7 +128,7 @@ describe.skipIf(!url)("store transfers (PostgreSQL)", () => {
     const id = (await transferByExt(db, "T1"))!.id;
     await pickTransfer(db, filippo, id, { key: "pick-0001", by: "Marco", colli: 1, lines: [{ i: 0, qty: 24 }, { i: 1, qty: 6 }] }, NOW);
     // the program has not read the pick (seen 0) and leaves both out: T1 stays, T2 is cancelled
-    expect(await publishTransfers(db, { seen: 0, transfers: [], allowEmpty: true }, NOW)).toEqual({ written: 0, closed: 1 });
+    expect(await publishTransfers(db, { seen: 0, transfers: [], allowEmpty: true }, NOW)).toEqual({ written: 0, closed: 1, ddts: 0 });
     expect((await transferByExt(db, "T1"))!.status).toBe("picked");
     expect((await transferByExt(db, "T2"))!.status).toBe("cancelled");
     await expectCode(pickTransfer(db, marlia, (await transferByExt(db, "T2"))!.id, { key: "pick-0009", by: "Lia", colli: 1, lines: [] }, NOW), "CONFLICT");

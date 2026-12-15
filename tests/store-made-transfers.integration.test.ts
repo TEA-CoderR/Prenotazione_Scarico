@@ -1,6 +1,7 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createDb, type Db } from "@/db/client";
+import { storeTransfer } from "@/db/schema";
 import { runMigrations } from "@/db/migrate";
 import { seed } from "@/db/seed";
 import { BookingError } from "@/lib/booking/errors";
@@ -130,6 +131,28 @@ describe.skipIf(!url)("store-made transfers (PostgreSQL)", () => {
     await receiveTransfer(db, marlia, t.id, { key: "rcv-abcdefgh", by: "Lucia" }, NOW);
     const done = (await scannerTransfers(db, marlia, NOW)).done;
     expect(done.find((x) => x.id === r.transfers[0].id)!.status).toBe("closed");
+  });
+
+  it("the program sends back the DDT it found for a scanner transfer: the web shows it shipped, nothing else changes", async () => {
+    await setDraftLine(db, filippo, { ean: ACE, code: "1001", name: "ACE", alloc: { "2": 5 }, by: "Marco" }, NOW);
+    const r = await submitDraft(db, filippo, { key: "k-ddtback1", by: "Marco" }, NOW);
+    const t = r.transfers[0];
+    const [row] = await db.select().from(storeTransfer).where(eq(storeTransfer.id, t.id));
+    const res = await publishTransfers(
+      db,
+      { seen: 999, transfers: [], allowEmpty: true, scannerDdts: [{ extId: row.extId, ddt: "2603/575", ddtOn: "2026-12-13" }, { extId: "nope", ddt: "1" }] },
+      NOW,
+    );
+    expect(res.ddts).toBe(1);
+    const [after] = await db.select().from(storeTransfer).where(eq(storeTransfer.id, t.id));
+    expect([after.ddt, after.ddtOn, after.status, after.state]).toEqual(["2603/575", "2026-12-13", "shipped", "open"]);
+    expect(after.lines).toEqual(row.lines);
+    expect((await storeTransfers(db, 3, NOW)).out.find((x) => x.id === t.id)!.status).toBe("shipped");
+    // the same again: nothing to write; the old program (no scannerDdts) still works
+    expect((await publishTransfers(db, { seen: 999, transfers: [], allowEmpty: true, scannerDdts: [{ extId: row.extId, ddt: "2603/575", ddtOn: "2026-12-13" }] }, NOW)).ddts).toBe(0);
+    expect((await publishTransfers(db, { seen: 999, transfers: [], allowEmpty: true }, NOW)).ddts).toBe(0);
+    // with the DDT made the store can no longer change it on the scanner
+    expect((await madeTransfers(db, filippo, NOW)).made[0].locked).toMatch(/DDT/);
   });
 
   it("the program gets each scanner transfer once, with its lines, to export the DDT and count it on the way", async () => {
