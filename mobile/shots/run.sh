@@ -110,12 +110,19 @@ tap_text() {    # tap the middle of the first view with text = $1
     | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/')
   [ -n "${4:-}" ] && adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
 }
+tap_field() {   # tap the number of the window (its text field), as the store does to type it
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+  set -- $(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep 'class="android.widget.EditText"' | tail -1 \
+    | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/')
+  [ -n "${4:-}" ] && adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
+}
+snap() { timeout 20 adb exec-out screencap -p > "$OUT/$1.png"; echo "shot $1"; }   # as it is (the keyboard stays)
 start --es page newtr --es scan 8000000000017; sleep 7
-tap_at "Scrivi il numero" 0.5;  sleep 2; ime 13t1-ime; shot 13t1-numero-finestra 0
-adb shell input text 3; tap_text OK; sleep 2; ime 13t2-ime; shot 13t2-dopo-ok 0
-sleep 3;                        ime 13t3-ime; shot 13t3-dopo-ok-3s 0
-tap_at "Scrivi il numero" 0.5;  sleep 2; adb shell input text 4; adb shell input keyevent KEYCODE_ENTER
-sleep 2; ime 13t4-ime; shot 13t4-dopo-invio 0
+tap_at "Scrivi il numero" 0.5;  sleep 2; tap_field; sleep 2; ime 13t1-ime; snap 13t1-numero-finestra
+adb shell input text 3; tap_text OK; sleep 2; ime 13t2-ime; snap 13t2-dopo-ok
+sleep 3;                        ime 13t3-ime; snap 13t3-dopo-ok-3s
+tap_at "Scrivi il numero" 0.5;  sleep 2; tap_field; sleep 2; adb shell input text 4; adb shell input keyevent KEYCODE_ENTER
+sleep 2; ime 13t4-ime; snap 13t4-dopo-invio
 adb shell settings put secure show_ime_with_hard_keyboard 0
 start --es page newtr --es open register; shot 13k-nuovo-registra 6
 start --es page transfers;  shot 13p-trasferimenti-in-corso 6
