@@ -65,6 +65,11 @@ object C {
     const val BROWN_SOFT = 0xFFFDEBD3.toInt()
     const val SLATE = 0xFF334155.toInt()
     const val SLATE_SOFT = 0xFFE8ECF2.toInt()
+    /** «Fuori assortimento» (2026-12-17): warm grey, not the blue-grey of «Sconosciuto» nor the red of «Non in Griglia» */
+    const val STONE = 0xFF57534E.toInt()
+    const val STONE_INK = 0xFF44403C.toInt()
+    const val STONE_SOFT = 0xFFF5F5F4.toInt()
+    const val STONE_LINE = 0xFFD6D3D1.toInt()
 }
 
 class Ui(private val a: Activity) {

@@ -49,6 +49,7 @@ object Icons {
     val INFO = spec("M12 11v5M12 8h.01", floatArrayOf(12f, 12f, 8.5f))
     val REFRESH = spec("M4 18v-6h6") { it.addArc(RectF(4f, 4f, 20f, 20f), 180f, 290f) }
     val MORE = spec("M12 5.5h.01M12 12h.01M12 18.5h.01")
+    val ARCHIVE = spec("M3 4h18v4H3zM5 8v12h14V8M10 12h4")
     val TAG = spec("M3 12V4h8l10 10-8 8z", floatArrayOf(7.5f, 7.5f, 1.2f))
     // the module shell (ModulesScreen.kt)
     val HOME = spec("M3 10.5L12 3l9 7.5V21h-6v-6H9v6H3z")

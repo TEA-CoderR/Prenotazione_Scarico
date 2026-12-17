@@ -271,9 +271,9 @@ object Requests {
         "other" to "Altro",
     )
 
-    /** Unknown barcodes, items taken out of the Griglia and Griglia items no wholesaler has this week. */
+    /** Unknown barcodes, items out of the assortment / taken out of the Griglia and Griglia items no wholesaler has this week. */
     fun eligible(v: Verdict): Boolean = when (v.kind) {
-        Kind.UNKNOWN, Kind.NOT_AVAILABLE -> true
+        Kind.UNKNOWN, Kind.NOT_AVAILABLE, Kind.OUT -> true
         Kind.URGENT_ONLY, Kind.DIRECT_ONLY -> v.item?.griglia == 2
         else -> false
     }

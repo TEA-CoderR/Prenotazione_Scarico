@@ -28,9 +28,24 @@ class CatalogTest {
         assertEquals(Kind.NOT_AVAILABLE, Catalog.judgeItem(item(1)).kind)
         // not in Griglia but a wholesaler has it: only in an emergency
         assertEquals(Kind.URGENT_ONLY, Catalog.judgeItem(item(0, listOf("MEGA CASH"), direct = "SAIS")).kind)
-        assertEquals(Kind.URGENT_ONLY, Catalog.judgeItem(item(2, listOf("MELONI"))).kind)
+        assertEquals(Kind.URGENT_ONLY, Catalog.judgeItem(item(2, listOf("MELONI"), direct = "HENKEL DIRETTO")).kind)
         assertEquals(Kind.DIRECT_ONLY, Catalog.judgeItem(item(0, direct = "BAMA")).kind)
         assertEquals(Kind.UNKNOWN, Catalog.judgeItem(null).kind)
+    }
+
+    @Test
+    fun outOfTheAssortment() {
+        // in neither Griglia (DETERSIVO or a direct supplier's SCHEDA): dropped, even if a wholesaler still has it
+        assertEquals(Kind.OUT, Catalog.judgeItem(item(0)).kind)
+        assertEquals(Kind.OUT, Catalog.judgeItem(item(2)).kind)
+        assertEquals(Kind.OUT, Catalog.judgeItem(item(0, listOf("MEGA CASH"))).kind)
+        assertEquals(Kind.OUT, Catalog.judgeItem(item(2, listOf("MELONI"))).kind)
+        // a substitute still wins (order the new one), and a Griglia item is never «out»
+        assertEquals(Kind.SUBSTITUTE, Catalog.judgeItem(item(2, sub = "8001", subName = "N")).kind)
+        assertEquals(Kind.NOT_AVAILABLE, Catalog.judgeItem(item(1)).kind)
+        // the office can ask: «Chiedi di riprenderlo»
+        assertTrue(Requests.eligible(Catalog.judgeItem(item(0))))
+        assertEquals("off", Requests.itemKind(Catalog.judgeItem(item(0))))
     }
 
     @Test
