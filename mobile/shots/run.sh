@@ -136,6 +136,7 @@ start --es page mlist --es pairCode GESTIONE;    shot 20d-gestione-lista 6
 start --es page mpending --es pairCode GESTIONE; shot 20e-gestione-non-inviate 6
 start --es page mstill --es pairCode GESTIONE;   shot 20f-gestione-ancora-qui 6
 start --es page mhome --es pairCode GESTIONE --es store 0; shot 20g-gestione-bms 6
+start --es page mhome --es pairCode GESTIONE --es scan 8000000000017; shot 20h-gestione-scheda-prodotto 8
 # the BMS warehouse scanner (pairCode BMS): its own app (2026-12-11)
 start --es page bms --es pairCode BMS; sleep 6
 start --es page bms --es pairCode BMS;        shot 18-bms-oggi 5
