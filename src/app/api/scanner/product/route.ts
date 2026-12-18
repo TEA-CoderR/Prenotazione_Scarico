@@ -9,7 +9,7 @@ export async function GET(request: Request) {
   if (device instanceof Response) return device;
   const ean = new URL(request.url).searchParams.get("ean") ?? "";
   try {
-    const p = await productCard(getDb(), ean, device.entityCode);
+    const p = await productCard(getDb(), ean, device.entityCode, device.kind === "manager");
     return p ? Response.json(p) : Response.json({ error: "NOT_FOUND", message: "Prodotto non trovato" }, { status: 404 });
   } catch (err) {
     return bookingErrorResponse(err);

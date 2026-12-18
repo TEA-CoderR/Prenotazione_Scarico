@@ -20,7 +20,7 @@ const sales = z
   .record(z.string().regex(/^\d{1,2}$/), z.object({ m: z.array(qty).min(1).max(36), d30: qty }))
   .nullable()
   .optional();
-/** [ean, code, name, dept, supplier, price, promo, promoEnd, {store: pieces}, {store: {m, d30}}?, [supId, supCode]?, pack?] */
+/** [ean, code, name, dept, supplier, price, promo, promoEnd, {store: pieces}, {store: {m, d30}}?, [supId, supCode]?, pack?, cost?] */
 const row = z.tuple([
   z.string().trim().regex(/^\d{1,20}$/),
   z.string().trim().max(40),
@@ -36,6 +36,8 @@ const row = z.tuple([
   z.tuple([z.string().trim().max(20), z.string().trim().max(60)]).nullable().optional(),
   /** pieces per box in the ERP (qtasmallbox; 2026-12-12: the scanner shows it); 0 / null = not known */
   z.number().nonnegative().max(100000).nullable().optional(),
+  /** purchase price per piece in the ERP (PrezzoForn; 2026-12-18: only manager scanners see it); 0 / null = not known */
+  z.number().finite().nonnegative().max(100_000).nullable().optional(),
 ]);
 const partSchema = z.object({
   upload: z.string().trim().min(6).max(60),
@@ -69,6 +71,7 @@ export async function putProductsPart(db: Db, raw: unknown, now = new Date()) {
       supId: r[10]?.[0] ?? "",
       supCode: r[10]?.[1] ?? "",
       pack: r[11] && r[11] > 0 ? r[11] : null,
+      cost: r[12] && r[12] > 0 ? r[12] : null,
       sales: p.salesMonth && r[9] && Object.keys(r[9]).length ? r[9] : null,
       salesMonth: p.salesMonth,
       upload: p.upload,
@@ -93,6 +96,7 @@ export async function putProductsPart(db: Db, raw: unknown, now = new Date()) {
             supId: sql`excluded.sup_id`,
             supCode: sql`excluded.sup_code`,
             pack: sql`excluded.pack`,
+            cost: sql`excluded.cost`,
             sales: sql`excluded.sales`,
             salesMonth: sql`excluded.sales_month`,
             upload: sql`excluded.upload`,
@@ -116,8 +120,11 @@ export async function putProductsPart(db: Db, raw: unknown, now = new Date()) {
   });
 }
 
-/** One product by barcode (leading zeros ignored), with the stock of every store by name; null = not known. */
-export async function productCard(db: Db, rawEan: string, storeCode: number | null) {
+/**
+ * One product by barcode (leading zeros ignored), with the stock of every store by name; null = not known.
+ * `withCost`: the purchase price too (manager scanners only, 2026-12-18); a store scanner never receives it.
+ */
+export async function productCard(db: Db, rawEan: string, storeCode: number | null, withCost = false) {
   if (!/^\d{1,20}$/.test(rawEan.trim())) throw new BookingError("VALIDATION", "Codice a barre non valido");
   const [p] = await db.select().from(productInfo).where(eq(productInfo.ean, normEan(rawEan)));
   if (!p) return null;
@@ -149,6 +156,8 @@ export async function productCard(db: Db, rawEan: string, storeCode: number | nu
     promoEnd: p.promoEnd,
     /** pieces per box (null = not published) */
     pack: p.pack,
+    /** purchase price per piece (manager scanners only; null = not published / not allowed) */
+    cost: withCost ? p.cost : null,
     stock,
     sales,
     salesMonth: sales.length ? p.salesMonth : null,

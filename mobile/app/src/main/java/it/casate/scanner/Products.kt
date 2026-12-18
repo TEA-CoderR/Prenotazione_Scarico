@@ -11,7 +11,9 @@ data class ProductCard(val ean: String, val code: String, val name: String, val 
                        val price: Double?, val promo: Double?, val promoEnd: String?, val stock: List<StoreQty>, val dataDate: String?,
                        val sales: List<StoreSales> = emptyList(), val salesMonth: String? = null,
                        /** pieces per box published by the office (null = not known) */
-                       val pack: Double? = null)
+                       val pack: Double? = null,
+                       /** purchase price per piece (only a manager scanner receives it, 2026-12-18; null = not known) */
+                       val cost: Double? = null)
 
 object Products {
     private fun dbl(o: JSONObject, k: String): Double? = if (o.isNull(k) || !o.has(k)) null else o.optDouble(k).takeIf { !it.isNaN() }
@@ -29,7 +31,7 @@ object Products {
         return ProductCard(o.optString("ean"), o.optString("code"), o.optString("name"), o.optString("dept"), o.optString("supplier"),
             dbl(o, "price"), dbl(o, "promo"), o.optString("promoEnd").ifEmpty { null }, st, o.optString("dataDate").ifEmpty { null },
             sales, if (o.isNull("salesMonth")) null else o.optString("salesMonth").ifEmpty { null },
-            dbl(o, "pack")?.takeIf { it > 0 })
+            dbl(o, "pack")?.takeIf { it > 0 }, dbl(o, "cost")?.takeIf { it > 0 })
     }
 
     /**

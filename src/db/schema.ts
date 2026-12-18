@@ -689,6 +689,8 @@ export const productInfo = pgTable("product_info", {
   supCode: text("sup_code").notNull().default(""),
   /** pieces per box in the ERP (qtasmallbox), shown on the scanner (0019); null = not published */
   pack: numeric("pack", { precision: 10, scale: 2, mode: "number" }),
+  /** purchase price per piece in the ERP (PrezzoForn), shown only on manager scanners (0026); null = not published */
+  cost: numeric("cost", { precision: 12, scale: 3, mode: "number" }),
   salesMonth: text("sales_month"),
   updatedAt: tstz("updated_at").notNull().defaultNow(),
 });

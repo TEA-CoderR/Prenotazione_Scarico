@@ -52,6 +52,15 @@ describe.skipIf(!url)("scanner product card (PostgreSQL)", () => {
     expect((await productCard(db, "8001090000217", 3))!.pack).toBeNull(); // 0 = not known
   });
 
+  it("keeps the purchase price (13th item) and gives it only to manager scanners", async () => {
+    const base = ["8001090000224", "4472", "SCOTTEX 8 ROT", "CARTA", "MEGA", 6.5, null, null, { "3": 40 }, null];
+    await putProductsPart(db, { upload: "up-cost-1", part: 0, parts: 1, rows: [[...base, ["12", "SC8"], 6, 3.125], [...base.slice(0, 1).map(() => "8001090000231"), ...base.slice(1), null, null, 0]] });
+    expect((await productCard(db, "8001090000224", 3, true))!.cost).toBe(3.125);
+    expect((await productCard(db, "8001090000224", 3))!.cost).toBeNull(); // a store scanner never gets it
+    expect((await productCard(db, "8001090000231", 3, true))!.cost).toBeNull(); // 0 = not known
+    await expect(putProductsPart(db, { upload: "up-cost-2", part: 0, parts: 1, rows: [[...base, null, null, -1]] })).rejects.toBeInstanceOf(BookingError);
+  });
+
   it("keeps the monthly sales of every store when the program sends them", async () => {
     const months = (n: number) => ({ m: [...Array(23).fill(0), n], d30: n + 1 });
     await putProductsPart(db, {

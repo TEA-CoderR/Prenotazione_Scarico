@@ -13,6 +13,7 @@ import {
   storeTransfers,
   transferByExt,
   transferDdtFile,
+  transfersDdtFile,
   transferEventsAfter,
   transfersCount,
 } from "@/lib/store/transfers";
@@ -171,5 +172,24 @@ describe.skipIf(!url)("store transfers (PostgreSQL)", () => {
     const { file, name } = await transferDdtFile(db, 3, id);
     expect(name).toMatch(/^DDT_.+\.xlsx$/);
     expect(file.subarray(0, 2).toString()).toBe("PK");
+  });
+
+  it("merges the lists of several transfers to the same store into one file (2026-12-17)", async () => {
+    const l1 = [{ ean: "8001090213465", code: "198486", name: "VIT BOBINA", dept: "CARTA", qty: 24 }];
+    const l2 = [{ ean: "8001090213465", code: "198486", name: "VIT BOBINA", dept: "CARTA", qty: 6 }, { ean: "8001480000017", code: "59047", name: "DOTS", dept: "CASA", qty: 3 }];
+    await publishTransfers(db, { seen: 0, transfers: [tr("T1", { lines: l1 }), tr("T2", { lines: l2 }), tr("T3", { to: 2, lines: l1 }), tr("T4", { lines: l1 })] }, NOW);
+    const [a, b, c, d] = await Promise.all(["T1", "T2", "T3", "T4"].map(async (x) => (await transferByExt(db, x))!.id));
+    for (const [id, l, k] of [[a, l1, "pick-0001"], [b, l2, "pick-0002"], [c, l1, "pick-0003"]] as const)
+      await pickTransfer(db, filippo, id, { key: k, by: "Marco", colli: 1, lines: l.map((x, i) => ({ i, qty: x.qty })) }, NOW);
+    const { file, name, lists, rows } = await transfersDdtFile(db, 3, [a, b], NOW);
+    expect([lists, rows]).toEqual([2, 2]); // VIT BOBINA once: 24 + 6
+    expect(name).toMatch(/^DDT_.+_2liste_20261208\.xlsx$/);
+    expect(file.subarray(0, 2).toString()).toBe("PK");
+    expect((await storeTransfers(db, 3, NOW)).out.filter((t) => t.listedAt).map((t) => t.id).sort()).toEqual([a, b].sort());
+    await expectCode(transfersDdtFile(db, 3, [a, c], NOW), "CONFLICT"); // two different stores
+    await expectCode(transfersDdtFile(db, 3, [a, d], NOW), "CONFLICT"); // not prepared yet
+    await expectCode(transfersDdtFile(db, 5, [a, b], NOW), "FORBIDDEN"); // only the sending store
+    await expectCode(transfersDdtFile(db, 3, [], NOW), "VALIDATION");
+    await expectCode(transfersDdtFile(db, 3, Array.from({ length: 13 }, (_, i) => a + i), NOW), "VALIDATION");
   });
 });

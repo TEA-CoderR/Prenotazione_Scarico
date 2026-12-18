@@ -690,6 +690,46 @@ SCREENS["guide_out"] = (
     '<div class="btn" data-mk="4" style="flex:1">➤ Chiedi di riprenderlo</div></div>'
 )
 
+# 2026-12-18 · «Scheda prodotto»: the supplier under the barcode (every scanner) and the purchase price (manager scanners)
+def _pcard(facts, manager=False):
+    rows = "".join(
+        f'<div data-mk="{m}" style="display:flex;align-items:center;gap:6px;margin-top:{6 if k == 0 else 2}px;white-space:nowrap">'
+        f'<span style="width:62px;flex:none;font-weight:700;font-size:9.5px;letter-spacing:.07em;color:{col}">{lbl}</span>'
+        f'<span style="font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis">{val}</span></div>'
+        for k, (lbl, val, col, m) in enumerate(facts))
+    badge = ('<span style="margin-left:auto;font-weight:700;font-size:10px;color:#5B21B6;background:#EEE6FD;border-radius:8px;'
+             'padding:3px 7px">⇄ GESTIONE</span>') if manager else ""
+    st = "".join(
+        f'<div style="display:flex;align-items:center;min-height:46px;{"border-top:1px solid #E6E8EE" if k else ""}">'
+        f'<div style="width:112px;font-weight:600;font-size:14px">{n}<div style="font-weight:500;font-size:11px;color:#5B6478">{sub}</div></div>'
+        f'<div style="flex:1;height:10px;background:#F3F4F7;border-radius:6px;margin:0 8px"><div style="height:10px;width:{w}%;background:#9DB7E8;border-radius:6px"></div></div>'
+        f'<div style="width:56px;text-align:right;font-weight:600;font-size:14px">{q} pz</div></div>'
+        for k, (n, sub, q, w) in enumerate([("SAN FILIPPO", '<span style="color:#1E3FCC;font-weight:700">Questo negozio</span>', 4, 10),
+                                           ("BMS", "venduti 30 gg: 0", 38, 100), ("FOIANO", "venduti 30 gg: 3", 2, 6),
+                                           ("MARLIA", "venduti 30 gg: 1", 5, 13), ("SAN MARCO", "venduti 30 gg: 2", 7, 18)]))
+    return (
+        '<div style="background:#F3F4F7;height:700px">'
+        '<div style="display:flex;align-items:center;gap:12px;padding:18px 16px 10px"><div style="width:38px;height:38px;border-radius:19px;'
+        'background:#fff;display:grid;place-items:center;font-size:20px">‹</div><div><div style="font-weight:800;font-size:21px">Scheda prodotto</div>'
+        f'<div style="font-size:13px;color:#5B6478">S.FILIPPO</div></div>{badge}</div>'
+        '<div style="margin:4px 14px 0;background:#fff;border:1px solid #E6E8EE;border-radius:22px;padding:14px">'
+        '<div style="display:flex;gap:12px;align-items:flex-start"><div style="width:88px;height:88px;flex:none;border:1px solid #E6E8EE;'
+        'border-radius:14px;display:grid;place-items:center;font-weight:700;font-size:20px;color:#5B6478">CP</div><div style="flex:1;min-width:0">'
+        '<div style="font-weight:700;font-size:11px;color:#1E3FCC;letter-spacing:.06em">ANIMALI</div>'
+        '<div style="font-weight:700;font-size:17px;margin-top:2px">CUCCIA ANIMALI 45 CM</div>'
+        '<div style="font-size:13px;color:#5B6478;letter-spacing:.08em;margin-top:3px">8000619026530</div>' + rows + '</div></div>'
+        '<div style="display:flex;align-items:flex-end;margin-top:12px"><span style="font-weight:700;font-size:25px">€ 9,99</span>'
+        '<span class="grow"></span><div style="text-align:right"><div style="font-weight:700;font-size:10px;color:#5B6478;letter-spacing:.06em">COLLO</div>'
+        '<div style="font-weight:600;font-size:16px">2 pz</div></div></div></div>'
+        '<div style="display:flex;justify-content:space-between;margin:16px 16px 8px;font-weight:700;font-size:12px;color:#5B6478;letter-spacing:.08em">'
+        'GIACENZA NEI NEGOZI<span style="font-weight:400;color:#8A93A6;letter-spacing:0">dati del 17/12</span></div>'
+        '<div style="margin:0 14px;background:#fff;border:1px solid #E6E8EE;border-radius:20px;padding:2px 14px">' + st + '</div></div>'
+    )
+
+
+SCREENS["guide_product_supplier"] = _pcard([("FORNITORE", "GD PETSHOP SRL", "#8A93A6", "1")])
+SCREENS["guide_product_cost"] = _pcard([("FORNITORE", "GD PETSHOP SRL", "#8A93A6", "1"), ("ACQUISTO", "€ 5,00", "#6D28D9", "2")], manager=True)
+
 
 def render(names=None):
     from playwright.sync_api import sync_playwright

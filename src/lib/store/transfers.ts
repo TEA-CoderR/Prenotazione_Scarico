@@ -603,6 +603,65 @@ export async function transferDdtFile(db: Db, store: number, id: number, now = n
   return { file, name: `DDT_${safe(from)}-${safe(to)}_${t.extId.replace(/[^A-Za-z0-9-]+/g, "")}.xlsx` };
 }
 
+/**
+ * At most this many lists in one merged file (2026-12-17): the purchasing program recognises a DDT made from several
+ * transfers of the same route by trying their combinations, up to 12 (transfer_flow.GROUP_MAX).
+ */
+export const MERGE_MAX = 12;
+
+/**
+ * Several DDT lists as one (2026-12-17 user: «choose some or all of a store's lists and merge them into one, to import
+ * into ITO together»). The same product (code, else barcode) in several lists becomes one row with the pieces added up;
+ * the rows stay in the order they first appear; the other columns are taken from the first list that has them.
+ */
+export function mergeDdtRows(lists: (string | number)[][][]): (string | number)[][] {
+  const out: (string | number)[][] = [];
+  const at = new Map<string, number>();
+  for (const rows of lists) {
+    for (const r of rows) {
+      const key = String(r[0] || "").trim() ? `c:${String(r[0]).trim()}` : `e:${normEan(String(r[1] ?? ""))}`;
+      const k = at.get(key);
+      if (k === undefined) {
+        at.set(key, out.length);
+        out.push([...r]);
+        continue;
+      }
+      const o = out[k];
+      o[5] = Number(o[5]) + Number(r[5]);
+      for (const c of [3, 4, 6]) if (o[c] === "" && r[c] !== "") o[c] = r[c];
+    }
+  }
+  return out;
+}
+
+/**
+ * The DDT lists of some transfers of the same store, merged into one Excel for the ERP (one DDT). They must all leave
+ * from this store towards one store (a DDT goes to one place) and be prepared on the scanner. All are marked as
+ * downloaded, so a later change on the scanner shows «download it again» on each.
+ */
+export async function transfersDdtFile(db: Db, store: number, ids: number[], now = new Date()) {
+  const uniq = [...new Set(ids)];
+  if (!uniq.length) throw new BookingError("VALIDATION", "Scegli almeno una lista");
+  if (uniq.length > MERGE_MAX) throw new BookingError("VALIDATION", `Al massimo ${MERGE_MAX} liste insieme`);
+  const ts = await db.select().from(storeTransfer).where(inArray(storeTransfer.id, uniq));
+  if (ts.length !== uniq.length) throw new BookingError("NOT_FOUND", "Trasferimento non trovato");
+  if (ts.some((t) => t.fromCode !== store)) throw new BookingError("FORBIDDEN", "Questo trasferimento parte da un altro negozio");
+  if (new Set(ts.map((t) => t.toCode)).size > 1)
+    throw new BookingError("CONFLICT", "Un DDT va a un solo negozio: scegli liste per lo stesso negozio");
+  if (ts.some((t) => !t.picked)) throw new BookingError("CONFLICT", "Prima va preparato con lo scanner: poi si sanno i pezzi del DDT");
+  ts.sort((a, b) => uniq.indexOf(a.id) - uniq.indexOf(b.id));
+  const rows = mergeDdtRows(await Promise.all(ts.map(async (t) => ddtRows(await withErpDetails(db, t)))));
+  if (!rows.length) throw new BookingError("CONFLICT", "Non è stato preparato nessun pezzo: niente da mettere nel DDT");
+  const names = new Map((await db.select({ code: entity.code, name: entity.name }).from(entity)).map((e) => [e.code, e.name]));
+  const from = names.get(store) ?? String(store);
+  const to = names.get(ts[0].toCode) ?? String(ts[0].toCode);
+  const file = xlsx(`TR-${from}-${to}`, [DDT_HEAD, ...rows], { widths: [10, 16, 44, 10, 12, 8, 8], textCols: [0, 1, 4] });
+  await db.update(storeTransfer).set({ listedAt: now }).where(inArray(storeTransfer.id, uniq));
+  const safe = (s: string) => s.replace(/[^A-Za-z0-9.]+/g, "_");
+  const tail = ts.length === 1 ? ts[0].extId.replace(/[^A-Za-z0-9-]+/g, "") : `${ts.length}liste_${now.toISOString().slice(0, 10).replace(/-/g, "")}`;
+  return { file, name: `DDT_${safe(from)}-${safe(to)}_${tail}.xlsx`, lists: ts.length, rows: rows.length };
+}
+
 // ------------------------------------------------------------------ «Nuovo trasferimento» (made on the store's scanner)
 
 /** The stores a store can send to (the five shops; never itself, never the warehouse). */

@@ -52,4 +52,15 @@ class ProductsTest {
         assertNull(Products.storeInfo(c, YearMonth.of(2027, 4)))
         assertNull(Products.storeInfo(c.copy(sales = c.sales.drop(1))))
     }
+
+    @Test
+    fun purchasePriceOnlyWhenSent() {
+        assertEquals(5.865, Products.parse(JSONObject("""{"ean":"1","stock":[],"cost":5.865}""")).cost!!, 0.0)
+        assertNull(Products.parse(JSONObject("""{"ean":"1","stock":[],"cost":0}""")).cost)
+        assertNull(Products.parse(JSONObject("""{"ean":"1","stock":[],"cost":null}""")).cost)
+        assertNull(Products.parse(JSONObject("""{"ean":"1","stock":[]}""")).cost)
+        assertEquals("€ 5,00", costText(5.0))
+        assertEquals("€ 1,25", costText(1.25))
+        assertEquals("€ 5,865", costText(5.865))
+    }
 }
