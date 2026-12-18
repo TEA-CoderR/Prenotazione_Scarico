@@ -199,7 +199,11 @@ class MainActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) main.post { focusSink() }
+        if (hasFocus) main.post {
+            focusSink()
+            // back from a window that had the keyboard: the invisible scan field must never keep it (2026-12-17)
+            if (::sink.isInitialized && currentFocus === sink) hideKeyboard(sink)
+        }
     }
 
     /** Scanner in keystroke mode (default Profile0): catch the typed code even when no field has focus. */

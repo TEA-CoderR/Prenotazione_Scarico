@@ -100,6 +100,30 @@ adb shell wm size 1080x2160; adb shell wm density 480
 start --es page newtr --es scan 8003670000015; shot 13n-nuovo-schermo-tc22 7
 start --es page newtr --es scan 8000000000017; shot 13o-nuovo-schermo-tc22-collo 7
 adb shell wm size reset; adb shell wm density reset
+# typing a number in «Nuovo trasferimento» (2026-12-17, the store: after typing a quantity the keyboard kept coming back):
+# the window «Pezzi per …», then the page under it; what the keyboard does is in 13t-*.txt (mInputShown = on screen)
+adb shell settings put secure show_ime_with_hard_keyboard 1
+ime() { adb shell dumpsys input_method > "$OUT/$1.txt" 2>&1; grep -E "mInputShown|mServedView=|mCurFocusedWindowName|mFocusedWindow=" "$OUT/$1.txt" | head -6 | sed "s/^/$1: /"; }
+tap_text() {    # tap the middle of the first view with text = $1
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+  set -- $(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep "text=\"$1\"" | head -1 \
+    | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/')
+  [ -n "${4:-}" ] && adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
+}
+tap_field() {   # tap the number of the window (its text field), as the store does to type it
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+  set -- $(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep 'class="android.widget.EditText"' | tail -1 \
+    | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/')
+  [ -n "${4:-}" ] && adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
+}
+snap() { timeout 20 adb exec-out screencap -p > "$OUT/$1.png"; echo "shot $1"; }   # as it is (the keyboard stays)
+start --es page newtr --es scan 8000000000017; sleep 7
+tap_at "Scrivi il numero" 0.5;  sleep 2; tap_field; sleep 2; ime 13t1-ime; snap 13t1-numero-finestra
+adb shell input text 3; tap_text OK; sleep 2; ime 13t2-ime; snap 13t2-dopo-ok
+sleep 3;                        ime 13t3-ime; snap 13t3-dopo-ok-3s
+tap_at "Scrivi il numero" 0.5;  sleep 2; tap_field; sleep 2; adb shell input text 4; adb shell input keyevent KEYCODE_ENTER
+sleep 2; ime 13t4-ime; snap 13t4-dopo-invio
+adb shell settings put secure show_ime_with_hard_keyboard 0
 start --es page newtr --es open register; shot 13k-nuovo-registra 6
 start --es page transfers;  shot 13p-trasferimenti-in-corso 6
 start --es page made;       shot 13q-miei-trasferimenti 6
