@@ -22,6 +22,11 @@ data class Item(
     val pack: Double? = null,
     val bestPrice: Double? = null,
     val bestSource: String = "",
+    /**
+     * One of ours that we no longer buy (purchasing program: a DETERSIVO supplier's item still in a store or delivered
+     * in the last year). With no Griglia and no direct supplier it is «Fuori assortimento» even if a wholesaler lists it.
+     */
+    val retired: Boolean = false,
 )
 
 /** This store's numbers for an item (from the purchasing program; any of them may be missing). */
@@ -144,7 +149,8 @@ enum class Kind {
     DIRECT_ONLY,
     /**
      * Fuori assortimento (2026-12-17): not in the DETERSIVO Griglia (or taken out of it), no direct supplier (SCHEDA) and
-     * no substitute: an item the company dropped. Never ordered from the list (even if a wholesaler still has it): sell
+     * no substitute: an item the company dropped (taken out of the Griglia, or [Item.retired]; an item only on a
+     * wholesaler's price list that we never sold stays URGENT_ONLY). Never ordered from the list (even if a wholesaler still has it): sell
      * what is left and take the shelf label away, or ask the office to take it back. The office also publishes the old
      * DETERSIVO items the stores still have / bought this year (before: «Sconosciuto» with no numbers).
      */
@@ -224,7 +230,10 @@ class Catalog(
                 item.griglia == 1 && item.wholesalers.isNotEmpty() -> Verdict(Kind.ORDER, item, null)
                 sub != null -> Verdict(Kind.SUBSTITUTE, item, sub)
                 item.griglia == 1 -> Verdict(Kind.NOT_AVAILABLE, item, null)
-                item.direct.isEmpty() -> Verdict(Kind.OUT, item, null)
+                // 2026-12-18: only what we used to sell (taken out of the Griglia, or retired) – the rest of a
+                // wholesaler's price list stays «Solo urgenze»
+                item.direct.isEmpty() && (item.griglia == 2 || item.retired || item.wholesalers.isEmpty()) ->
+                    Verdict(Kind.OUT, item, null)
                 item.wholesalers.isNotEmpty() -> Verdict(Kind.URGENT_ONLY, item, null)
                 else -> Verdict(Kind.DIRECT_ONLY, item, null)
             }

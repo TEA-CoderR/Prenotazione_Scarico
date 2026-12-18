@@ -61,13 +61,16 @@ LINES = [  # ean, boxes, kind, reason
     ("8000000000093", 1, "griglia", None),
     ("8000000000109", 2, "griglia", None),
 ]
+# ours, no longer bought (the purchasing program's «retired» flag): «Fuori assortimento» even with a wholesaler
+RETIRED = {"8000000000222", "8000000000468"}
 NAMES = {i[0]: i[1] for i in ITEMS}
 
 
 def catalog():
     items, store = [], []
     for (ean, name, g, src, sub, subn, d, pack, dept, stock, sold, transit, sugg, price, vol) in ITEMS:
-        items.append([ean, name, g, src, sub, subn, d, pack, round(price * 0.62, 2), src[0] if src else -1])
+        items.append([ean, name, g, src, sub, subn, d, pack, round(price * 0.62, 2), src[0] if src else -1]
+                     + ([1] if ean in RETIRED else []))
         v = [vol, sold * 0.9, 0, "VOLANTINO 05/11", int(sold * 0.8), False, dept] if vol else None
         store.append([ean, stock, sold, transit, sugg, round(price * 0.62, 2), price, None, None, pack, 3 if ean == "8000000000093" else 1,
                       1 if ean == "8000000000031" else 0, [[int((TODAY - timedelta(days=9)).strftime("%Y%m%d")), 12, 0, "MELONI", 8]],

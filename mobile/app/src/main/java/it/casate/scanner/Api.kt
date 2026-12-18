@@ -510,6 +510,7 @@ class Api(private val ctx: Context) {
                     pack = num(r, 7)?.takeIf { it > 0 },
                     bestPrice = num(r, 8)?.takeIf { it > 0 },
                     bestSource = r.optInt(9, -1).let { k -> if (k >= 0) sources.optString(k, "") else "" },
+                    retired = r.optInt(10, 0) == 1,
                 )
             }
             // This store's numbers: [ean, stock, sold30, transitBoxes, suggestBoxes, cost, price, promoPrice, promoEnd, pack,

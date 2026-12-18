@@ -7,8 +7,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CatalogTest {
-    private fun item(griglia: Int, w: List<String> = emptyList(), sub: String = "", subName: String = "", direct: String = "", ean: String = "8001090000001") =
-        Item(ean, "SVELTO PIATTI 980", griglia, w, sub, subName, direct)
+    private fun item(griglia: Int, w: List<String> = emptyList(), sub: String = "", subName: String = "", direct: String = "", ean: String = "8001090000001",
+                     retired: Boolean = false) =
+        Item(ean, "SVELTO PIATTI 980", griglia, w, sub, subName, direct, retired = retired)
 
     @Test
     fun barcodeFoundWithOrWithoutLeadingZeros() {
@@ -38,8 +39,12 @@ class CatalogTest {
         // in neither Griglia (DETERSIVO or a direct supplier's SCHEDA): dropped, even if a wholesaler still has it
         assertEquals(Kind.OUT, Catalog.judgeItem(item(0)).kind)
         assertEquals(Kind.OUT, Catalog.judgeItem(item(2)).kind)
-        assertEquals(Kind.OUT, Catalog.judgeItem(item(0, listOf("MEGA CASH"))).kind)
+        assertEquals(Kind.OUT, Catalog.judgeItem(item(0, listOf("MEGA CASH"), retired = true)).kind)
         assertEquals(Kind.OUT, Catalog.judgeItem(item(2, listOf("MELONI"))).kind)
+        // only on a wholesaler's price list (we never sold it): still «Solo urgenze»
+        assertEquals(Kind.URGENT_ONLY, Catalog.judgeItem(item(0, listOf("MEGA CASH"))).kind)
+        // ours, but a direct supplier has it: direct
+        assertEquals(Kind.DIRECT_ONLY, Catalog.judgeItem(item(0, direct = "BAMA", retired = true)).kind)
         // a substitute still wins (order the new one), and a Griglia item is never «out»
         assertEquals(Kind.SUBSTITUTE, Catalog.judgeItem(item(2, sub = "8001", subName = "N")).kind)
         assertEquals(Kind.NOT_AVAILABLE, Catalog.judgeItem(item(1)).kind)
