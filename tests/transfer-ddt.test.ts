@@ -1,6 +1,6 @@
 import { inflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { DDT_HEAD, ddtRows } from "@/lib/store/transfers";
+import { DDT_HEAD, ddtRows, mergeDdtRows } from "@/lib/store/transfers";
 import { xlsx } from "@/lib/xlsx";
 
 /** The files of a stored (not compressed) ZIP, by name. */
@@ -47,5 +47,25 @@ describe("DDT list of a transfer", () => {
     // leading zero kept: the barcode is a text cell
     expect(sheet).toContain('<c r="B3" t="inlineStr" s="1"><is><t xml:space="preserve">0800494400520</t></is></c>');
     expect(sheet).toContain('<c r="F2"><v>12</v></c>');
+  });
+
+  it("merges several lists into one: the same product once with the pieces added up, first-seen order (2026-12-17)", () => {
+    const a = ddtRows({ lines, picked: null });
+    const b = ddtRows({
+      lines: [
+        { ean: "8004360074208", code: "59047", name: "DOTS C/6", dept: "CASA", qty: 4, sup: "77", supCode: "D-6", stock: 9 },
+        { ean: "8000000000001", code: "", name: "SENZA CODICE", dept: "CASA", qty: 2 },
+        { ean: "08000000000001", code: "", name: "SENZA CODICE", dept: "CASA", qty: 1 },
+      ],
+      picked: null,
+    });
+    expect(mergeDdtRows([a, b])).toEqual([
+      ["184722", "8057018594245", " BARAT. VETRO", 301, "A-12", 12, 40],
+      ["173783", "0800494400520", " TELO TNT", "", "", 12, ""],
+      ["59047", "8004360074208", " DOTS C/6", 77, "D-6", 10, 9], // 6 + 4; supplier filled in from the second list
+      ["", "8000000000001", " SENZA CODICE", "", "", 3, ""], // no code: by barcode (leading zeros ignored)
+    ]);
+    expect(mergeDdtRows([a])).toEqual(a);
+    expect(a[2][5]).toBe(6); // the lists themselves are not changed
   });
 });
