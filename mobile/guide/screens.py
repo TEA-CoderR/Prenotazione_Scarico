@@ -497,6 +497,28 @@ SCREENS["guide_transfer_receive"] = (
 )
 
 
+# 2026-12-18: with the DDT the transfer is done; the receiving store only reports what is missing or broken
+SCREENS["guide_transfers_arrived"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">Trasferimenti</div>'
+    '<div class="s">Tra negozi · S.CONCORDIO</div></div></div>'
+    + _tcap("IN ARRIVO", "1", "#0B6B4B")
+    + _TBOX + ln("FI", "g", "Da S.FILIPPO", "12 articoli · aspetta il DDT", "", _tbtn("Segnala", "#0B1220"), mk_="1") + '</div>'
+    + _tcap("ARRIVATI", "2", "#0B6B4B")
+    + '<div data-mk="2" style="padding:0 16px 18px;color:#5B6478;font-size:13px">Tutto a posto? Non serve fare niente. ⓘ</div>'
+    + _TBOX + ln("FI", "g", "Da S.FILIPPO", "31 articoli · DDT 2603/599", "", _tbtn("Segnala", "#0B1220"), mk_="3")
+    + ln("FO", "g", "Da FOIANO", "30 articoli · DDT 2601/95", "", _tbtn("Segnala", "#0B1220")) + '</div>'
+)
+
+SCREENS["guide_transfer_report"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">Segnala · da S.FILIPPO</div>'
+    '<div class="s">DDT 2603/599 · 3 articoli · 2 colli</div></div></div>'
+    '<div style="padding:8px 14px;color:#5B6478;font-size:13px">Non è obbligatorio. Se qualcosa manca o è rotto, tocca o leggi l\'articolo e invia.</div>'
+    + _TBOX + ln("VI", "", "VIT BOBINA DOPPIA CASA LAVORO", "198486 · 8001090213465", "", '<div class="mono">24</div>')
+    + ln("DO", "o", "DOTS C/6 BICCH.ACQUA 25 CL", "Mancano 2", "am", '<div class="mono am">4 / 6</div>', mk_="1")
+    + ln("VI", "", "VIT VERA SOFT 12ROT.", "343059", "", '<div class="mono">6</div>') + '</div>'
+    + '<div class="foot" data-mk="2"><div class="btn" style="background:#7A5300">✓ Segnala · 1 differenza</div></div>'
+)
+
 # «Nuovo trasferimento» made on the scanner (2026-12-12)
 _NT = {1: ("#2F6BFF", "#EAF0FF"), 2: ("#C2410C", "#FFF1E8"), 4: ("#6D3FD1", "#F1ECFF")}
 

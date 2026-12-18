@@ -156,6 +156,22 @@ describe.skipIf(!url)("store transfers (PostgreSQL)", () => {
     expect((await transferByExt(db, "T1"))!.status).toBe("cancelled");
   });
 
+  it("the DDT ends it (2026-12-18): nothing to receive, a difference can still be reported for 7 days", async () => {
+    await publishTransfers(db, { seen: 0, transfers: [tr("T1")] }, NOW);
+    const id = (await transferByExt(db, "T1"))!.id;
+    await pickTransfer(db, filippo, id, { key: "pick-0001", by: "Marco", colli: 1, lines: [{ i: 0, qty: 24 }, { i: 1, qty: 6 }] }, NOW);
+    expect(await transfersCount(db, 5)).toEqual({ toPick: 0, toReceive: 1 }); // coming, no DDT yet
+    await publishTransfers(db, { seen: 1, transfers: [tr("T1", { ddt: "2603/600", ddtOn: "2026-12-08" })] }, NOW);
+    expect(await transfersCount(db, 5)).toEqual({ toPick: 0, toReceive: 0 }); // arrived: nothing to do
+    expect((await scannerTransfers(db, concordio, NOW)).in.map((t) => t.status)).toEqual(["shipped"]); // still listed, «Segnala»
+    // a week later the program leaves it out: done, not cancelled
+    const later = new Date("2026-12-16T09:00:00Z");
+    expect(await publishTransfers(db, { seen: 1, transfers: [], allowEmpty: true }, later)).toEqual({ written: 0, closed: 1, ddts: 0 });
+    expect((await transferByExt(db, "T1"))!.status).toBe("closed");
+    const late = receiveTransfer(db, concordio, id, { key: "recv-0001", by: "Anna", lines: [{ i: 1, got: 4 }] }, later);
+    await expect(late).rejects.toThrow(/giorni dal DDT/);
+  });
+
   it("nothing found: picked with zero pieces and no boxes, the receiving store does not see it", async () => {
     await publishTransfers(db, { seen: 0, transfers: [tr("T1")] }, NOW);
     const id = (await transferByExt(db, "T1"))!.id;

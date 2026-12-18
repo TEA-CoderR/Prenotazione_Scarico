@@ -249,7 +249,7 @@ internal fun MainActivity.homeTab(): View {
     }
     val toPick = sv?.toPick ?: 0
     val toRecv = sv?.toReceive ?: 0
-    val tra = tile(Module.TRA, "$toPick", "da preparare", if (toRecv > 0) "$toRecv da ricevere" else "", C.MUTED) { showTransfers() }
+    val tra = tile(Module.TRA, "$toPick", "da preparare", if (toRecv > 0) "$toRecv in arrivo" else "", C.MUTED) { showTransfers() }
     // «Ordini e arrivi» and «Altri fornitori» live in the bottom bar now (Ordini, Acquisti): only the tiles with
     // something to do here, transfers are reached only from Oggi (2026-12-10)
     val tiles = mutableListOf(det to tra)

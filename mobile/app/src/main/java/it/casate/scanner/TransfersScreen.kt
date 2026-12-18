@@ -13,10 +13,11 @@ import java.util.UUID
 /**
  * «Trasferimenti» screens (data and rules in Transfers.kt).
  *
- *   Home card → list: Da preparare · Pronti (DDT da fare) · In arrivo · Ultimi 7 giorni
+ *   Home card → list: Da preparare · Pronti (DDT da fare) · In arrivo · Arrivati · Ultimi 7 giorni
  *   Prepare: scan an item = one piece in the box (the row turns green when complete); tap a row for
  *            «tutti», a number or «non c'è»; «Pronto» asks boxes + who, then shows what to type in the DDT
- *   Receive: one button «Tutto arrivato», or tap / scan the lines that differ and count them
+ *   Receive: not needed any more (2026-12-18: with the DDT the transfer is done, the ERP already moved the stock).
+ *            «Segnala» = the same page, only for what is missing or broken: tap / scan the lines that differ
  */
 
 // ---------------------------------------------------------------- home card
@@ -24,7 +25,7 @@ internal fun MainActivity.transfersCard(): View? {
     val sv = list.server ?: return null
     if (sv.toPick <= 0 && sv.toReceive <= 0) return null
     val r = ui.row()
-    val hot = sv.toPick > 0
+    val hot = sv.toPick > 0                       // only preparing is a job; «in arrivo» is just news
     r.background = ui.bg(if (hot) C.BLUE_SOFT else C.CARD, 16, if (hot) 0xFFC6D5FF.toInt() else C.LINE)
     r.setPadding(ui.dp(14), ui.dp(10), ui.dp(10), ui.dp(10))
     r.addView(ui.iconBadge(Icons.TRUCK, if (hot) C.CARD else C.BLUE_SOFT, C.BLUE_INK, 34, 18, 2.2f))
@@ -227,10 +228,23 @@ private fun MainActivity.fillTransfers(body: LinearLayout, v: TransferView) {
         listOfNotNull("${t.shipped.size} articoli", shipText(t), t.pickedBy?.let { "preparato da $it" }).joinToString(" · "),
         pillBtn("Fai il DDT", C.CARD, C.INK, C.LINE2) { showDdt(t) }) { showDdt(t) }, ui.lp(top = 8))
 
-    if (v.inc.isNotEmpty()) head("In arrivo", v.inc.size, C.GREEN_INK)
-    for (t in v.inc) body.addView(small(ui.initials(Transfers.store(t.from), C.GREEN_INK, C.GREEN_SOFT, 46), "Da ${Transfers.store(t.from)}",
-        listOfNotNull("${t.shipped.size} articoli", shipText(t), t.ddt?.let { "DDT $it" }).joinToString(" · "),
-        pillBtn("Ricevi", C.BLUE) { showReceive(t) }) { showReceive(t) }, ui.lp(top = 8))
+    // nothing to confirm (2026-12-18): with the DDT it has arrived; «Segnala» only if something is missing or broken
+    val coming = v.inc.filter { it.ddt == null }
+    val arrived = v.inc.filter { it.ddt != null }
+    fun segnala(t: Transfer) = pillBtn("Segnala", C.CARD, C.INK, C.LINE2) { showReceive(t) }
+    if (coming.isNotEmpty()) head("In arrivo", coming.size, C.GREEN_INK)
+    for (t in coming) body.addView(small(ui.initials(Transfers.store(t.from), C.GREEN_INK, C.GREEN_SOFT, 46), "Da ${Transfers.store(t.from)}",
+        listOfNotNull("${t.shipped.size} articoli", shipText(t), "aspetta il DDT").joinToString(" · "),
+        segnala(t)) { showReceive(t) }, ui.lp(top = 8))
+    if (arrived.isNotEmpty()) {
+        head("Arrivati", arrived.size, C.GREEN_INK)
+        body.addView(infoLine("Tutto a posto? Non serve fare niente.", "Arrivati",
+            "Con il DDT il trasferimento è chiuso: il gestionale ha già caricato la merce nel tuo negozio. " +
+                "Se manca qualcosa o è rotto, tocca «Segnala» entro $REPORT_DAYS giorni dal DDT."), ui.lp(top = 6))
+    }
+    for (t in arrived) body.addView(small(ui.initials(Transfers.store(t.from), C.GREEN_INK, C.GREEN_SOFT, 46), "Da ${Transfers.store(t.from)}",
+        listOfNotNull("${t.shipped.size} articoli", "DDT ${t.ddt}").joinToString(" · "),
+        segnala(t)) { showReceive(t) }, ui.lp(top = 8))
 
     if (v.done.isNotEmpty()) {
         head("Ultimi 7 giorni", 0, C.MUTED)
@@ -674,7 +688,7 @@ internal fun MainActivity.showReceive(t: Transfer) {
     ui.tap(back, 999, true) { leave() }
     hr.addView(back, ui.fixed(40, 40))
     val hc = ui.col()
-    hc.addView(ui.text("Ricevi da ${Transfers.store(t.from)}", 17f, Color.WHITE, ui.bold).oneLine())
+    hc.addView(ui.text("Segnala · da ${Transfers.store(t.from)}", 17f, Color.WHITE, ui.bold).oneLine())
     hc.addView(ui.text(listOfNotNull(t.ddt?.let { "DDT $it" }, "${t.shipped.size} articoli", shipText(t)).joinToString(" · "), 12f, C.ON_NAVY_MUTED).oneLine(), ui.lp(top = 1))
     hr.addView(hc, ui.lp(w = 0, weight = 1f, start = 12))
     hero.addView(hr)
@@ -692,7 +706,7 @@ internal fun MainActivity.showReceive(t: Transfer) {
     val mc = ui.col()
     val headline = ui.text("", 17f, Color.WHITE, ui.bold).lines(2)
     mc.addView(headline)
-    mc.addView(ui.text("Se il collo è giusto basta «Tutto arrivato». Se qualcosa manca o è rotto, tocca o leggi l'articolo.", 13f, C.ON_NAVY_MUTED).lines(4), ui.lp(top = 6))
+    mc.addView(ui.text("Non è obbligatorio. Se qualcosa manca o è rotto, tocca o leggi l'articolo e invia.", 13f, C.ON_NAVY_MUTED).lines(4), ui.lp(top = 6))
     mid.addView(mc, ui.lp(w = 0, weight = 1f, start = 16))
     hero.addView(mid, ui.lp(top = 16))
     root.addView(hero)
@@ -722,7 +736,7 @@ internal fun MainActivity.showReceive(t: Transfer) {
         ring.color = if (n == 0) C.GREEN else C.AMBER
         ring.invalidate()
         headline.text = if (n == 0) "Tutto come spedito" else "$n " + (if (n == 1) "differenza" else "differenze")
-        btn.addView(ui.primary(if (n == 0) "Tutto arrivato" else "Conferma · $n " + (if (n == 1) "differenza" else "differenze"),
+        btn.addView(ui.primary(if (n == 0) "Tutto arrivato" else "Segnala · $n " + (if (n == 1) "differenza" else "differenze"),
             if (n == 0) C.GREEN else C.AMBER_INK, icon = Icons.CHECK) { askReceived(t, d) })
     }
     fun edit(i: Int) = receiveEdit(t, d, i) { paint(i); summary() }
@@ -764,7 +778,8 @@ private fun MainActivity.askReceived(t: Transfer, d: ReceiveDraft) {
     box.addView(ui.text(if (n == 0) "Tutti i ${t.pickedPieces} pz sono arrivati." else "$n articoli diversi da quelli spediti: l'ufficio acquisti sistema il gestionale.", 14f, C.INK))
     box.addView(ui.text("Chi ha ricevuto", 13f, C.MUTED), ui.lp(top = 14))
     box.addView(who, ui.lp(top = 6))
-    ui.form("Ricevuto da ${Transfers.store(t.from)}?", t.ddt?.let { "DDT $it" }, null, box, "Conferma ricevimento",
+    ui.form(if (n == 0) "Tutto arrivato da ${Transfers.store(t.from)}?" else "Segnalare $n " + (if (n == 1) "differenza" else "differenze") + "?",
+        t.ddt?.let { "DDT $it" }, null, box, if (n == 0) "Conferma" else "Invia all'ufficio",
         if (n == 0) C.GREEN else C.AMBER_INK, Icons.CHECK, "Indietro") {
             val by = who.text.toString().trim()
             if (by.length < 2) { toast("Scrivi chi ha ricevuto"); return@form false }
@@ -775,7 +790,7 @@ private fun MainActivity.askReceived(t: Transfer, d: ReceiveDraft) {
                 main.post {
                     val e = r.exceptionOrNull()
                     when {
-                        e == null -> { beep(Kind.ORDER); toast("Ricevuto"); sync(quiet = true); showTransfers() }
+                        e == null -> { beep(Kind.ORDER); toast(if (n == 0) "Grazie" else "Inviato all'ufficio acquisti"); sync(quiet = true); showTransfers() }
                         e is ApiError && e.status == 401 -> unpaired()
                         else -> ui.notice("Non inviato", if (e is ApiError) (e.message ?: e.code) else "Serve la connessione: riprova con il Wi-Fi.")
                     }

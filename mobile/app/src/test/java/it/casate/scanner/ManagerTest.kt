@@ -17,7 +17,7 @@ class ManagerTest {
     @Test fun oneLinePerStore() {
         val day = { _: Long -> "ven 15:02" }
         assertEquals("Lista vuota", ManagerState.summary(line(3), 0, day))
-        assertEquals("Lista: 1 articolo · 2 da preparare · 1 da ricevere", ManagerState.summary(line(2, items = 1, pick = 2, recv = 1), 0, day))
+        assertEquals("Lista: 1 articolo · 2 da preparare · 1 in arrivo", ManagerState.summary(line(2, items = 1, pick = 2, recv = 1), 0, day))
         assertEquals("Lista inviata ven 15:02", ManagerState.summary(line(4, "submitted", 12, at = 1L), 0, day))
         assertEquals("Lista: 4 articoli · 5 non inviate", ManagerState.summary(line(5, items = 4), 5, day))
         assertEquals("3 ordini da distribuire", ManagerState.summary(line(0, open = 3), 0, day))
