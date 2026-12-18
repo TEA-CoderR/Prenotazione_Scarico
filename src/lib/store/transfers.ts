@@ -567,20 +567,48 @@ export function ddtRows(t: Pick<Row, "lines" | "picked">): (string | number)[][]
 }
 
 /**
+ * The barcode written in the DDT list is the product's main barcode in the ERP (the one the product table is
+ * published with): ITO imports a line only by its main barcode, a product's other barcodes are skipped and the
+ * pieces have to be typed by hand (2026-12-18 user). mainOf = product code → the barcodes the product table has for
+ * it; the line's own barcode is kept when it is one of them, or when the code is not in the table.
+ */
+export function withMainEans<T extends Pick<Row, "lines">>(t: T, mainOf: Map<string, string[]>): T {
+  return {
+    ...t,
+    lines: t.lines.map((l) => {
+      const mains = (l.code && mainOf.get(l.code)) || [];
+      return mains.length && !mains.some((m) => normEan(m) === normEan(l.ean)) ? { ...l, ean: mains[0] } : l;
+    }),
+  };
+}
+
+/**
  * Lines without the supplier (a scanner transfer registered before the product table carried it): taken now from
- * the published product table, so the ERP import is complete. The stored transfer is not changed.
+ * the published product table, so the ERP import is complete; every barcode becomes the main one (withMainEans).
+ * The stored transfer is not changed.
  */
 async function withErpDetails<T extends Pick<Row, "lines" | "picked">>(db: Db, t: T): Promise<T> {
   const eans = t.lines.filter((l) => !(l.sup ?? "").trim() && l.ean).map((l) => normEan(l.ean));
-  if (!eans.length) return t;
-  const info = new Map((await db.select().from(productInfo).where(inArray(productInfo.ean, eans))).map((p) => [p.ean, p]));
-  return {
+  const info = new Map(
+    (eans.length ? await db.select().from(productInfo).where(inArray(productInfo.ean, eans)) : []).map((p) => [p.ean, p]),
+  );
+  const filled = {
     ...t,
     lines: t.lines.map((l) => {
       const p = (l.sup ?? "").trim() ? null : info.get(normEan(l.ean));
       return p ? { ...l, sup: p.supId ?? "", supCode: l.supCode || p.supCode || "", code: l.code || p.code || "" } : l;
     }),
   };
+  const codes = [...new Set(filled.lines.map((l) => l.code).filter((c) => c))];
+  const mainOf = new Map<string, string[]>();
+  for (let k = 0; k < codes.length; k += 1000) {
+    const rows = await db
+      .select({ ean: productInfo.ean, code: productInfo.code })
+      .from(productInfo)
+      .where(inArray(productInfo.code, codes.slice(k, k + 1000)));
+    for (const p of rows) if (p.code) mainOf.set(p.code, [...(mainOf.get(p.code) ?? []), p.ean]);
+  }
+  return withMainEans(filled, mainOf);
 }
 
 /**
