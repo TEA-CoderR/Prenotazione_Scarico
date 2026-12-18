@@ -1,6 +1,6 @@
 import { inflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { DDT_HEAD, ddtRows, mergeDdtRows } from "@/lib/store/transfers";
+import { DDT_HEAD, ddtRows, mergeDdtRows, withMainEans } from "@/lib/store/transfers";
 import { xlsx } from "@/lib/xlsx";
 
 /** The files of a stored (not compressed) ZIP, by name. */
@@ -67,5 +67,15 @@ describe("DDT list of a transfer", () => {
     ]);
     expect(mergeDdtRows([a])).toEqual(a);
     expect(a[2][5]).toBe(6); // the lists themselves are not changed
+  });
+
+  it("writes the product's main barcode, not the one scanned: ITO imports only the main one (2026-12-18)", () => {
+    const t = withMainEans({ lines }, new Map([["184722", ["8000000000999"]], ["173783", ["800494400520"]]]));
+    expect(ddtRows({ ...t, picked: null }).map((r) => [r[0], r[1]])).toEqual([
+      ["184722", "8000000000999"], // another barcode of the product → the main one
+      ["173783", "0800494400520"], // same barcode (leading zero only): kept as it is
+      ["59047", "8004360074208"], // not in the product table: kept
+    ]);
+    expect(lines[0].ean).toBe("8057018594245"); // the stored lines are not changed
   });
 });

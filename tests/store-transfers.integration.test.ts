@@ -1,7 +1,9 @@
-import { sql } from "drizzle-orm";
+import { inflateRawSync } from "node:zlib";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createDb, type Db } from "@/db/client";
 import { runMigrations } from "@/db/migrate";
+import { productInfo } from "@/db/schema";
 import { seed } from "@/db/seed";
 import { BookingError } from "@/lib/booking/errors";
 import { putProductsPart } from "@/lib/products";
@@ -23,6 +25,22 @@ const NOW = new Date("2026-12-08T09:00:00Z");
 const filippo = { name: "TC22 S.FILIPPO", entityCode: 3 };
 const concordio = { name: "TC22 S.CONCORDIO", entityCode: 5 };
 const marlia = { name: "TC22 MARLIA", entityCode: 2 };
+
+/** The first worksheet of an .xlsx (stored or deflated ZIP entries). */
+function sheetXml(buf: Buffer): string {
+  let p = 0;
+  while (buf.readUInt32LE(p) === 0x04034b50) {
+    const method = buf.readUInt16LE(p + 8);
+    const size = buf.readUInt32LE(p + 18);
+    const n = buf.readUInt16LE(p + 26);
+    const x = buf.readUInt16LE(p + 28);
+    const name = buf.subarray(p + 30, p + 30 + n).toString("utf8");
+    const data = buf.subarray(p + 30 + n + x, p + 30 + n + x + size);
+    if (name === "xl/worksheets/sheet1.xml") return (method === 8 ? inflateRawSync(data) : data).toString("utf8");
+    p += 30 + n + x + size;
+  }
+  return "";
+}
 
 async function expectCode(p: Promise<unknown>, code: string) {
   await expect(p).rejects.toSatisfy((e: unknown) => e instanceof BookingError && e.code === code);
@@ -172,6 +190,14 @@ describe.skipIf(!url)("store transfers (PostgreSQL)", () => {
     const { file, name } = await transferDdtFile(db, 3, id);
     expect(name).toMatch(/^DDT_.+\.xlsx$/);
     expect(file.subarray(0, 2).toString()).toBe("PK");
+    // the product table knows VIT BOBINA by another (main) barcode: the list carries that one, ITO imports only it (2026-12-18)
+    await db.delete(productInfo).where(eq(productInfo.code, "198486"));
+    await db.insert(productInfo).values({ ean: "8001090299999", code: "198486", name: "VIT BOBINA", upload: "t" });
+    const sheet = sheetXml((await transferDdtFile(db, 3, id)).file);
+    expect(sheet).toContain(">8001090299999<");
+    expect(sheet).not.toContain(">8001090213465<");
+    expect((await transferByExt(db, "T1"))!.lines[0].ean).toBe("8001090213465"); // the stored line is not changed
+    await db.delete(productInfo).where(eq(productInfo.ean, "8001090299999"));
   });
 
   it("merges the lists of several transfers to the same store into one file (2026-12-17)", async () => {
