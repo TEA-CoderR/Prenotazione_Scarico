@@ -19,6 +19,15 @@ object Guide {
     data class Release(val id: String, val title: String, val pages: List<Page>, val bms: Boolean = false, val manager: Boolean = false)
 
     val RELEASES = listOf(
+        Release("2026-12-18-arrivati", "Trasferimenti: niente più «Ricevi»", listOf(
+            Page("guide_transfers_arrived", "Arrivati con il DDT", listOf(
+                "In arrivo: il negozio che manda l'ha preparato, il DDT non c'è ancora.",
+                "Con il DDT il trasferimento è chiuso: il gestionale ha già caricato la merce nel tuo negozio. Non serve toccare niente.",
+                "Manca qualcosa o è rotto? «Segnala», entro 7 giorni dal DDT.")),
+            Page("guide_transfer_report", "Segnalare una differenza", listOf(
+                "Tocca (o leggi con il tasto giallo) l'articolo che manca o è rotto e scrivi quanti ne sono arrivati.",
+                "«Segnala»: l'ufficio acquisti vede la differenza e sistema il gestionale.")),
+        )),
         Release("2026-12-17-fuori-assortimento", "Articoli fuori assortimento", listOf(
             Page("guide_out", "Fuori assortimento", listOf(
                 "Grigio «Fuori assortimento»: l'articolo non è più nella Griglia DETERSIVI e nessun fornitore diretto lo vende. Non si riordina, nemmeno come urgenza.",

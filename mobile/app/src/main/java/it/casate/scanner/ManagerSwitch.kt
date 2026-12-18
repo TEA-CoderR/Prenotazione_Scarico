@@ -53,7 +53,7 @@ internal object ManagerState {
                 else -> "Lista: ${l.items} " + (if (l.items == 1) "articolo" else "articoli")
             }
             if (l.toPick > 0) parts += "${l.toPick} da preparare"
-            if (l.toReceive > 0) parts += "${l.toReceive} da ricevere"
+            if (l.toReceive > 0) parts += "${l.toReceive} in arrivo"
         }
         if (pendingHere > 0) parts += "$pendingHere non inviate"
         return parts.joinToString(" · ")

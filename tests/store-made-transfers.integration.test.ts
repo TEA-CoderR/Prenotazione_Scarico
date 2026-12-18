@@ -155,6 +155,26 @@ describe.skipIf(!url)("store-made transfers (PostgreSQL)", () => {
     expect((await madeTransfers(db, filippo, NOW)).made[0].locked).toMatch(/DDT/);
   });
 
+  it("a scanner transfer with its DDT is closed once the DDT is older than 7 days (2026-12-18)", async () => {
+    await setDraftLine(db, filippo, { ean: ACE, code: "1001", name: "ACE", alloc: { "2": 5 }, by: "Marco" }, NOW);
+    const r = await submitDraft(db, filippo, { key: "k-ddtold01", by: "Marco" }, NOW);
+    const [row] = await db.select().from(storeTransfer).where(eq(storeTransfer.id, r.transfers[0].id));
+    const ddts = [{ extId: row.extId, ddt: "2603/575", ddtOn: "2026-12-13" }];
+    // within 7 days: open, the store can still report a difference
+    await publishTransfers(db, { seen: 999, transfers: [], allowEmpty: true, scannerDdts: ddts }, new Date("2026-12-20T09:00:00Z"));
+    let [after] = await db.select().from(storeTransfer).where(eq(storeTransfer.id, row.id));
+    expect([after.status, after.state]).toEqual(["shipped", "open"]);
+    // later: closed; one without a DDT stays open
+    await setDraftLine(db, filippo, { ean: DIXAN, code: "1002", name: "DIXAN", alloc: { "4": 2 }, by: "Marco" }, NOW);
+    const r2 = await submitDraft(db, filippo, { key: "k-ddtold02", by: "Marco" }, NOW);
+    const res = await publishTransfers(db, { seen: 999, transfers: [], allowEmpty: true, scannerDdts: ddts }, new Date("2026-12-22T09:00:00Z"));
+    expect(res.closed).toBe(1);
+    [after] = await db.select().from(storeTransfer).where(eq(storeTransfer.id, row.id));
+    expect([after.status, after.state]).toEqual(["closed", "closed"]);
+    const [other] = await db.select().from(storeTransfer).where(eq(storeTransfer.id, r2.transfers[0].id));
+    expect(other.state).toBe("open");
+  });
+
   it("the program sends it back with its DDT: the DDT is taken, the store's name, date and rows stay", async () => {
     await setDraftLine(db, filippo, { ean: ACE, code: "1001", name: "ACE", alloc: { "2": 5 }, by: "Marco" }, NOW);
     const r = await submitDraft(db, filippo, { key: "k-ddtback1", by: "Marco" }, NOW);

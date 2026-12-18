@@ -65,7 +65,8 @@ function Chip({ t, out }: { t: Transfer; out: boolean }) {
       : t.status === "picked"
         ? [out ? "Pronto · fare il DDT" : "Pronto a partire", "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200"]
         : t.status === "shipped"
-          ? [`DDT ${t.ddt ?? ""}`.trim(), "bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200"]
+          ? // with the DDT it is done (2026-12-18): the receiving store has nothing to confirm
+            [`${out ? "" : "Arrivato · "}DDT ${t.ddt ?? ""}`.trim(), "bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200"]
           : t.status === "received" || t.status === "closed"
             ? ["Ricevuto", "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"]
             : ["Annullato", "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"];
@@ -114,7 +115,7 @@ function Lines({ t }: { t: Transfer }) {
 type Tab = "out" | "sent" | "in" | "done";
 const TABS: { k: Tab; label: string; empty: string }[] = [
   { k: "out", label: "Da spedire", empty: "Nessun trasferimento da spedire." },
-  { k: "sent", label: "In viaggio", empty: "Niente in viaggio verso gli altri negozi." },
+  { k: "sent", label: "Spediti", empty: "Nessun trasferimento spedito agli altri negozi." },
   { k: "in", label: "In arrivo", empty: "Niente in arrivo dagli altri negozi." },
   { k: "done", label: "Ultimi 7 giorni", empty: "Nessun trasferimento negli ultimi 7 giorni." },
 ];
@@ -220,7 +221,7 @@ function Row({ t, out, storeCode, pick }: { t: Transfer; out: boolean; storeCode
 
 /** The list as it is shown (the page and the tests use the same function). */
 export function TransfersList({ data, storeCode, storeName }: { data: Data; storeCode: number; storeName: string }) {
-  // sent with its DDT: nothing left to do here, it waits for the other store (own tab, «Da spedire» = only the work to do)
+  // sent with its DDT: done, nothing left to do here (own tab, «Da spedire» = only the work to do)
   const lists: Record<Tab, Transfer[]> = {
     out: newestFirst(data.out.filter((t) => t.status !== "shipped")),
     sent: newestFirst(data.out.filter((t) => t.status === "shipped")),

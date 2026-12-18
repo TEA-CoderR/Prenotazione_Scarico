@@ -34,6 +34,12 @@ import { xlsx } from "@/lib/xlsx";
  * The status the scanners see is derived: cancelled / closed (program) → received (store) → shipped (the
  * program matched the DDT) → picked (store) → approved.
  *
+ * The DDT ends a transfer (2026-12-18: the stores never tapped «Ricevi», transfers stayed «in viaggio» for
+ * days although the ERP moves the stock to the receiving store the day the DDT is made). The receiving store
+ * no longer has to receive: for REPORT_DAYS after the DDT it can still report what is missing or broken
+ * («Segnala differenza» = the same receive event), then the transfer is closed — the program's by leaving the
+ * snapshot, the scanner-made ones here when the program publishes.
+ *
  * Quantity sanity (project rule «数量 / 金额一定要有合理性检查»): a line asks at most MAX_LINE_QTY pieces;
  * a store cannot pick more than asked, and cannot count more than overLimit(picked) received.
  */
@@ -44,6 +50,14 @@ export const MAX_TRANSFERS = 1000;
 export const MAX_COLLI = 200;
 export const MAX_PALLETS = 50;
 export const RECENT_DAYS = 7;
+/** Days after the DDT the receiving store can still report a difference (the program's transfer_flow.REPORT_DAYS). */
+export const REPORT_DAYS = 7;
+/** Is the DDT of `t` older than REPORT_DAYS (no more reports)? */
+export function reportOver(t: { ddt: string | null; ddtOn: string | null }, now = new Date()) {
+  if (!t.ddt || !t.ddtOn) return false;
+  const on = Date.parse(`${t.ddtOn}T00:00:00Z`);
+  return Number.isFinite(on) && now.getTime() - on > (REPORT_DAYS + 1) * 86_400_000;
+}
 export const SHORT_REASONS = ["not_found", "damaged"] as const;
 /** The most pieces a receiving store may count on a line that was picked `picked`. */
 export const overLimit = (picked: number) => Math.max(picked * 2, picked + 10);
@@ -183,8 +197,19 @@ export async function publishTransfers(db: Db, raw: unknown, now = new Date()) {
     }
     let closed = 0;
     for (const o of open) {
-      if (ids.has(o.extId) || fresh.has(o.id) || o.origin === "scanner") continue; // made on a scanner: not the program's
-      const state: TransferState = o.received ? "closed" : "cancelled";
+      if (fresh.has(o.id)) continue;
+      if (o.origin === "scanner") {
+        // made on a scanner: not the program's; done once the DDT is older than REPORT_DAYS (nothing reported)
+        const ddt = scannerDdts.find((d) => d.extId === o.extId);
+        const cur = ddt ? { ddt: ddt.ddt, ddtOn: ddt.ddtOn } : o;
+        if (!reportOver(cur, now)) continue;
+        await tx.update(storeTransfer).set({ state: "closed", status: "closed", updatedAt: now }).where(eq(storeTransfer.id, o.id));
+        closed++;
+        continue;
+      }
+      if (ids.has(o.extId)) continue;
+      // left the snapshot: with a DDT (or received) it is done, else the office cancelled it
+      const state: TransferState = o.received || o.ddt ? "closed" : "cancelled";
       await tx.update(storeTransfer).set({ state, status: state, updatedAt: now }).where(eq(storeTransfer.id, o.id));
       closed++;
     }
@@ -335,7 +360,8 @@ export async function transfersCount(db: Db, code: number) {
     .where(and(eq(storeTransfer.state, "open"), or(eq(storeTransfer.fromCode, code), eq(storeTransfer.toCode, code))));
   return {
     toPick: rows.filter((r) => r.from === code && r.status === "approved").length,
-    toReceive: rows.filter((r) => r.to === code && (r.status === "picked" || r.status === "shipped") && (r.picked ?? []).some((l) => l.qty > 0)).length,
+    // coming, DDT not made yet (with the DDT it has arrived: nothing to do, 2026-12-18)
+    toReceive: rows.filter((r) => r.to === code && r.status === "picked" && (r.picked ?? []).some((l) => l.qty > 0)).length,
   };
 }
 
@@ -477,7 +503,14 @@ export async function receiveTransfer(db: Db, device: Device, id: number, raw: u
   if (again) return again;
   const t = await load(db, id);
   if (t.toCode !== code) throw new BookingError("FORBIDDEN", "Questo trasferimento va a un altro negozio");
-  if (t.state !== "open") throw new BookingError("CONFLICT", "Questo trasferimento è stato annullato o chiuso dall'ufficio");
+  if (t.state !== "open") {
+    throw new BookingError(
+      "CONFLICT",
+      t.state === "closed" && t.ddt
+        ? `Sono passati più di ${REPORT_DAYS} giorni dal DDT: segnala la differenza all'ufficio acquisti`
+        : "Questo trasferimento è stato annullato o chiuso dall'ufficio",
+    );
+  }
   if (!t.picked) throw new BookingError("CONFLICT", "Il negozio che lo manda non l'ha ancora preparato");
   if (t.received) throw new BookingError("CONFLICT", `Già ricevuto da ${t.receivedBy ?? "un altro scanner"}`);
   const counted = new Map<number, { got: number; damaged: number }>();

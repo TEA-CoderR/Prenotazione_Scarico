@@ -8,9 +8,13 @@ import org.json.JSONObject
  *
  * The purchasing office approves a transfer (from → to, pieces per item). The sending store picks it on the
  * scanner: scan an item → its pieces count up (never more than asked); fewer than asked needs a reason;
- * then the boxes and who picked. The receiving store confirms with one tap, or counts only what differs.
+ * then the boxes and who picked. With the DDT the transfer is done (2026-12-18): the receiving store only
+ * reports what is missing or broken («Segnala»), within REPORT_DAYS days of the DDT.
  * A pick in progress is kept on the scanner (draft), so leaving the page or a restart loses nothing.
  */
+/** Days after the DDT the receiving store can still report a difference (the platform's REPORT_DAYS). */
+const val REPORT_DAYS = 7
+
 /** stock = this store's pieces (from the product table the office publishes each day; null = not known). */
 data class TLine(val ean: String, val code: String, val name: String, val dept: String, val qty: Int, val stock: Double? = null)
 data class TPicked(val i: Int, val qty: Int, val reason: String?)
