@@ -298,11 +298,18 @@ internal fun MainActivity.showProduct(raw: String) {
         val hr = ui.row(Gravity.TOP)
         hr.addView(ui.photo(ean, name, 96, C.MUTED), ui.fixed(96, 96))
         val ht = ui.col()
-        listOfNotNull(card?.dept?.ifEmpty { null }, card?.supplier?.ifEmpty { null }).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
+        card?.dept?.ifEmpty { null }?.let {
             ht.addView(ui.text(it.uppercase(), 11f, C.BLUE_INK, ui.bold).apply { letterSpacing = 0.06f }.oneLine())
         }
         ht.addView(ui.text(name, 18f, C.INK, ui.bold).lines(3), ui.lp(top = 2))
         ht.addView(ui.codeText(ean), ui.lp(top = 4))
+        // supplier (every scanner) and purchase price (manager scanners only, violet like «⇄ GESTIONE») in the empty
+        // space at the right of the photo, under the barcode (2026-12-18): the card keeps its height for a one-line name
+        val facts = listOfNotNull(
+            card?.supplier?.trim()?.ifEmpty { null }?.let { Triple("FORNITORE", it, C.FAINT) },
+            card?.cost?.takeIf { isManager }?.let { Triple("ACQUISTO", costText(it), C.VIOLET) },
+        )
+        for ((k, f) in facts.withIndex()) ht.addView(factRow(f.first, f.second, f.third), ui.lp(top = if (k == 0) 6 else 2))
         hr.addView(ht, ui.lp(w = 0, weight = 1f, start = 14))
         hero.addView(hr)
         // price
@@ -446,6 +453,20 @@ internal fun MainActivity.showProduct(raw: String) {
             paint(r.getOrNull(), if (e != null) "offline" else "done")
         }
     }
+}
+
+/** «FORNITORE  GD PETSHOP SRL»: a small label (fixed width, so the values line up) and the value on one line. */
+private fun MainActivity.factRow(label: String, value: String, labelColor: Int): View {
+    val r = ui.row(Gravity.CENTER_VERTICAL)
+    r.addView(ui.text(label, 9.5f, labelColor, ui.bold).apply { letterSpacing = 0.07f }.oneLine(), ui.lp(w = ui.dp(64)))
+    r.addView(ui.text(value, 13f, C.INK, ui.medium).oneLine(), ui.lp(w = 0, weight = 1f))
+    return r
+}
+
+/** Purchase price: «€ 5,00», three decimals only when the ERP has them («€ 5,865»). */
+internal fun costText(v: Double): String {
+    val three = Math.round(v * 1000) % 10 != 0L
+    return "€ " + String.format(java.util.Locale.ITALY, if (three) "%.3f" else "%.2f", v)
 }
 
 /** «12 pz / collo»: small, quiet, at the right of the price on the product card. */

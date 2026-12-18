@@ -38,6 +38,8 @@ internal fun MainActivity.testHook(i: Intent?) {
                 tab = if (page == "mlist") MainActivity.Tab.LIST else MainActivity.Tab.HOME
                 render()
                 when (page) {
+                    // + scan: the «Scheda prodotto» of a manager scanner (supplier and purchase price, 2026-12-18)
+                    "mhome" -> scan?.let { e -> main.postDelayed({ showProduct(e) }, 1500) }
                     "mswitch" -> main.postDelayed({ switchSheet() }, 400)
                     "mpending" -> main.postDelayed({ switchTo(1) }, 400)
                     "mstill" -> { api.storeAt = System.currentTimeMillis() - 2 * 86_400_000L; main.postDelayed({ askStillHere() }, 400) }

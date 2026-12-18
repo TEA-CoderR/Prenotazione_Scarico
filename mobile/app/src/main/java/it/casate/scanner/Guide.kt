@@ -19,6 +19,15 @@ object Guide {
     data class Release(val id: String, val title: String, val pages: List<Page>, val bms: Boolean = false, val manager: Boolean = false)
 
     val RELEASES = listOf(
+        Release("2026-12-18-acquisto", "Scheda prodotto: fornitore e prezzo d'acquisto", listOf(
+            Page("guide_product_cost", "Fornitore e prezzo d'acquisto", listOf(
+                "Leggi un articolo da Oggi (o da Ordini, Ufficio…): sotto il codice a barre c'è il FORNITORE dell'articolo.",
+                "ACQUISTO (in viola): il prezzo d'acquisto di un pezzo, come nel gestionale. Lo vedono solo gli scanner di gestione, mai quelli dei negozi.")),
+        ), manager = true),
+        Release("2026-12-18-fornitore", "Scheda prodotto: il fornitore", listOf(
+            Page("guide_product_supplier", "Il fornitore dell'articolo", listOf(
+                "Leggi un articolo da Oggi (o da Ordini, Ufficio…): sotto il codice a barre ora c'è il FORNITORE dell'articolo. In blu in alto resta solo il reparto.")),
+        )),
         Release("2026-12-12-gestione", "Scanner di gestione", listOf(
             Page("guide_manager_choose", "In quale negozio sei?", listOf(
                 "Questo è uno scanner di gestione: lavora per il negozio che scegli (o per il magazzino BMS).",
