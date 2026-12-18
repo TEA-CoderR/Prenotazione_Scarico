@@ -133,15 +133,45 @@ const small = (variant: "primary" | "secondary") =>
   }`;
 
 /** Computer: one line with columns; phone: the same things stacked in a small card. */
-const GRID = "md:grid md:grid-cols-[6.5rem_minmax(9rem,13rem)_11rem_7.5rem_minmax(0,1fr)_auto] md:items-center md:gap-3";
+const GRID = "md:grid md:grid-cols-[1.25rem_6.5rem_minmax(9rem,13rem)_11rem_7.5rem_minmax(0,1fr)_auto] md:items-center md:gap-3";
 
-function Row({ t, out, storeCode }: { t: Transfer; out: boolean; storeCode: number }) {
+/** At most this many lists in one merged file (the same limit as the server: MERGE_MAX). */
+const MERGE_MAX = 12;
+/** A list that can go into the ERP: sent from this store, prepared on the scanner, with pieces. */
+const canDdt = (t: Transfer, out: boolean) => out && !!t.picked && t.ddtRows > 0;
+const BOX = "h-4 w-4 cursor-pointer accent-blue-700 disabled:cursor-not-allowed disabled:opacity-30";
+
+/** Pick: null = this row has no list for ITO (no box). */
+interface Pick {
+  on: boolean;
+  why: string | null;
+  toggle: () => void;
+}
+
+function Row({ t, out, storeCode, pick }: { t: Transfer; out: boolean; storeCode: number; pick: Pick | null }) {
   const [open, setOpen] = useState(false);
-  const canDdt = out && !!t.picked && t.ddtRows > 0;
+  const ddt = canDdt(t, out);
   const who = t.receivedBy ? `ricevuto da ${t.receivedBy}` : t.pickedBy ? t.pickedBy : day(t.due) ? `entro ${day(t.due)}` : "";
   return (
-    <div className={`border-t border-slate-100 first:border-t-0 dark:border-slate-800 ${open ? "bg-slate-50 dark:bg-slate-800/40" : ""}`}>
+    <div
+      className={`border-t border-slate-100 first:border-t-0 dark:border-slate-800 ${
+        pick?.on ? "bg-blue-50/70 dark:bg-blue-950/30" : open ? "bg-slate-50 dark:bg-slate-800/40" : ""
+      }`}
+    >
       <div className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5 text-sm ${GRID}`}>
+        <div className="order-1 flex items-center md:order-none">
+          {pick ? (
+            <input
+              type="checkbox"
+              className={BOX}
+              checked={pick.on}
+              disabled={!!pick.why}
+              title={pick.why ?? "Metti nella lista unica per ITO"}
+              aria-label={`Scegli la lista per ${t.toName}`}
+              onChange={pick.toggle}
+            />
+          ) : null}
+        </div>
         <div className="order-2 w-full tabular-nums text-slate-500 md:order-none md:w-auto">{when(t) ? dateTime(when(t)).replace(/\/\d{4},?/, "") : "—"}</div>
         <div className="order-1 font-semibold md:order-none">{out ? `Per ${t.toName}` : `Da ${t.fromName}`}</div>
         <div className="order-1 md:order-none">
@@ -159,7 +189,7 @@ function Row({ t, out, storeCode }: { t: Transfer; out: boolean; storeCode: numb
           <button type="button" className={small("secondary")} onClick={() => setOpen(!open)} aria-expanded={open}>
             {open ? "Chiudi" : "Articoli"}
           </button>
-          {canDdt && (
+          {ddt && (
             <a
               className={small("primary")}
               href={`/api/store/transfers/${t.id}/ddt?store=${storeCode}`}
@@ -205,6 +235,28 @@ export function TransfersList({ data, storeCode, storeName }: { data: Data; stor
   const shops = [...new Map(all.map((t) => [other(t), 0])).keys()].sort();
   const list = shop && shops.includes(shop) ? all.filter((t) => other(t) === shop) : all;
   const toDdt = tab === "out" && all.some((t) => t.picked && !t.ddt && t.ddtRows > 0);
+  // the lists ticked for one merged file (2026-12-17): only lists for ITO, all for the same store (a DDT goes to one place)
+  const [sel, setSel] = useState<number[]>([]);
+  const ddtOk = (t: Transfer) => canDdt(t, isOut(t));
+  const picked = list.filter((t) => sel.includes(t.id) && ddtOk(t));
+  const dest = picked[0]?.to ?? null;
+  const pickable = list.filter((t) => ddtOk(t) && (dest === null || t.to === dest));
+  const oneShop = new Set(list.filter(ddtOk).map((t) => t.to)).size === 1;
+  const allOn = pickable.length > 0 && pickable.every((t) => sel.includes(t.id));
+  const pickOf = (t: Transfer): Pick | null =>
+    !ddtOk(t)
+      ? null
+      : {
+          on: sel.includes(t.id),
+          why:
+            dest !== null && t.to !== dest
+              ? `Un DDT va a un solo negozio: hai già scelto liste per ${picked[0].toName}`
+              : !sel.includes(t.id) && picked.length >= MERGE_MAX
+                ? `Al massimo ${MERGE_MAX} liste insieme`
+                : null,
+          toggle: () => setSel((s) => (s.includes(t.id) ? s.filter((x) => x !== t.id) : [...s, t.id])),
+        };
+  const mergeHref = `/api/store/transfers/ddt?store=${storeCode}&ids=${picked.map((t) => t.id).join(",")}`;
   return (
     <>
       <PageTitle title="Trasferimenti" sub={`Merce tra i negozi · ${storeName}`} />
@@ -218,6 +270,7 @@ export function TransfersList({ data, storeCode, storeName }: { data: Data; stor
             onClick={() => {
               setTab(x.k);
               setShop(null);
+              setSel([]);
             }}
             className={`-mb-px border-b-2 px-4 py-2.5 text-sm font-semibold ${
               tab === x.k ? "border-blue-700 text-blue-700 dark:border-blue-400 dark:text-blue-300" : "border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white"
@@ -244,7 +297,10 @@ export function TransfersList({ data, storeCode, storeName }: { data: Data; stor
               <button
                 key={s ?? "*"}
                 type="button"
-                onClick={() => setShop(s)}
+                onClick={() => {
+                  setShop(s);
+                  setSel([]);
+                }}
                 className={`rounded-full border px-3 py-1 text-sm ${
                   on ? "border-blue-700 bg-blue-50 font-semibold text-blue-800 dark:border-blue-400 dark:bg-blue-950 dark:text-blue-200" : "border-slate-300 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                 }`}
@@ -259,7 +315,46 @@ export function TransfersList({ data, storeCode, storeName }: { data: Data; stor
         <Card>{TABS.find((x) => x.k === tab)!.empty}</Card>
       ) : (
         <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          {picked.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-t-xl border-b border-blue-200 bg-blue-50 px-4 py-2.5 text-sm dark:border-blue-900 dark:bg-blue-950/50">
+              <div className="min-w-0 flex-1">
+                <span className="font-semibold">
+                  {picked.length} {picked.length === 1 ? "lista" : "liste"} per {picked[0].toName}
+                </span>
+                <span className="text-slate-600 dark:text-slate-300"> · {picked.reduce((n, t) => n + pieces(t), 0)} pz</span>
+              </div>
+              <button type="button" className={small("secondary")} onClick={() => setSel([])}>
+                Annulla scelta
+              </button>
+              <a
+                className={small("primary")}
+                href={mergeHref}
+                title="Un solo file con tutte le liste scelte (lo stesso articolo in più liste diventa una riga con i pezzi sommati): importalo in ITO e fai un DDT"
+              >
+                {picked.length === 1 ? "Lista per ITO" : "Scarica lista unica per ITO"}
+              </a>
+            </div>
+          )}
           <div className={`hidden px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500 md:grid ${GRID}`}>
+            <div className="flex items-center">
+              {list.some(ddtOk) ? (
+                <input
+                  type="checkbox"
+                  className={BOX}
+                  checked={allOn}
+                  disabled={dest === null && !oneShop}
+                  title={
+                    dest === null && !oneShop
+                      ? "Liste per più negozi: scegli un negozio qui sopra, oppure spunta le liste una per una"
+                      : allOn
+                        ? "Togli tutte"
+                        : "Scegli tutte"
+                  }
+                  aria-label="Scegli tutte le liste"
+                  onChange={() => setSel(allOn ? [] : pickable.slice(0, MERGE_MAX).map((t) => t.id))}
+                />
+              ) : null}
+            </div>
             <div>{tab === "done" ? "Data" : "Preparato"}</div>
             <div>Negozio</div>
             <div>Stato</div>
@@ -268,7 +363,7 @@ export function TransfersList({ data, storeCode, storeName }: { data: Data; stor
             <div />
           </div>
           {list.map((t) => (
-            <Row key={t.id} t={t} out={isOut(t)} storeCode={storeCode} />
+            <Row key={t.id} t={t} out={isOut(t)} storeCode={storeCode} pick={pickOf(t)} />
           ))}
         </div>
       )}

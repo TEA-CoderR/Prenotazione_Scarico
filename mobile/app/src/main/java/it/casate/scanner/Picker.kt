@@ -40,7 +40,20 @@ private class MaxScroll(ctx: android.content.Context, private val maxH: Int) : S
 }
 
 class Sheet(val ui: Ui, title: String, sub: CharSequence? = null, lead: View? = null, cancelable: Boolean = true) {
-    val dialog = Dialog(ui.ctx())
+    /**
+     * The keyboard goes away with the window (2026-12-17, the store: after typing a number in «Nuovo trasferimento»
+     * the keyboard came back on the page): Android keeps it open for the page under the window, where the invisible
+     * scan field then has it. Hidden here, before the window goes (OK, Annulla, back key, a tap outside).
+     */
+    val dialog = object : Dialog(ui.ctx()) {
+        override fun dismiss() {
+            currentFocus?.let { f ->
+                (context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                    .hideSoftInputFromWindow(f.windowToken, 0)
+            }
+            super.dismiss()
+        }
+    }
     val body: LinearLayout = ui.col()
     val foot: LinearLayout = ui.col()
     var onCancel: (() -> Unit)? = null
