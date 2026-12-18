@@ -19,6 +19,13 @@ object Guide {
     data class Release(val id: String, val title: String, val pages: List<Page>, val bms: Boolean = false, val manager: Boolean = false)
 
     val RELEASES = listOf(
+        Release("2026-12-17-fuori-assortimento", "Articoli fuori assortimento", listOf(
+            Page("guide_out", "Fuori assortimento", listOf(
+                "Grigio «Fuori assortimento»: l'articolo non è più nella Griglia DETERSIVI e nessun fornitore diretto lo vende. Non si riordina, nemmeno come urgenza.",
+                "Se ne hai ancora: vendi quelli che hai. Sotto vedi l'ultimo acquisto e l'ultima vendita.",
+                "Rosso «Togli il cartellino dallo scaffale»: è finito. Togli il cartellino e libera il posto per gli articoli in Griglia.",
+                "Se i clienti lo chiedono: «Chiedi di riprenderlo» e l'ufficio ti risponde sullo scanner. Se era già in lista, lo trovi in «Da controllare».")),
+        )),
         Release("2026-12-18-acquisto", "Scheda prodotto: fornitore e prezzo d'acquisto", listOf(
             Page("guide_product_cost", "Fornitore e prezzo d'acquisto", listOf(
                 "Leggi un articolo da Oggi (o da Ordini, Ufficio…): sotto il codice a barre c'è il FORNITORE dell'articolo.",

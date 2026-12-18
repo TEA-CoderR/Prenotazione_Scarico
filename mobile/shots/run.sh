@@ -34,6 +34,11 @@ start --es page det --es scan 8000000000116; shot 06-scan-non-disponibile 6
 start --es page det --es scan 8000000000079; shot 07-scan-solo-urgenze 6
 start --es page det --es scan 8000000000123; shot 08-scan-non-in-griglia 6
 start --es page det --es scan 8051234567890; shot 09-scan-sconosciuto 6
+# «Fuori assortimento» (2026-12-17): still in the shop · shelf empty · a wholesaler still has it · in the search
+start --es page det --es scan 8000000000222; shot 18-scan-fuori-assortimento 6
+start --es page det --es scan 8000000000345; shot 18b-fuori-assortimento-finito 6
+start --es page det --es scan 8000000000468; shot 18c-fuori-assortimento-grossista 6
+start --es page detsearch;  sleep 3; adb shell input text AJAX; shot 18d-cerca-fuori-assortimento 4
 start --es page instore --es scan 8000000000017; shot 04b-in-negozio 4
 # sales chart month → week → day (2026-12-12): taps found by the views' descriptions (uiautomator), animations off
 ui_bounds() {   # "x1 y1 x2 y2" of the first view with content-desc = $1

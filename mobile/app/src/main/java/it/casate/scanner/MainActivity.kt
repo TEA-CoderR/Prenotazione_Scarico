@@ -594,6 +594,8 @@ class MainActivity : Activity() {
             val info = cat?.info(l.ean)
             val kind = cat?.judge(l.ean)?.kind
             when {
+                // dropped from the assortment after it went in the list (an urgent line too: it is not ordered any more)
+                kind == Kind.OUT -> out.add(Check(l, "Fuori assortimento", 2))
                 l.kind != "urgent" && kind != null && kind != Kind.ORDER && kind != Kind.SUBSTITUTE -> out.add(Check(l, "Non più ordinabile", 2))
                 l.reason.isNullOrEmpty() && Catalog.overstocked(info) -> {
                     val c = info!!.coverDays((info.transitBoxes ?: 0.0) * (info.pack ?: 0.0))
@@ -647,6 +649,7 @@ class MainActivity : Activity() {
         Kind.NOT_AVAILABLE -> C.AMBER
         Kind.URGENT_ONLY -> C.ORANGE
         Kind.DIRECT_ONLY -> C.RED
+        Kind.OUT -> C.STONE
         Kind.UNKNOWN -> C.FAINT
     }
 

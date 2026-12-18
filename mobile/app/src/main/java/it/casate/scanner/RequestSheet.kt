@@ -65,13 +65,13 @@ internal fun MainActivity.markRequestSeen(r: ProductRequest) {
 }
 
 /** The main button on the card of an item the store cannot order: ask, change the request or reply. */
-internal fun MainActivity.requestButton(target: String, name: String, v: Verdict): View? {
+internal fun MainActivity.requestButton(target: String, name: String, v: Verdict, label: String? = null): View? {
     if (!Requests.eligible(v)) return null
     val r = list.request(target)
     return when (r?.status) {
         "info" -> ui.primary("Rispondi all'ufficio", C.AMBER, true, Icons.SEND) { replyOffice(r, name) }
         "open" -> null
-        else -> ui.primary(if (r == null) "Chiedi all'ufficio" else "Chiedi di nuovo", C.BLUE, true, Icons.SEND) {
+        else -> ui.primary(if (r == null) label ?: "Chiedi all'ufficio" else "Chiedi di nuovo", C.BLUE, true, Icons.SEND) {
             askOffice(target, name, v, null)
         }
     }

@@ -660,6 +660,35 @@ SCREENS["guide_sales_zoom"] = (
                  _wk_bars([0, 1, 0, 1, 0, 2, 1], list("LMMGVSD"), ["9", "10", "11", "12", "13", "14", "15"], cur_last=False), mk_bars=3)
 )
 
+# «Fuori assortimento» (2026-12-17): the scan card of an item in no Griglia, the shelf label to take away, asking to take it back
+_OUT_ICON = ('<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#57534E" stroke-width="2.6" stroke-linecap="round" '
+             'stroke-linejoin="round"><path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4"/></svg>')
+SCREENS["guide_out"] = (
+    '<div style="background:#57534E;color:#fff;padding:16px 14px 40px"><div data-mk="1" style="display:flex;align-items:center;gap:10px">'
+    '<div style="width:32px;height:32px;border-radius:50%;background:rgba(255,255,255,.2);display:grid;place-items:center">✕</div>'
+    f'<div style="width:30px;height:30px;border-radius:50%;background:#fff;display:grid;place-items:center">{_OUT_ICON}</div>'
+    '<div style="font-size:21px;font-weight:700;flex:1">Fuori assortimento</div></div>'
+    '<div style="font-size:13px;color:#E7E5E4;margin:6px 0 0 44px">Né in Griglia DETERSIVI né dai fornitori diretti</div></div>'
+    '<div style="position:relative;margin:-30px 12px 0;background:#fff;border:1px solid #E1E6EF;border-radius:18px;padding:12px;display:flex;gap:12px">'
+    '<div class="ph" style="width:64px;height:64px;color:#57534E;font-size:15px">SG</div><div class="mid">'
+    '<div style="font-weight:700;font-size:15px">SOLE PIATTI LIMONE 1,1 L</div><div class="sb mono">8000000000222 · 12 pz/collo</div>'
+    '<div style="font-weight:700;font-size:16px;margin-top:6px">€ 1,79</div></div></div>'
+    '<div style="margin:8px 12px 0;background:#fff;border:1px solid #E1E6EF;border-radius:18px;display:flex">'
+    + "".join(f'<div style="flex:1;padding:9px 9px 8px;border-left:{"0" if i == 0 else "1px solid #E1E6EF"}"><div style="font-size:11px;font-weight:700;color:#5B6478">{l}</div>'
+              f'<div style="font-size:20px;font-weight:700">{v}<span style="font-size:11px;color:#5B6478"> {u}</span></div></div>'
+              for i, (l, v, u) in enumerate([("In negozio", "6", "pz"), ("Venduti 30g", "3", "pz"), ("In arrivo", "0", "colli"), ("Basta per", "60", "gg")]))
+    + '</div>'
+    '<div data-mk="2" style="margin:8px 12px 0;background:#F5F5F4;border:1px solid #D6D3D1;border-radius:18px;padding:11px 14px">'
+    f'<div style="display:flex;gap:8px;align-items:center;font-weight:700;font-size:15px;color:#44403C">{_OUT_ICON} Non si riordina più</div>'
+    '<div style="font-size:13px;margin-top:4px">Vendi i 6 pz che hai. Quando finiscono, togli il cartellino dallo scaffale.</div>'
+    '<div style="border-top:1px solid #E1DDDA;margin-top:8px;padding-top:6px;font-size:12px;color:#44403C;display:flex;justify-content:space-between">'
+    '<span>Ultimo acquisto</span><b>14/06/26 · 24 pz · MELONI</b></div></div>'
+    '<div data-mk="3" style="margin:8px 12px 0;background:#FFF6F5;border:1px solid #F7C6C0;border-radius:18px;padding:11px 14px">'
+    '<div style="font-weight:700;font-size:15px;color:#B42318">🏷 Togli il cartellino dallo scaffale</div>'
+    '<div style="font-size:13px;margin-top:4px">Quando in negozio è a 0 pz: libera il posto per gli articoli in Griglia.</div></div>'
+    '<div class="foot" style="display:flex;gap:10px"><div class="btn" style="width:90px;background:#fff;color:#0B1220;border:1px solid #D5DBE6">OK</div>'
+    '<div class="btn" data-mk="4" style="flex:1">➤ Chiedi di riprenderlo</div></div>'
+)
 
 # 2026-12-18 · «Scheda prodotto»: the supplier under the barcode (every scanner) and the purchase price (manager scanners)
 def _pcard(facts, manager=False):

@@ -19,8 +19,9 @@ class RequestsTest {
         assertTrue(Requests.eligible(Catalog.judgeItem(item(1))))               // in Griglia, nobody has it
         assertTrue(Requests.eligible(Catalog.judgeItem(item(2, listOf("MELONI"))))) // taken out of the Griglia
         assertTrue(Requests.eligible(Catalog.judgeItem(item(2))))
-        assertFalse(Requests.eligible(Catalog.judgeItem(item(0, listOf("MELONI"))))) // NON IN GRIGLIA: urgent reason as before
-        assertFalse(Requests.eligible(Catalog.judgeItem(item(0))))
+        // 2026-12-17: in no Griglia (no direct supplier either) = «Fuori assortimento»: the store can ask to take it back
+        assertTrue(Requests.eligible(Catalog.judgeItem(item(0, listOf("MELONI")))))
+        assertTrue(Requests.eligible(Catalog.judgeItem(item(0))))
         assertFalse(Requests.eligible(Catalog.judgeItem(item(1, listOf("MELONI")))))
         assertEquals("noquote", Requests.itemKind(Catalog.judgeItem(item(1))))
         assertEquals("off", Requests.itemKind(Catalog.judgeItem(item(2))))

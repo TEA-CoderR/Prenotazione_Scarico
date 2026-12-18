@@ -111,6 +111,7 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false) {
             Kind.NOT_AVAILABLE -> Triple("Non disponibile", C.AMBER_INK, C.AMBER_SOFT)
             Kind.URGENT_ONLY -> Triple("Solo urgenze", C.ORANGE, C.ORANGE_SOFT)
             Kind.DIRECT_ONLY -> Triple("Non ordinabile", C.MUTED, 0xFFEEF0F4.toInt())
+            Kind.OUT -> Triple("Fuori assortimento", C.STONE_INK, C.STONE_SOFT)
             Kind.UNKNOWN -> Triple("", C.MUTED, 0)
         }
         if (label.isNotEmpty()) r.addView(ui.text(label, 12f, fg, ui.bold).apply {

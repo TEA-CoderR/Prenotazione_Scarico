@@ -207,6 +207,7 @@ internal fun MainActivity.showItem() {
                 else if (Requests.eligible(v)) "Se serve, chiedilo all'ufficio da qui: ti rispondono sullo scanner"
                 else "Se serve davvero, chiedi all'ufficio acquisti"), ui.lp(top = 8))
         }
+        Kind.OUT -> body.addView(outCard(v.item!!, info), ui.lp(top = 8))
         else -> {}
     }
     if (Requests.eligible(v)) requestBlock(body, target)
@@ -285,6 +286,8 @@ private fun MainActivity.heroBand(v: Verdict, adv: Advice?, overlap: Boolean = t
                 else (if (v.item.griglia == 2) "" else "Non in Griglia · ") + "dai grossisti DETERSIVI solo se urgente")
         }
         Kind.DIRECT_ONLY -> Hero(C.RED, Color.WHITE, 0xFFFFD9D4.toInt(), Icons.BAN, "Non in Griglia", "Nessun grossista DETERSIVI lo ha")
+        Kind.OUT -> Hero(C.STONE, Color.WHITE, 0xFFE7E5E4.toInt(), Icons.ARCHIVE, "Fuori assortimento",
+            if (v.item!!.griglia == 2) "Tolto dalla Griglia DETERSIVI · nessun fornitore diretto" else "Né in Griglia DETERSIVI né dai fornitori diretti")
         Kind.UNKNOWN -> Hero(0xFF475569.toInt(), Color.WHITE, 0xFFE2E8F0.toInt(), Icons.INFO, "Sconosciuto", "Non è in Griglia né nei listini dei grossisti")
     }
     val c = ui.col()
@@ -317,7 +320,55 @@ internal fun heroColor(k: Kind): Pair<Int, Boolean> = when (k) {
     Kind.NOT_AVAILABLE -> C.AMBER to true
     Kind.URGENT_ONLY -> C.ORANGE to false
     Kind.DIRECT_ONLY -> C.RED to false
+    Kind.OUT -> C.STONE to false
     Kind.UNKNOWN -> 0xFF475569.toInt() to false
+}
+
+/**
+ * «Fuori assortimento» (2026-12-17): what to do with an item the company dropped. Shelf empty → take the label away (red:
+ * the store has to do something); still in the shop → sell it, no reorder; a wholesaler still has it → it says who.
+ * Under it the last delivery and the last sale (when the office published this store's numbers).
+ */
+private fun MainActivity.outCard(item: Item, info: StoreInfo?): View {
+    val stock = info?.stock
+    val empty = info != null && (stock ?: 0.0) <= 0
+    val w = item.wholesalers
+    val icon = if (empty) Icons.TAG else Icons.ARCHIVE
+    val fg = if (empty) C.RED_INK else C.STONE_INK
+    val fill = if (empty) C.RED_BG else C.STONE_SOFT
+    val line = if (empty) 0xFFF7C6C0.toInt() else C.STONE_LINE
+    val (title, sub) = when {
+        empty -> "Togli il cartellino dallo scaffale" to "Finito e non si riordina più: libera il posto per gli articoli in Griglia."
+        w.isNotEmpty() -> "Non si riordina più" to ("Un grossista lo ha ancora (" + w.first() + (if (w.size > 1) " e altri" else "") +
+            "), ma non è più nel nostro assortimento. Se si vende bene, chiedi all'ufficio di riprenderlo.")
+        info != null -> "Non si riordina più" to "Vendi i ${n(stock)} pz che hai. Quando finiscono, togli il cartellino dallo scaffale."
+        else -> "Non si riordina più" to "Non è più nel nostro assortimento. Se serve, chiedi all'ufficio di riprenderlo."
+    }
+    val c = ui.col()
+    c.background = ui.bg(fill, 18, line)
+    c.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
+    val h = ui.row()
+    h.addView(ui.icon(icon, fg, 18, 2.2f))
+    h.addView(ui.text(title, 16f, fg, ui.bold).lines(2), ui.lp(w = 0, weight = 1f, start = 8))
+    c.addView(h)
+    c.addView(ui.text(sub, 14f, C.INK).lines(4), ui.lp(top = 4))
+    val facts = ArrayList<Pair<String, String>>()
+    val a = info?.arrivals?.firstOrNull { !it.transfer } ?: info?.arrivals?.firstOrNull()
+    if (a != null) facts.add((if (a.transfer) "Ultimo arrivo" else "Ultimo acquisto") to
+        listOf(a.dayText, "${n(a.qty)} pz", a.from).filter { it.isNotEmpty() }.joinToString(" · "))
+    info?.lastSaleDays?.let { d ->
+        facts.add("Ultima vendita" to when { d <= 0 -> "oggi"; d == 1 -> "ieri"; d < 45 -> "$d giorni fa"; else -> "${d / 30} mesi fa" })
+    }
+    if (facts.isNotEmpty()) {
+        c.addView(View(this).apply { setBackgroundColor((fg and 0x00FFFFFF) or 0x22000000) }, ui.lp(h = 1, top = 10))
+        for ((k, v) in facts) {
+            val r = ui.row()
+            r.addView(ui.text(k, 12f, fg), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+            r.addView(ui.text(v, 12f, fg, ui.bold).apply { gravity = Gravity.END }.oneLine(), ui.lp(w = 0, weight = 1f, start = 10))
+            c.addView(r, ui.lp(top = 6))
+        }
+    }
+    return c
 }
 
 private fun MainActivity.infoCard(icon: Icons.Spec, fg: Int, fill: Int, title: String, sub: String, extra: View? = null): View {
@@ -638,10 +689,10 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
                 c.addView(r, ui.lp(top = 12))
             }
         }
-        Kind.UNKNOWN, Kind.DIRECT_ONLY -> {
+        Kind.UNKNOWN, Kind.DIRECT_ONLY, Kind.OUT -> {
             val ok = { done(null) }
             requestEdit(target, name, v)?.let { c.addView(it, ui.lp(bottom = 10)) }
-            val ask = requestButton(target, name, v)
+            val ask = requestButton(target, name, v, if (v.kind == Kind.OUT) "Chiedi di riprenderlo" else null)
             if (ask != null) {
                 val r = ui.row()
                 r.addView(ui.button("OK", 0, C.INK, size = 15f) { ok() }, ui.fixed(100, 56))

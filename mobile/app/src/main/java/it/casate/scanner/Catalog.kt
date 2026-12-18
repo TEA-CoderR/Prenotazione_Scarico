@@ -138,10 +138,17 @@ enum class Kind {
     SUBSTITUTE,
     /** In Griglia but no wholesaler has it this week. */
     NOT_AVAILABLE,
-    /** Not in Griglia (or taken out) but a wholesaler has it: only for emergencies, normally the direct supplier. */
+    /** Not in Griglia (or taken out), a direct supplier sells it and a wholesaler has it: only for emergencies. */
     URGENT_ONLY,
-    /** Not in Griglia, no wholesaler: only from the direct supplier (if any). */
+    /** Not in Griglia, no wholesaler: only from the direct supplier. */
     DIRECT_ONLY,
+    /**
+     * Fuori assortimento (2026-12-17): not in the DETERSIVO Griglia (or taken out of it), no direct supplier (SCHEDA) and
+     * no substitute: an item the company dropped. Never ordered from the list (even if a wholesaler still has it): sell
+     * what is left and take the shelf label away, or ask the office to take it back. The office also publishes the old
+     * DETERSIVO items the stores still have / bought this year (before: «Sconosciuto» with no numbers).
+     */
+    OUT,
     /** Not in the catalog at all. */
     UNKNOWN,
 }
@@ -217,6 +224,7 @@ class Catalog(
                 item.griglia == 1 && item.wholesalers.isNotEmpty() -> Verdict(Kind.ORDER, item, null)
                 sub != null -> Verdict(Kind.SUBSTITUTE, item, sub)
                 item.griglia == 1 -> Verdict(Kind.NOT_AVAILABLE, item, null)
+                item.direct.isEmpty() -> Verdict(Kind.OUT, item, null)
                 item.wholesalers.isNotEmpty() -> Verdict(Kind.URGENT_ONLY, item, null)
                 else -> Verdict(Kind.DIRECT_ONLY, item, null)
             }

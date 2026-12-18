@@ -366,6 +366,7 @@ private fun searchLabel(item: Item, k: Kind): String = when (k) {
     Kind.NOT_AVAILABLE -> "Non disponibile questa settimana"
     Kind.URGENT_ONLY -> "Non in Griglia · solo urgenze"
     Kind.DIRECT_ONLY -> if (item.griglia == 2) "Tolto dalla Griglia" else "Non in Griglia"
+    Kind.OUT -> "Fuori assortimento"
     Kind.UNKNOWN -> "Sconosciuto"
 }
 
