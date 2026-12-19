@@ -56,3 +56,15 @@ object Products {
         )
     }
 }
+
+private val LEGAL = Regex("""[\s,]+(?:(?:S\.R\.L|S\.P\.A|S\.N\.C|S\.A\.S|S\.A\.R\.L|S\.C\.A\.R\.L)\.?|(?:SRL|SPA|SNC|SAS|SARL|SCARL|SOCIETA'|SOCIETÀ|LIMITED|LTD|BV|GMBH|INC|DI)(?![A-Z0-9'])).*$""")
+
+/**
+ * The supplier as the store knows it: the ERP name without the company form and the owners (2026-12-19, the store:
+ * «SACAR DISTRIBUZIONE S.A.S.DI CARDUCCI DANIELE, ANDREA & C.» showed half on the product card) → «SACAR DISTRIBUZIONE».
+ */
+fun shortSupplier(name: String): String {
+    val n = name.trim().replace(Regex("\\s+"), " ")
+    val s = LEGAL.replace(n.uppercase(), "").trim().trimEnd(',', '-', '.').trim()
+    return if (s.length >= 3) n.substring(0, minOf(n.length, s.length)).trimEnd(',', '-', '.').trim() else n
+}

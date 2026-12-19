@@ -63,4 +63,23 @@ class ProductsTest {
         assertEquals("€ 1,25", costText(1.25))
         assertEquals("€ 5,865", costText(5.865))
     }
+
+    @Test
+    fun supplierWithoutCompanyForm() {
+        assertEquals("SACAR DISTRIBUZIONE", shortSupplier("SACAR DISTRIBUZIONE S.A.S.DI CARDUCCI DANIELE, ANDREA & C."))
+        assertEquals("S.N.COMMERCIALE", shortSupplier("S.N.COMMERCIALE DI NOEMI FUSCHILO E C. SAS"))
+        assertEquals("COLORIFICIO COFORT", shortSupplier("COLORIFICIO COFORT DI BARBERI GIUSEPPE E ANTONIO DI BARBERI ANTONIO & C. S.N.C"))
+        assertEquals("BINNEY & SMITH (EUROPE)", shortSupplier("BINNEY & SMITH (EUROPE) LIMITED SOCIETA' LIMITATA PER AZIONI"))
+        assertEquals("ITALKALI", shortSupplier("ITALKALI SOCIETA' ITALIANA SALI ALCALINI S.P.A."))
+        assertEquals("MAGIC MACCIONI", shortSupplier("MAGIC MACCIONI SAS DI VERRILLI ANTONELLA & C."))
+        assertEquals("AMAZON BUSINESS EU", shortSupplier("AMAZON BUSINESS EU S.A.R.L SEDE SECONDARIA"))
+        assertEquals("LIT GAS LIGHTER COLLECTION", shortSupplier("LIT   GAS   LIGHTER   COLLECTION   S.R.L."))
+        assertEquals("VARTA CONSUMER BATTERIES ITALIA", shortSupplier("VARTA CONSUMER BATTERIES ITALIA S.R.L."))
+        assertEquals("STEFANPLAST", shortSupplier("STEFANPLAST S.P.A. SOCIETÀ UNIPERSONALE"))
+        assertEquals("GD PETSHOP", shortSupplier("GD PETSHOP SRL"))
+        assertEquals("DOPLA", shortSupplier("DOPLA"))
+        assertEquals("MEGA CASH", shortSupplier("MEGA CASH"))
+        // nothing would be left: the name as it is
+        assertEquals("SRL", shortSupplier("SRL"))
+    }
 }

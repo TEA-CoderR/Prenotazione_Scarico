@@ -14,6 +14,8 @@ import android.widget.ScrollView
 class SheetHost(private val a: MainActivity) {
     val layer = FrameLayout(a).apply { visibility = View.GONE; isClickable = true; setBackgroundColor(C.CANVAS) }
     private val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+    /** The whole card on one screen, also on the shorter scanners (Fit.kt, 2026-12-19). */
+    private val fit = FitFrame(a, col)
     private val top = FrameLayout(a)
     private val hero = FrameLayout(a)
     private val scroll = ScrollView(a).apply { isFillViewport = true }
@@ -47,7 +49,7 @@ class SheetHost(private val a: MainActivity) {
         }
         foot.elevation = a.resources.displayMetrics.density * 12
         col.addView(foot, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        layer.addView(col, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        layer.addView(fit, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
     }
 
     /**
@@ -57,6 +59,7 @@ class SheetHost(private val a: MainActivity) {
     fun show(head: View?, body: View, actions: View?, animate: Boolean = false, color: Int = C.NAVY, darkIcons: Boolean = false,
              overlap: Boolean = false) {
         val y = if (isOpen) scroll.scrollY else 0
+        if (!isOpen || animate) fit.reset()      // a new item: its own size
         // overlap = the cards start on the coloured header (item card, v4); otherwise the grey panel with its handle
         val d = a.resources.displayMetrics.density
         panel.background = if (overlap) null else panelBg

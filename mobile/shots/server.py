@@ -240,7 +240,7 @@ def product_sales(d30s, mine, codes=(3, 1, 2, 4, 5), names=("SAN FILIPPO", "FOIA
 
 def other_product():
     """Any product outside DETERSIVI (the store scans it on the home): price, stock and sales of every store."""
-    return {"ean": "8003670000015", "code": "209311", "name": "TELO MICROFIBRA CUCINA 3 PZ", "dept": "CASALINGHI", "supplier": "DOPLA",
+    return {"ean": "8003670000015", "code": "209311", "name": "TELO MICROFIBRA CUCINA 3 PZ", "dept": "CASALINGHI", "supplier": "S.N.COMMERCIALE DI NOEMI FUSCHILO E C. SAS",
             "price": 3.99, "promo": None, "promoEnd": None, "dataDate": (TODAY - timedelta(days=1)).isoformat(),
             "stock": [{"code": 3, "name": "SAN FILIPPO", "qty": 7, "mine": True}, {"code": 1, "name": "FOIANO", "qty": 12, "mine": False},
                       {"code": 2, "name": "MARLIA", "qty": 31, "mine": False}, {"code": 4, "name": "SAN MARCO", "qty": 0, "mine": False},
@@ -307,7 +307,7 @@ class H(BaseHTTPRequestHandler):
             if "ean=8003670000015" in self.path:
                 return self.send(other_product())
             return self.send({"salesMonth": TODAY.strftime("%Y-%m"), "sales": product_sales([14, 30, 9, 6, 2], [True, False, False, False, False]),
-                              "ean": "8000000000017", "code": "173783", "name": "SVELTO PIATTI LIMONE 1L", "dept": "DETERSIVI", "supplier": "MEGA CASH", "pack": 12,
+                              "ean": "8000000000017", "code": "173783", "name": "SVELTO PIATTI LIMONE 1L", "dept": "DETERSIVI", "supplier": "SACAR DISTRIBUZIONE S.A.S.DI CARDUCCI DANIELE, ANDREA & C.", "pack": 12,
                               # purchase price: the platform sends it only to a manager scanner (it says its store in X-Store)
                               "cost": 1.125 if self.headers.get("X-Store") else None,
                               "price": 2.49, "promo": 1.99, "promoEnd": (TODAY + timedelta(days=6)).isoformat(), "dataDate": (TODAY - timedelta(days=1)).isoformat(),

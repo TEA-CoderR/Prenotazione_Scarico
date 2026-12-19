@@ -288,6 +288,8 @@ internal fun MainActivity.showProduct(raw: String) {
     val body = ui.col()
     body.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(24))
     root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
+    // on one screen down to the stock of the stores (the rest by scrolling, 2026-12-19)
+    var stockCard: View? = null
 
     fun paint(card: ProductCard?, state: String) {
         body.removeAllViews()
@@ -298,18 +300,19 @@ internal fun MainActivity.showProduct(raw: String) {
         val hr = ui.row(Gravity.TOP)
         hr.addView(ui.photo(ean, name, 96, C.MUTED), ui.fixed(96, 96))
         val ht = ui.col()
-        card?.dept?.ifEmpty { null }?.let {
-            ht.addView(ui.text(it.uppercase(), 11f, C.BLUE_INK, ui.bold).apply { letterSpacing = 0.06f }.oneLine())
-        }
+        // department · supplier on the small blue line above the name, as on «Nuovo trasferimento» (2026-12-19, the
+        // store: the «FORNITORE» row under the barcode spoilt the card and cut the name in half): up to two lines, whole
+        val full = card?.supplier?.trim()?.ifEmpty { null }
+        val supplier = full?.let { shortSupplier(it) }
+        val old = !Fit.enabled        // screenshots «before» (test app): the row of 2026-12-18
+        val bottomRow = Fit.supplierBelow
+        val kicker = listOfNotNull(card?.dept?.ifEmpty { null }, supplier?.takeIf { !bottomRow && !old }).joinToString(" · ")
+        if (kicker.isNotEmpty()) ht.addView(ui.text(kicker.uppercase(), 11f, C.BLUE_INK, ui.bold).apply { letterSpacing = 0.06f }.lines(2))
         ht.addView(ui.text(name, 18f, C.INK, ui.bold).lines(3), ui.lp(top = 2))
         ht.addView(ui.codeText(ean), ui.lp(top = 4))
-        // supplier (every scanner) and purchase price (manager scanners only, violet like «⇄ GESTIONE») in the empty
-        // space at the right of the photo, under the barcode (2026-12-18): the card keeps its height for a one-line name
-        val facts = listOfNotNull(
-            card?.supplier?.trim()?.ifEmpty { null }?.let { Triple("FORNITORE", it, C.FAINT) },
-            card?.cost?.takeIf { isManager }?.let { Triple("ACQUISTO", costText(it), C.VIOLET) },
-        )
-        for ((k, f) in facts.withIndex()) ht.addView(factRow(f.first, f.second, f.third), ui.lp(top = if (k == 0) 6 else 2))
+        if (old) full?.let { ht.addView(factRow("FORNITORE", it, C.FAINT), ui.lp(top = 6)) }
+        // purchase price (manager scanners only, violet like «⇄ GESTIONE») under the barcode (2026-12-18)
+        card?.cost?.takeIf { isManager }?.let { ht.addView(factRow("ACQUISTO", costText(it), C.VIOLET), ui.lp(top = 6)) }
         hr.addView(ht, ui.lp(w = 0, weight = 1f, start = 14))
         hero.addView(hr)
         // price
@@ -336,6 +339,14 @@ internal fun MainActivity.showProduct(raw: String) {
             pr.addView(packTag(p))
             hero.addView(pr, ui.lp(top = 10))
         }
+        // the other way to show it (screenshots, --es sup below): a row of its own at the bottom of the card, the whole width
+        if (bottomRow && supplier != null) {
+            hero.addView(ui.divider(), ui.lp(top = 12))
+            val sr = ui.row(Gravity.CENTER_VERTICAL)
+            sr.addView(ui.text("Fornitore", 12f, C.MUTED), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+            sr.addView(ui.text(supplier, 14f, C.INK, ui.bold).lines(2).apply { gravity = Gravity.END }, ui.lp(w = 0, weight = 1f, start = 12))
+            hero.addView(sr, ui.lp(top = 10))
+        }
         body.addView(hero, ui.lp(top = 6))
 
         // stock of every store
@@ -348,6 +359,7 @@ internal fun MainActivity.showProduct(raw: String) {
         (card?.dataDate ?: catalog?.dataDate)?.takeIf { it.length == 10 }?.let { h.addView(ui.text("dati del ${it.substring(8, 10)}/${it.substring(5, 7)}", 12f, C.FAINT)) }
         body.addView(h, ui.lp(top = 18))
         val sc = ui.card(20)
+        stockCard = sc
         sc.setPadding(ui.dp(14), ui.dp(4), ui.dp(14), ui.dp(4))
         if (rows.isEmpty()) sc.addView(ui.text(when (state) {
             "loading" -> "Caricamento…"
@@ -440,7 +452,7 @@ internal fun MainActivity.showProduct(raw: String) {
     }
 
     paint(null, "loading")
-    showFull(root, dark = false) { render() }        // the page underneath (Oggi, Ordini, Ufficio…)
+    showFull(fitted(root) { stockCard }, dark = false) { render() }        // the page underneath (Oggi, Ordini, Ufficio…)
     beep(if (item != null) Kind.ORDER else Kind.UNKNOWN)
     // another scan on this page: the next product
     scanHook = { r -> showProduct(r); true }
