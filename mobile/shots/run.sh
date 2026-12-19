@@ -19,6 +19,9 @@ shot() { sleep "${2:-5}"; adb shell am broadcast -a android.intent.action.CLOSE_
 start --es page home; sleep 8            # first start: pairs, downloads the catalog
 start --es page home;       shot 01-oggi
 start --es page orders;     shot 02-ordini
+# a newer app on the platform (2026-12-19): the banner is on Oggi, no longer on DETERSIVI
+start --es page home --es update 1.0.999;  shot 01i-oggi-nuova-versione
+start --es page det --es update 1.0.999;   shot 03c-detersivi-nuova-versione
 start --es page scanpage;   shot 01b-pagina-scansione 3
 start --es page scansearch; sleep 3; adb shell input text DASH; shot 01d-cerca-prodotto 4
 start --es page searchrecent; shot 01e-cerca-recenti 3
@@ -169,6 +172,7 @@ start --es page mhome --es pairCode GESTIONE --es scan 8000000000017; shot 20h-g
 # the BMS warehouse scanner (pairCode BMS): its own app (2026-12-11)
 start --es page bms --es pairCode BMS; sleep 6
 start --es page bms --es pairCode BMS;        shot 18-bms-oggi 5
+start --es page bms --es pairCode BMS --es update 1.0.999; shot 18g-bms-oggi-nuova-versione 5
 start --es page bmsorder --es pairCode BMS;   shot 18b-bms-ordine 5
 start --es page bmsitem --es pairCode BMS;    shot 18c-bms-articolo 6
 start --es page bmsitem --es pairCode BMS --es open qty; shot 18d-bms-quantita-diversa 7
