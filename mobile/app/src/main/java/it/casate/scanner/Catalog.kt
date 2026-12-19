@@ -175,13 +175,20 @@ class Catalog(
     val volantino: VolantinoInfo? = null,
     /** Sentences the stores write most to the office (quick phrases of «Chiedi all'ufficio»). */
     val phrases: List<String> = emptyList(),
+    /**
+     * Other barcodes of Griglia items (the one printed on the pack is often not the main one in the database) → main
+     * barcode (2026-12-19). Scanning one shows the Griglia item; the list is written with the main barcode.
+     */
+    private val alt: Map<String, String> = emptyMap(),
 ) {
     init { Companion.horizon = horizon.coerceIn(7, 28) }
     val size get() = items.size
     val hasStoreData get() = store.isNotEmpty()
 
     fun find(scan: String): Item? {
-        for (k in keys(scan)) items[k]?.let { return it }
+        val ks = keys(scan)
+        for (k in ks) items[k]?.let { return it }
+        for (k in ks) alt[k]?.let { m -> items[m] }?.let { return it }
         return null
     }
 

@@ -19,6 +19,24 @@ class CatalogTest {
     }
 
     @Test
+    fun otherBarcodeOfAGrigliaItemFindsTheMainOne() {
+        // 2026-12-19: the pack shows another barcode of the item → the Griglia item, ordered with the main barcode
+        val c = Catalog(1, "", "", mapOf("6612670160119" to item(1, listOf("MELONI"), ean = "6612670160119")),
+            alt = mapOf("5010123714383" to "6612670160119", "4000000000009" to "404"))
+        assertEquals("6612670160119", c.find("5010123714383")?.ean)
+        assertEquals(Kind.ORDER, c.judge("05010123714383").kind)
+        assertEquals(null, c.find("4000000000009"))          // main barcode not in the catalog
+    }
+
+    @Test
+    fun otherBarcodesReadFromTheCatalog() {
+        val c = Api.parse(org.json.JSONObject("""{"items":[["8001","X",1,["M"],"","",-1]],"sources":["M"],
+            "alt":{"5010123714383":"8001"}}"""))
+        assertEquals("8001", c.find("5010123714383")?.ean)
+        assertEquals(null, Api.parse(org.json.JSONObject("""{"items":[]}""")).find("5010123714383"))
+    }
+
+    @Test
     fun verdicts() {
         assertEquals(Kind.ORDER, Catalog.judgeItem(item(1, listOf("MELONI"))).kind)
         val s = Catalog.judgeItem(item(1, sub = "8001", subName = "SVELTO 1000"))
