@@ -39,7 +39,6 @@ for S in grande tc22 piccolo; do
     start --es fit $F --es page home --es scan 8003670000015; shot $S-$W-6-scheda-altro 6
     start --es fit $F --es page newtr --es scan 8000000000017; shot $S-$W-7-nuovo-trasferimento 7
   done
-  start --es page home --es scan 8000000000017 --es sup below; shot $S-fornitore-sotto 6
 done
 # a manager scanner: supplier and purchase price on the product card
 start --es page mchoose --es pairCode GESTIONE; sleep 6

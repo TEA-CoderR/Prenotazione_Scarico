@@ -79,6 +79,23 @@ class ProductsTest {
         assertEquals("GD PETSHOP", shortSupplier("GD PETSHOP SRL"))
         assertEquals("DOPLA", shortSupplier("DOPLA"))
         assertEquals("MEGA CASH", shortSupplier("MEGA CASH"))
+        // «DI» of the owner only from a long name
+        assertEquals("PUNTO DI PARTENZA", shortSupplier("PUNTO DI PARTENZA"))
+        assertEquals("CERERIA DI GIORGIO", shortSupplier("CERERIA DI GIORGIO SPA"))
+        assertEquals("ALKA DI VERDIANI A", shortSupplier("ALKA DI VERDIANI A. & C. S.N.C."))
+        assertEquals("AZ.AGRARIA GIROMAGI", shortSupplier("AZ.AGRARIA GIROMAGI DI PIPPARELLI ROMANO"))
+        assertEquals("SODASTREAM INTERNATIONAL", shortSupplier("SODASTREAM INTERNATIONAL BV ITALIAN BRANCH"))
+        assertEquals("YUNIX", shortSupplier("YUNIX SNC DI MANENTI M. E BELTRAMI P."))
+        assertEquals("MEGA CASH & CARRY", shortSupplier("MEGA CASH & CARRY SRL"))
+        assertEquals("MONGE", shortSupplier("MONGE & C.S.P.A."))
+        assertEquals("COLZANI", shortSupplier("COLZANI S.P.A. A SOCIO UNICO"))
+        assertEquals("ORGANICA", shortSupplier("ORGANICA S.R.L.  -  CON SOCIO UNICO"))
+        assertEquals("L'OREAL ITALIA", shortSupplier("L'OREAL ITALIA SPA - SOC. A SOCIO U"))
+        assertEquals("AMBROSIO VETRI", shortSupplier("AMBROSIO VETRI SOC.COOP."))
+        assertEquals("ITEM INTERNATIONAL", shortSupplier("ITEM INTERNATIONAL,S.A."))
+        assertEquals("S.L.TRADING", shortSupplier("S.L.TRADING S.R.L.S."))
+        assertEquals("IPAE-PROGARDEN", shortSupplier("IPAE-PROGARDEN S.P.A."))
+        assertEquals("FLORICOLTURA LUCA MAFFUCCI", shortSupplier("FLORICOLTURA LUCA MAFFUCCI\r"))
         // nothing would be left: the name as it is
         assertEquals("SRL", shortSupplier("SRL"))
     }

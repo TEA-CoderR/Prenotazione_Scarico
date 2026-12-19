@@ -132,8 +132,6 @@ class FitFrame(ctx: Context, private val page: View) : FrameLayout(ctx) {
 internal object Fit {
     /** Off only in the screenshots «before» (test app, --es fit 0). */
     var enabled = true
-    /** Screenshots only (--es sup below): the supplier on a row of its own at the bottom of the product card. */
-    var supplierBelow = false
 }
 
 /** A full page that fits the screen (see [FitFrame]); `anchor` = fit only down to that view. */

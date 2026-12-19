@@ -19,6 +19,11 @@ object Guide {
     data class Release(val id: String, val title: String, val pages: List<Page>, val bms: Boolean = false, val manager: Boolean = false)
 
     val RELEASES = listOf(
+        Release("2026-12-19-schermo", "Tutto in una schermata", listOf(
+            Page("guide_product_supplier", "Il fornitore accanto al reparto", listOf(
+                "Il FORNITORE ora è in blu accanto al reparto, sopra il nome, senza «S.R.L.», «S.P.A.»…: si legge tutto.",
+                "Sugli scanner con lo schermo più piccolo la scheda di un articolo (DETERSIVI, Scheda prodotto, Nuovo trasferimento) si rimpicciolisce un po' per stare tutta nello schermo: non serve più scorrere.")),
+        )),
         Release("2026-12-18-arrivati", "Trasferimenti: niente più «Ricevi»", listOf(
             Page("guide_transfers_arrived", "Arrivati con il DDT", listOf(
                 "In arrivo: il negozio che manda l'ha preparato, il DDT non c'è ancora.",
@@ -37,12 +42,12 @@ object Guide {
         )),
         Release("2026-12-18-acquisto", "Scheda prodotto: fornitore e prezzo d'acquisto", listOf(
             Page("guide_product_cost", "Fornitore e prezzo d'acquisto", listOf(
-                "Leggi un articolo da Oggi (o da Ordini, Ufficio…): sotto il codice a barre c'è il FORNITORE dell'articolo.",
-                "ACQUISTO (in viola): il prezzo d'acquisto di un pezzo, come nel gestionale. Lo vedono solo gli scanner di gestione, mai quelli dei negozi.")),
+                "Leggi un articolo da Oggi (o da Ordini, Ufficio…): in blu, accanto al reparto, c'è il FORNITORE dell'articolo.",
+                "ACQUISTO (in viola, sotto il codice a barre): il prezzo d'acquisto di un pezzo, come nel gestionale. Lo vedono solo gli scanner di gestione, mai quelli dei negozi.")),
         ), manager = true),
         Release("2026-12-18-fornitore", "Scheda prodotto: il fornitore", listOf(
             Page("guide_product_supplier", "Il fornitore dell'articolo", listOf(
-                "Leggi un articolo da Oggi (o da Ordini, Ufficio…): sotto il codice a barre ora c'è il FORNITORE dell'articolo. In blu in alto resta solo il reparto.")),
+                "Leggi un articolo da Oggi (o da Ordini, Ufficio…): in blu, accanto al reparto, c'è il FORNITORE dell'articolo.")),
         )),
         Release("2026-12-12-gestione", "Scanner di gestione", listOf(
             Page("guide_manager_choose", "In quale negozio sei?", listOf(

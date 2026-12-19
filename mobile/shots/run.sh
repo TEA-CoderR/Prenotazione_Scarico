@@ -111,6 +111,9 @@ start --es page newtr --es scan 8000000000017,8003670000015,8000000000017; shot 
 adb shell wm size 1080x2160; adb shell wm density 480
 start --es page newtr --es scan 8003670000015; shot 13n-nuovo-schermo-tc22 7
 start --es page newtr --es scan 8000000000017; shot 13o-nuovo-schermo-tc22-collo 7
+# pages fitted to the shorter screen (2026-12-19): the item card of DETERSIVI and the product card, the same layout a bit smaller
+start --es page det --es scan 8000000000017; shot 04n-ordinabile-schermo-tc22 6
+start --es page home --es scan 8000000000017; shot 01j-scheda-schermo-tc22 6
 adb shell wm size reset; adb shell wm density reset
 # typing a number in «Nuovo trasferimento» (2026-12-17, the store: after typing a quantity the keyboard kept coming back):
 # the window «Pezzi per …», then the page under it; what the keyboard does is in 13t-*.txt (mInputShown = on screen)
