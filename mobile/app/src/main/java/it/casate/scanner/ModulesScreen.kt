@@ -379,7 +379,8 @@ internal fun MainActivity.ordersTab(): View {
         } else {
             notArrivedPage(body, av)
         }
-        body.addView(ui.text("Tocca un ordine per prenotare lo scarico o registrare l'arrivo", 12f, C.FAINT).apply { gravity = Gravity.CENTER }, ui.lp(top = 24))
+        if (ordersSeg != 2)                     // «Non arrivati» lists items, not orders to book
+            body.addView(ui.text("Tocca un ordine per prenotare lo scarico o registrare l'arrivo", 12f, C.FAINT).apply { gravity = Gravity.CENTER }, ui.lp(top = 24))
     }
     root.addView(ScrollView(this).keep("orders").apply { addView(body) }, ui.lp(h = 0, weight = 1f))
     return root
@@ -434,7 +435,7 @@ private fun MainActivity.orderCard(o: AOrder, today: String): View {
         gr.addView(ui.text(Arrivals.loadedText(g.on, g.invoices).ifEmpty { "Non ancora caricato" }, 12f, C.MUTED).oneLine(),
             ui.lp(w = 0, weight = 1f, start = 6))
         val miss = o.missing.size
-        if (miss > 0) gr.addView(ui.chip("Mancano $miss " + (if (miss == 1) "articolo" else "articoli"), C.AMBER_INK, C.AMBER_SOFT, 11f))
+        if (miss > 0) gr.addView(ui.chip(mancano(miss), C.AMBER_INK, C.AMBER_SOFT, 11f))
         c.addView(gr, ui.lp(top = 10))
     }
     if (o.isOpen) ui.tap(c, 20) { arrivalActions(o) }
@@ -476,15 +477,20 @@ private fun MainActivity.notArrivedPage(body: LinearLayout, av: ArrivalsView) {
     }
 }
 
+/** «Manca 1 articolo» · «Mancano 3 articoli» */
+private fun mancano(n: Int) = if (n == 1) "Manca 1 articolo" else "Mancano $n articoli"
+
 /** One order's goods-in, item by item: «Arrivati 2/4 · Mancano 2» (boxes), the short ones first. */
 internal fun MainActivity.showGoodsIn(supplier: String, orderNo: String?, on: String?, invoices: List<String>, lines: List<AGoodsLine>) {
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
-    root.addView(header(supplier, listOfNotNull(Arrivals.loadedText(on, invoices).ifEmpty { null }, orderNo?.let { "Ordine $it" }).joinToString(" · "), C.MUTED) { render() })
+    // the order number on its own line under the header (on one line with the invoices it was cut, 2026-12-19 screenshot)
+    root.addView(header(supplier, Arrivals.loadedText(on, invoices), C.MUTED) { render() })
     val body = ui.col()
     body.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(24))
+    orderNo?.let { body.addView(ui.text("Ordine $it", 13f, C.MUTED), ui.lp(top = 2)) }
     val miss = lines.count { it.missing > 0 }
-    body.addView(ui.text(if (miss > 0) "Mancano $miss " + (if (miss == 1) "articolo" else "articoli") + " su ${lines.size}" else "Arrivato tutto (${lines.size} articoli)",
+    body.addView(ui.text(if (miss > 0) mancano(miss) + " su ${lines.size}" else "Arrivato tutto (${lines.size} articoli)",
         15f, if (miss > 0) C.AMBER_INK else C.GREEN_INK, ui.bold), ui.lp(top = 8))
     val card = ui.card(18)
     card.setPadding(ui.dp(14), ui.dp(6), ui.dp(14), ui.dp(10))
