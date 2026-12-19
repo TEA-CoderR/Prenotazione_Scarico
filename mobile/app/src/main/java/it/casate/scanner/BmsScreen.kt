@@ -213,6 +213,7 @@ internal fun MainActivity.bmsHome(): View {
     ui.tap(top, 14) { if (isManager) switchSheet() else menu() }
     body.addView(top)
     statusLine(body)
+    updateBanner()?.let { body.addView(it, ui.lp(top = 14)) }
     val v = BmsState.view
     if (v != null) {
         val sums = storeSums(v)
@@ -287,6 +288,7 @@ internal fun MainActivity.bmsStoresTab(): View {
     body.addView(ui.text("Negozi", 28f, C.INK, ui.bold))
     body.addView(ui.text("Cosa va a ogni negozio · per il DDT", 14f, C.MUTED), ui.lp(top = 2))
     statusLine(body)
+    updateBanner()?.let { body.addView(it, ui.lp(top = 14)) }
     val v = BmsState.view
     if (v != null) {
         val sums = storeSums(v)

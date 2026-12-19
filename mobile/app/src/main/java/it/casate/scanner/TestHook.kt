@@ -9,6 +9,7 @@ import android.content.Intent
  * pairUrl: the platform to pair with (the fake one of mobile/shots/server.py), once.
   * page: scansearch · searchrecent · detsearch · listclosing · listsearch · send · sendconfirm · sent · thread · instore (+scan) · prodsales (+scan) · pick / treceive (+scan = EANs, comma) · tddt · home · orders · suppliers · det · scan · list · tasks · requests · history · volantino · transfers · newtr (+scan, open register) · bms · bmsstores · bmsorder · bmsitem (+open qty) · bmsstore (+store)
  * scan: a barcode, as if scanned (opens the item card) once the catalog is there.
+ * update: a version name, as if a newer app were on the platform (banner «Nuova versione» on Oggi).
  * In the real app (isTest = false) this does nothing.
  */
 /** A window to open on top of the page (pick: menu · qty; home: device). */
@@ -23,6 +24,8 @@ internal fun MainActivity.testHook(i: Intent?) {
     fun open() {
         api.guideSeen = guideNow().id
         TestHook.open = i.getStringExtra("open")
+        // update = a version name: as if the platform had a newer app (the «Nuova versione» banner on Oggi)
+        i.getStringExtra("update")?.let { update = AppUpdate(Long.MAX_VALUE, it, "", 0, "") }
         when (page) {
             "transfers" -> { tab = MainActivity.Tab.HOME; showTransfers() }
             // a manager scanner (pairCode GESTIONE): choose the store · Oggi of a store · «Cambia negozio» · inner page
