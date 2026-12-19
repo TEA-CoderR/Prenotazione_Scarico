@@ -554,7 +554,8 @@ class Api(private val ctx: Context) {
             return Catalog(o.optInt("id"), o.optString("week"), o.optString("publishedAt"), map, info, o.optString("imageUrl"),
                 imageBackupUrl = if (o.has("imageBackupUrl")) o.optString("imageBackupUrl") else null,
                 horizon = adv?.optInt("horizon", 14) ?: 14, dataDate = adv?.optString("dataDate", "") ?: "", volantino = vol,
-                phrases = o.optJSONArray("phrases")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty())
+                phrases = o.optJSONArray("phrases")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty(),
+                alt = o.optJSONObject("alt")?.let { a -> a.keys().asSequence().associateWith { a.optString(it) }.filterValues { it.isNotEmpty() } }.orEmpty())
         }
     }
 }
