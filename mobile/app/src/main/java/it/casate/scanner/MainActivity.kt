@@ -266,6 +266,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ORDERS_LIVE = isTest                  // «Ordini e arrivi»: only in the TEST app for now (ModulesScreen.ORDERS_LIVE)
         catchCrashes()
         api = Api(this)
         ui = Ui(this)

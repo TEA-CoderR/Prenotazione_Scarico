@@ -6,7 +6,7 @@ import { appUser, auditLog, userStore } from "@/db/schema";
 import { seed } from "@/db/seed";
 import type { SessionUser } from "@/lib/auth/site-access";
 import { BookingError } from "@/lib/booking/errors";
-import { addReceipt, arrivalsCount, publishOrders, receiptsAfter, scannerArrivals, storeArrivals } from "@/lib/store/arrivals";
+import { addReceipt, arrivalsCount, publishGoodsIn, publishOrders, receiptsAfter, scannerArrivals, storeArrivals } from "@/lib/store/arrivals";
 import { storeOverview } from "@/lib/store/overview";
 import { zonedToUtc } from "@/lib/time";
 
@@ -151,5 +151,44 @@ describe.skipIf(!url)("store arrivals (PostgreSQL)", () => {
     // A closed order cannot get a receipt.
     const closed = a.recent.find((o) => !o.isOpen)!;
     await expectCode(addReceipt(db, staff, 3, closed.id, { ...R, key: "k-late-00001", result: "full" }, NOW), "CONFLICT");
+  });
+
+  it("ERP goods-in: «Arrivati / Mancano» on the order, «Non arrivati» for the last days, impossible quantities dropped", async () => {
+    const gi = (extId: string, extra: Record<string, unknown> = {}) => ({
+      extId,
+      entityCode: 3,
+      supplier: "SOGEGROSS",
+      orderedOn: "2026-11-25",
+      on: "2026-11-30",
+      invoices: ["FT 812"],
+      state: "diff",
+      lines: [
+        { ean: "8001090213465", code: "A1", name: "DASH 30 MIS", ordered: 4, got: 4 },
+        { ean: "8001480000017", code: "A2", name: "SVELTO LIMONE", ordered: 2, got: 0 },
+        { ean: "8000000000001", code: "A3", name: "TYPO", ordered: 1, got: 900 },
+      ],
+      ...extra,
+    });
+    // O-2 is known (open, stuck); O-9 arrived before the platform ever had it → added closed.
+    const r = await publishGoodsIn(db, { orders: [gi("O-2"), gi("O-9", { supplier: "ACME", on: "2026-12-01" }), gi("O-8", { on: "2026-11-01" })] }, NOW);
+    expect(r).toMatchObject({ updated: 1, added: 2 });
+    expect(r.skipped).toHaveLength(3);
+    const a = await scannerArrivals(db, { entityCode: 3 }, NOW);
+    const o2 = a.open.find((o) => o.supplier === "SOGEGROSS")!;
+    expect(o2.status).toBe("stuck");
+    expect(o2.goodsIn?.lines.map((l) => [l.code, l.got])).toEqual([["A1", 4], ["A2", 0]]);
+    expect(a.notArrived.map((o) => [o.supplier, o.on, o.lines.map((l) => [l.code, l.missing])])).toEqual([
+      ["ACME", "2026-12-01", [["A2", 2]]],
+      ["SOGEGROSS", "2026-11-30", [["A2", 2]]],
+    ]);
+    // Older than RECENT_DAYS: not shown. Another store: nothing.
+    expect(a.notArrived.some((o) => o.on === "2026-11-01")).toBe(false);
+    expect((await scannerArrivals(db, { entityCode: 2 }, NOW)).notArrived).toEqual([]);
+    // Waiting / not in stock yet: nothing to call missing.
+    await publishGoodsIn(db, { orders: [gi("O-9", { supplier: "ACME", state: "waiting" })] }, NOW);
+    expect((await scannerArrivals(db, { entityCode: 3 }, NOW)).notArrived.map((o) => o.supplier)).toEqual(["SOGEGROSS"]);
+    // A later snapshot keeps the goods-in.
+    await publishOrders(db, { seen: 999, orders: [order("O-2", 3, { status: "stuck", supplier: "SOGEGROSS" }), order("O-3", 2)] }, NOW);
+    expect((await storeArrivals(db, staff, 3, NOW)).open[0].goodsIn?.invoices).toEqual(["FT 812"]);
   });
 });
