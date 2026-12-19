@@ -484,6 +484,7 @@ class MainActivity : Activity() {
         fullScreen = true
         pageBack = back
         scanHook = null
+        imeHook = null
         Guide.open = false
         statusBar(dark)
         saveScrolls(page)

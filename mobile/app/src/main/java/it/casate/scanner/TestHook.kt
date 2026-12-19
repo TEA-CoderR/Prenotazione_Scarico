@@ -7,7 +7,7 @@ import android.content.Intent
  *   adb shell am start -S -n it.casate.scanner.test/it.casate.scanner.MainActivity \
  *     --es pairUrl http://127.0.0.1:8080 --es page home [--es scan 8000000000017]
  * pairUrl: the platform to pair with (the fake one of mobile/shots/server.py), once.
-  * page: scansearch · searchrecent · detsearch · listclosing · listsearch · send · sendconfirm · sent · thread · instore (+scan) · prodsales (+scan) · pick / treceive (+scan = EANs, comma) · tddt · home · orders · suppliers · det · scan · list · tasks · requests · history · volantino · transfers · newtr (+scan, open register) · bms · bmsstores · bmsorder · bmsitem (+open qty) · bmsstore (+store)
+  * page: scansearch · searchrecent · detsearch · listclosing · listsearch · send · sendconfirm · sent · thread · instore (+scan) · prodsales (+scan) · pick / treceive (+scan = EANs, comma) · tddt · home · orders · suppliers · det · scan · list · tasks · requests · history · volantino · transfers · newtr (+scan, open register, box 1 = by the box) · bms · bmsstores · bmsorder (+find) · bmsitem (+open qty) · bmsstore (+store)
  * scan: a barcode, as if scanned (opens the item card) once the catalog is there.
  * open (page orders): actions · book · book2 · register · arrived · notarrived · goodsin.
  * update: a version name, as if a newer app were on the platform (banner «Nuova versione» on Oggi).
@@ -55,6 +55,8 @@ internal fun MainActivity.testHook(i: Intent?) {
             "made" -> { tab = MainActivity.Tab.HOME; render(); showMadeTransfers(); return }
             "newtr" -> {
                 tab = MainActivity.Tab.HOME; render()
+                // box 1 = «Colli» on (2026-12-19), else by the piece as before
+                transferByBox = i.getStringExtra("box") == "1"
                 i.getStringExtra("draft")?.toIntOrNull()?.let { openDraftForTest(it) } ?: showNewTransfer()
                 // scan = one barcode or several (comma): read one after the other, 3 s apart
                 scan?.split(',')?.forEachIndexed { k, e -> main.postDelayed({ onScan(e.trim()) }, 1500L + 3000L * k) }
@@ -73,7 +75,8 @@ internal fun MainActivity.testHook(i: Intent?) {
                         render()
                         val t = v?.open?.firstOrNull() ?: return@post
                         when (page) {
-                            "bmsorder" -> showBmsOrder(t.id)
+                            // find = digits / words typed in the order's search (2026-12-19)
+                            "bmsorder" -> { i.getStringExtra("find")?.let { BmsState.q = it; BmsState.qOrder = t.id }; showBmsOrder(t.id) }
                             "bmsitem" -> showBmsOrder(t.id, t.lines.firstOrNull { !t.done(it) }?.key)
                             "bmsstore" -> showBmsStore(i.getStringExtra("store") ?: "3")
                         }

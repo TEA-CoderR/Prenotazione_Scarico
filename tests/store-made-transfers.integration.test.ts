@@ -30,6 +30,7 @@ const NOW = new Date("2026-12-12T09:00:00Z");
 const filippo = { name: "TC22 S.FILIPPO", entityCode: 3 };
 const filippo2 = { name: "TC22 S.FILIPPO 2", entityCode: 3 };
 const marlia = { name: "TC22 MARLIA", entityCode: 2 };
+const bms = { name: "TC22 BMS", entityCode: 0 };
 const ACE = "8000000000048";
 const DIXAN = "8000000000017";
 
@@ -62,7 +63,7 @@ describe.skipIf(!url)("store-made transfers (PostgreSQL)", () => {
       parts: 1,
       dataDate: "2026-12-11",
       rows: [
-        [ACE, "1001", "ACE CANDEGGINA 2 L", "BUCATO", "P&G", 1.99, null, null, { "3": 40, "2": 0 }, null, ["123", "ACE-2L"]],
+        [ACE, "1001", "ACE CANDEGGINA 2 L", "BUCATO", "P&G", 1.99, null, null, { "3": 40, "2": 0, "0": 120 }, null, ["123", "ACE-2L"]],
         [DIXAN, "1002", "DIXAN LAV. 40 MISURINI", "BUCATO", "HENKEL", 5.49, null, null, { "3": 20 }],
       ],
     });
@@ -120,6 +121,23 @@ describe.skipIf(!url)("store-made transfers (PostgreSQL)", () => {
     expect(web.out).toHaveLength(3);
     const f = await transferDdtFile(db, 3, sm.id);
     expect(f.name).toContain("DDT_");
+  });
+
+  it("the BMS warehouse (store 0) makes a transfer to all five stores, with its own stock (2026-12-19)", async () => {
+    await setDraftLine(db, bms, { ean: ACE, code: "1001", name: "ACE CANDEGGINA 2 L", alloc: { "1": 6, "2": 12, "3": 6, "4": 6, "5": 6 }, by: "Luca" }, NOW);
+    const d = await transferDraft(db, bms);
+    expect(d.store).toBe(0);
+    expect(d.lines.map((l) => [l.alloc, l.stock])).toEqual([[{ "1": 6, "2": 12, "3": 6, "4": 6, "5": 6 }, 120]]);
+    const r = await submitDraft(db, bms, { key: "k-bms00001", by: "Luca" }, NOW);
+    expect(r.transfers.map((t) => t.to)).toEqual([1, 2, 3, 4, 5]);
+    const v = await scannerTransfers(db, bms, NOW);
+    expect(v.out.map((t) => [t.from, t.to, t.status])).toEqual([[0, 1, "picked"], [0, 2, "picked"], [0, 3, "picked"], [0, 4, "picked"], [0, 5, "picked"]]);
+    expect(v.out[1].lines.map((l) => [l.ean, l.qty, l.stock])).toEqual([[ACE, 12, 120]]);
+    // the stores see it coming from BMS; the program gets it with «from» 0 (its BMS) for the ITO list and the DDT
+    expect((await scannerTransfers(db, marlia, NOW)).in.map((t) => t.from)).toEqual([0]);
+    const evs = await transferEventsAfter(db, 0);
+    expect(evs.events.filter((e) => e.kind === "picked").map((e) => (e.origin === "scanner" ? e.transfer.from : null))).toEqual([0, 0, 0, 0, 0]);
+    expect((await madeTransfers(db, bms, NOW)).made[0].stores.map((s) => s.to)).toEqual([1, 2, 3, 4, 5]);
   });
 
   it("the program's snapshot never closes it; received = closed", async () => {

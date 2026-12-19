@@ -65,4 +65,22 @@ class BmsTest {
         again.drop()
         assertEquals(listOf(2), BmsQueue({ saved }, { saved = it }).items.map { it.first })
     }
+
+    @Test
+    fun searchFindsTheEndOfTheBarcodeFirst() {
+        fun line(key: String, ean: String, name: String) = BLine(key, ean, "", name, 1, 1, null, mapOf("1" to 1), 0, "")
+        val lines = listOf(
+            line("a", "8050878947350", "TELECOMANDO UNIVERSALE 5 IN 1"),
+            line("b", "8007350000012", "SVEGLIA ANALOGICA"),            // 7350 in the middle: after
+            line("c", "8388777480112", "LUCE NOTTURNA A LED"),
+            line("d", "8050878943871", "LUCE NOTTURNA A LED"),
+        )
+        assertEquals(listOf("a", "b"), Bms.search(lines, "7350").map { it.key })
+        assertEquals(listOf("c", "d"), Bms.search(lines, "luce").map { it.key })
+        assertEquals(listOf("d"), Bms.search(lines, "luce 3871").map { it.key })
+        assertEquals(4, Bms.search(lines, " ").size)
+        assertTrue(Bms.search(lines, "9999").isEmpty())
+        assertTrue(Bms.endsWith(lines[0], "7350"))
+        assertFalse(Bms.endsWith(lines[1], "7350"))
+    }
 }

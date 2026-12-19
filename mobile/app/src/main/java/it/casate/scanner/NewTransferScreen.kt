@@ -1,8 +1,10 @@
 package it.casate.scanner
 
 import android.graphics.Color
+import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import java.util.UUID
@@ -349,6 +351,9 @@ internal fun MainActivity.showNewTransfer() {
     }
 
     fun load() {
+        // NtPage.reload outlives the page: after the activity was recreated (screen size, language…) the old one's
+        // threads are gone — nothing to load there (2026-12-19, the screenshots: RejectedExecutionException)
+        if (io.isShutdown) return
         io.execute {
             NtPending.flush(this)
             val r = runCatching { api.fetchNewDraft(NtState.id) }
@@ -481,17 +486,18 @@ private fun MainActivity.showAlloc(ean: String, card: ProductCard?, old: NLine?,
     val price = card?.promo?.takeIf { it > 0 } ?: card?.price
     pr.addView(ui.num(eur(price), 22f, if (card?.promo?.takeIf { it > 0 } != null) C.RED_INK else C.INK))
     pr.addView(View(this), ui.lp(w = 0, weight = 1f))
-    pr.addView(if (pack != null) packTag(pack) else ui.col().apply {
-        gravity = Gravity.END
-        addView(ui.text("COLLO", 10f, C.MUTED, ui.bold).apply { letterSpacing = 0.06f; gravity = Gravity.END })
-        addView(ui.num("—", 16f, C.FAINT).apply { gravity = Gravity.END })
-    })
+    // «Colli» (2026-12-19): with a whole box size the tag is also the switch pieces / boxes (violet = by the box)
+    val boxPack = NewTransfer.wholePack(pack)
+    val tagBox = FrameLayout(this)
+    pr.addView(tagBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
     hero.addView(pr, ui.lp(top = 8))
     body.addView(hero, ui.lp(top = 6))
 
     // what stays here
+    // 5 stores (BMS gives to all of them): a tighter list, so the last store stays above «Fatto» on a short screen
+    val tight = vals.size >= 5
     val stay = ui.card(18)
-    stay.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10))
+    stay.setPadding(ui.dp(14), ui.dp(if (tight) 7 else 10), ui.dp(14), ui.dp(if (tight) 7 else 10))
     val sr = ui.row()
     val sc = ui.col()
     sc.addView(ui.text("Resta a $store", 14f, C.INK, ui.bold).oneLine())
@@ -530,29 +536,94 @@ private fun MainActivity.showAlloc(ean: String, card: ProductCard?, old: NLine?,
 
     val h = ui.row()
     h.addView(ui.caption("Dai ai negozi"), ui.lp(w = 0, weight = 1f))
-    h.addView(ui.text("hanno · venduti 30 gg", 11f, C.MUTED))
-    body.addView(h, ui.lp(top = 14))
-    for ((st, _) in vals) {
-        val (ink, soft, strong) = NewTransfer.colors(st)
-        val row = ui.row()
-        row.setPadding(ui.dp(12), ui.dp(3), ui.dp(6), ui.dp(3))
-        fun tint() { row.background = ui.bg(if ((vals[st] ?: 0) > 0) soft else C.CARD, 14, if ((vals[st] ?: 0) > 0) strong else C.LINE) }
-        tint()
-        val lc = ui.col()
-        lc.addView(ui.text(Transfers.store(st), 15f, ink, ui.bold).oneLine())
-        val has = card?.stock?.firstOrNull { it.code == st }?.qty
-        val sold = card?.sales?.firstOrNull { it.code == st }?.d30
-        lc.addView(ui.text("ha ${has?.let { n(it) } ?: "?"} · venduti ${sold?.let { n(it) } ?: "0"}", 12f, C.MUTED).oneLine())
-        val bx = ui.text("", 11f, ink, ui.bold).oneLine()
-        lc.addView(bx)
-        fun bxText() { val t = boxes(vals[st] ?: 0).removePrefix(" · "); bx.text = t; bx.visibility = if (t.isEmpty()) View.GONE else View.VISIBLE }
-        bxText()
-        row.addView(lc, ui.lp(w = 0, weight = 1f))
-        val stp = Stepper(ui, { vals[st] ?: 0 }, { v -> vals[st] = v.coerceIn(0, NewTransfer.MAX) }, 0, 44, 20f, "Pezzi per ${Transfers.store(st)}",
-            { tint(); bxText(); refresh(); later() }, {})
-        row.addView(stp.view, LinearLayout.LayoutParams(ui.dp(150), ui.dp(46)))
-        body.addView(row, ui.lp(top = 6))
+    val segBox = FrameLayout(this)
+    h.addView(segBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+    body.addView(h, ui.lp(top = if (tight) 10 else 14))
+    val rowsBox = ui.col()
+    body.addView(rowsBox)
+    // by the box: remembered on the scanner (the next product too), only where the box size is known
+    var byBox = boxPack != null && transferByBox
+    lateinit var drawRows: () -> Unit
+    fun setMode(on: Boolean) {
+        if (boxPack == null || on == byBox) return
+        byBox = on
+        transferByBox = on
+        drawRows()
     }
+    fun drawMode() {
+        tagBox.removeAllViews()
+        if (pack == null) {
+            tagBox.addView(ui.col().apply {
+                gravity = Gravity.END
+                addView(ui.text("COLLO", 10f, C.MUTED, ui.bold).apply { letterSpacing = 0.06f; gravity = Gravity.END })
+                addView(ui.num("—", 16f, C.FAINT).apply { gravity = Gravity.END })
+            })
+        } else if (boxPack == null || !byBox) {
+            val t = packTag(pack)
+            if (boxPack != null) { t.contentDescription = "Conta a colli"; ui.tap(t, 10) { setMode(true) } }
+            tagBox.addView(t)
+        } else {
+            val c = ui.col()
+            c.gravity = Gravity.END
+            c.background = ui.bg(C.VIOLET, 10)
+            c.setPadding(ui.dp(8), ui.dp(3), ui.dp(8), ui.dp(4))
+            c.addView(ui.text("COLLO ✓", 10f, Color.WHITE, ui.bold).apply { letterSpacing = 0.06f; gravity = Gravity.END })
+            c.addView(ui.num("$boxPack pz", 16f, Color.WHITE).apply { gravity = Gravity.END })
+            c.contentDescription = "Conta a pezzi"
+            ui.tap(c, 10) { setMode(false) }
+            tagBox.addView(c)
+        }
+        segBox.removeAllViews()
+        if (boxPack == null) segBox.addView(ui.text("hanno · venduti 30 gg", 11f, C.MUTED))
+        else segBox.addView(segSwitch(listOf("Pezzi", "Colli"), if (byBox) 1 else 0) { setMode(it == 1) })
+    }
+    drawRows = {
+        drawMode()
+        rowsBox.removeAllViews()
+        for ((st, _) in vals) {
+            val (ink, soft, strong) = NewTransfer.colors(st)
+            val row = ui.row()
+            row.setPadding(ui.dp(12), ui.dp(if (tight) 1 else 3), ui.dp(6), ui.dp(if (tight) 1 else 3))
+            fun tint() { row.background = ui.bg(if ((vals[st] ?: 0) > 0) soft else C.CARD, 14, if ((vals[st] ?: 0) > 0) strong else C.LINE) }
+            tint()
+            val lc = ui.col()
+            lc.addView(ui.text(Transfers.store(st), 15f, ink, ui.bold).oneLine())
+            val has = card?.stock?.firstOrNull { it.code == st }?.qty
+            val sold = card?.sales?.firstOrNull { it.code == st }?.d30
+            val subText = "ha ${has?.let { n(it) } ?: "?"} · venduti ${sold?.let { n(it) } ?: "0"}"
+            val sub = ui.text(subText, 12f, C.MUTED).oneLine()
+            lc.addView(sub)
+            val bx = ui.text("", 11f, ink, ui.bold).oneLine()
+            lc.addView(bx)
+            // by the piece: «2 colli» under the store; by the box: the pieces they make («= 12 pz»)
+            fun bxText() {
+                val q = vals[st] ?: 0
+                val t = if (byBox) (if (q > 0) "= $q pz" else "") else boxes(q).removePrefix(" · ")
+                if (tight) {
+                    // no third line: the boxes go on the same line («ha 4 · venduti 2 · 1 collo»)
+                    sub.text = if (t.isEmpty()) subText else android.text.SpannableStringBuilder(subText + " · ").apply {
+                        val a = length; append(t)
+                        setSpan(android.text.style.ForegroundColorSpan(ink), a, length, 0)
+                        setSpan(android.text.style.StyleSpan(Typeface.BOLD), a, length, 0)
+                    }
+                    bx.visibility = View.GONE
+                } else { bx.text = t; bx.visibility = if (t.isEmpty()) View.GONE else View.VISIBLE }
+            }
+            bxText()
+            row.addView(lc, ui.lp(w = 0, weight = 1f))
+            val stp = Stepper(ui, { vals[st] ?: 0 }, { v -> vals[st] = v.coerceIn(0, NewTransfer.MAX) }, 0, if (tight) 42 else 44, 20f, "Pezzi per ${Transfers.store(st)}",
+                { tint(); bxText(); refresh(); later() }, {})
+            if (byBox && boxPack != null) {
+                stp.stepBy = { v, k -> NewTransfer.boxStep(v, boxPack, k) }
+                stp.show = { boxNumber(NewTransfer.boxLabel(vals[st] ?: 0, boxPack), vals[st] ?: 0, boxPack) }
+                stp.typeIt = { askBoxes(Transfers.store(st), vals[st] ?: 0, boxPack) { v -> vals[st] = v; stp.refresh(); tint(); bxText(); refresh(); later() } }
+                stp.refresh()
+            }
+            row.addView(stp.view, LinearLayout.LayoutParams(ui.dp(150), ui.dp(if (tight) 42 else 46)))
+            rowsBox.addView(row, ui.lp(top = if (tight) 4 else 6))
+        }
+    }
+    drawRows()
     refresh()
     if (old != null) body.addView(ui.ghost("Togli dal trasferimento", C.RED_INK) {
         main.removeCallbacks(saver)
@@ -572,6 +643,57 @@ private fun MainActivity.showAlloc(ean: String, card: ProductCard?, old: NLine?,
 
     showFull(root, dark = false) { back() }
     scanHook = { raw -> newTransferScan(raw); true }
+}
+
+/** «Colli» of «Nuovo trasferimento» on or off: remembered on this scanner (the next product too). */
+internal var MainActivity.transferByBox: Boolean
+    get() = getSharedPreferences("scanner_ui", android.content.Context.MODE_PRIVATE).getBoolean("transferByBox", false)
+    set(v) { getSharedPreferences("scanner_ui", android.content.Context.MODE_PRIVATE).edit().putBoolean("transferByBox", v).apply() }
+
+/** The middle of a stepper by the box: the boxes big, «colli» / «collo» / «colli+pz» small under them. */
+private fun MainActivity.boxNumber(label: String, pcs: Int, pack: Int): CharSequence {
+    val unit = when { pcs % pack != 0 -> "colli+pz"; pcs / pack == 1 -> "collo"; else -> "colli" }
+    val sb = android.text.SpannableStringBuilder(label).append("\n")
+    val at = sb.length
+    sb.append(unit)
+    sb.setSpan(android.text.style.RelativeSizeSpan(0.5f), at, sb.length, 0)
+    sb.setSpan(android.text.style.ForegroundColorSpan(C.MUTED), at, sb.length, 0)
+    return sb
+}
+
+/** Typing the boxes of a store («Colli per MARLIA»): the pieces they make right under the number. */
+private fun MainActivity.askBoxes(storeName: String, pcs: Int, pack: Int, then: (Int) -> Unit) {
+    val s = Sheet(ui, "Colli per $storeName", "1 collo = $pack pz")
+    val max = NewTransfer.MAX / pack
+    val eq = ui.text("", 15f, C.MUTED, ui.bold).apply { gravity = Gravity.CENTER }
+    fun eqText(k: Int) { eq.text = "= ${k * pack} pz" }
+    val c = Counter(ui, pcs / pack, 0, max) { eqText(it) }
+    eqText(c.value)
+    s.body.addView(c.view)
+    s.body.addView(eq, ui.lp(top = 10))
+    c.field.setOnEditorActionListener { _, _, _ -> s.close(); then(c.value * pack); true }
+    s.buttons("OK", C.NAVY, Icons.CHECK) { s.close(); then(c.value * pack) }
+    s.dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+    s.show()
+}
+
+/** Small switch of two or three choices (grey track, the chosen one white). */
+private fun MainActivity.segSwitch(labels: List<String>, on: Int, pick: (Int) -> Unit): View {
+    val r = ui.row()
+    r.background = ui.bg(C.LINE, 10)
+    r.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3))
+    for ((k, l) in labels.withIndex()) {
+        val t = ui.text(l, 12f, if (k == on) C.INK else C.MUTED, ui.bold).apply {
+            gravity = Gravity.CENTER
+            minHeight = ui.dp(28)
+            setPadding(ui.dp(12), 0, ui.dp(12), 0)
+            if (k == on) { background = ui.bg(C.CARD, 8); elevation = ui.dpf(1f) }
+            contentDescription = l
+        }
+        ui.tap(t, 8) { if (k != on) { t.haptic(); pick(k) } }
+        r.addView(t, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, ui.dp(28)))
+    }
+    return r
 }
 
 /**
@@ -617,6 +739,7 @@ internal object NtPending {
 private fun MainActivity.saveLine(ean: String, code: String, name: String, dept: String, alloc: Map<Int, Int>, done: ((Boolean) -> Unit)? = null) {
     val by = who().ifEmpty { api.deviceName }.ifEmpty { "Scanner" }.padEnd(2, '.')
     val body = NewTransfer.lineBody(ean, code, name, dept, alloc, by, NtState.id)
+    if (io.isShutdown) { NtPending.add(this, body); return }      // a page of a closed activity: kept, sent by the next one
     io.execute {
         NtPending.flush(this)
         val r = runCatching { api.putNewLine(body) }
@@ -637,6 +760,7 @@ private fun MainActivity.saveLine(ean: String, code: String, name: String, dept:
 /** Every 20 s while something is not sent: send it again. */
 private fun MainActivity.retryPending() {
     main.postDelayed({
+        if (io.isShutdown) return@postDelayed
         io.execute {
             val ok = NtPending.flush(this)
             main.post { if (ok) NtPage.reload?.invoke() else retryPending() }

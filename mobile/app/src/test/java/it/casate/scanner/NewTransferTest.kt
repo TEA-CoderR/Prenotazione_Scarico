@@ -68,4 +68,33 @@ class NewTransferTest {
         assertEquals("Dai 40 pz ma in giacenza ne risultano 36 (dati di ieri)", NewTransfer.check(36.0, mapOf(2 to 40)))
         assertTrue(NewTransfer.check(null, mapOf(2 to 6000))!!.startsWith("Al massimo"))
     }
+
+    @Test
+    fun boxesGoUpAndDownByWholeBoxes() {
+        assertEquals(6, NewTransfer.boxStep(0, 6, 1))
+        assertEquals(12, NewTransfer.boxStep(6, 6, 1))
+        assertEquals(0, NewTransfer.boxStep(6, 6, -1))
+        assertEquals(0, NewTransfer.boxStep(0, 6, -1))
+        // 8 pieces, 6 per box: up = 2 boxes, down = 1 box
+        assertEquals(12, NewTransfer.boxStep(8, 6, 1))
+        assertEquals(6, NewTransfer.boxStep(8, 6, -1))
+        assertEquals(0, NewTransfer.boxStep(3, 6, -1))
+        // held down: 5 boxes at a time
+        assertEquals(30, NewTransfer.boxStep(0, 6, 5))
+        assertEquals(NewTransfer.MAX, NewTransfer.boxStep(4990, 6, 10))
+        // no box size: one piece
+        assertEquals(4, NewTransfer.boxStep(3, 1, 1))
+    }
+
+    @Test
+    fun boxLabelsAndWhichBoxSizesGetTheSwitch() {
+        assertEquals("2", NewTransfer.boxLabel(12, 6))
+        assertEquals("1+2", NewTransfer.boxLabel(8, 6))
+        assertEquals("0+3", NewTransfer.boxLabel(3, 6))
+        assertEquals("0", NewTransfer.boxLabel(0, 6))
+        assertEquals(6, NewTransfer.wholePack(6.0))
+        assertNull(NewTransfer.wholePack(1.0))
+        assertNull(NewTransfer.wholePack(2.5))
+        assertNull(NewTransfer.wholePack(null))
+    }
 }

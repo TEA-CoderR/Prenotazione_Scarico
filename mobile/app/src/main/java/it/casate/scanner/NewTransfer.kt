@@ -134,5 +134,26 @@ object NewTransfer {
         }
     }
 
+    /**
+     * «Colli» (2026-12-19, the store: «I transfer by the box and count box × pack by hand»): the pieces after `d` boxes
+     * more / less. Not a whole box (8 pz, 6 per box): up = the next whole box (12), down = the box below (6).
+     */
+    fun boxStep(pcs: Int, pack: Int, d: Int): Int {
+        if (pack <= 1) return (pcs + d).coerceAtLeast(0)
+        val whole = pcs / pack
+        val base = if (d < 0 && pcs % pack != 0) whole + 1 else whole
+        return ((base + d) * pack).coerceIn(0, MAX)
+    }
+
+    /** The boxes of `pcs` as the stepper shows them: «2», «1+2» (1 box and 2 pieces), «0+3». */
+    fun boxLabel(pcs: Int, pack: Int): String = when {
+        pack <= 1 -> "$pcs"
+        pcs % pack == 0 -> "${pcs / pack}"
+        else -> "${pcs / pack}+${pcs % pack}"
+    }
+
+    /** The box size the «Colli» switch works with: a whole number of pieces above 1, else null (no switch). */
+    fun wholePack(pack: Double?): Int? = pack?.takeIf { it > 1 && it == Math.floor(it) && it <= 1000 }?.toInt()
+
     private fun n(d: Double) = if (d == Math.floor(d)) d.toLong().toString() else "%.1f".format(d)
 }
