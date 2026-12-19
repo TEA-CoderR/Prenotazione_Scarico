@@ -183,6 +183,24 @@ private fun MainActivity.sectionTitle(title: String, right: String = ""): View {
  * Home (2026-12-10, the office: «no extra words, simple but easy to understand»): the store and the date, one tile per
  * module (a number and one short line), «Da fare» (only what needs doing), a round search button at the bottom right.
  */
+/** «Nuova versione dell'app» with «Aggiorna», at the top of Oggi (2026-12-19, the office: it was only on DETERSIVI,
+ *  where nobody saw it on the days without the list). null = the app is up to date. */
+internal fun MainActivity.updateBanner(): View? {
+    val u = update ?: return null
+    val b = ui.row()
+    b.background = ui.bg(C.BLUE_SOFT, 18, 0xFFC6D5FF.toInt())
+    b.setPadding(ui.dp(14), ui.dp(10), ui.dp(10), ui.dp(10))
+    b.addView(ui.icon(Icons.REFRESH, C.BLUE_INK, 20, 2.2f))
+    val t = ui.col()
+    t.addView(ui.text("Nuova versione dell'app · ${u.versionName}", 14f, C.BLUE_INK, ui.bold).oneLine())
+    t.addView(ui.text("Un minuto · lista e collegamento restano", 12f, C.BLUE_INK).oneLine(), ui.lp(top = 1))
+    b.addView(t, ui.lp(w = 0, weight = 1f, start = 10))
+    b.addView(ui.button("Aggiorna", C.BLUE, size = 14f) { startUpdate(u) }.apply { setPadding(ui.dp(16), 0, ui.dp(16), 0) },
+        ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, h = ui.dp(40), start = 8))
+    ui.tap(b, 18) { startUpdate(u) }
+    return b
+}
+
 internal fun MainActivity.homeTab(): View {
     loadArrivals()
     val body = ui.col()
@@ -211,6 +229,7 @@ internal fun MainActivity.homeTab(): View {
     ui.tap(top.getChildAt(0), 999) { menu() }
     ui.tap(who, 8) { if (isManager) switchSheet() else menu() }
     body.addView(top)
+    updateBanner()?.let { body.addView(it, ui.lp(top = 14)) }
 
     // one tile per module
     val sv = list.server

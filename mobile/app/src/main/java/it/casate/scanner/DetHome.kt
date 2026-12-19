@@ -79,10 +79,7 @@ internal fun MainActivity.detHome(): View {
         ui.tap(b, 14) { go(MainActivity.Tab.LIST) }
         body.addView(b, ui.lp(top = 12))
     }
-    update?.let { u ->
-        body.addView(navRow(Icons.REFRESH, C.BLUE_INK, C.BLUE_SOFT, "Nuova versione dell'app · ${u.versionName}",
-            "Un minuto · lista e collegamento restano", line = 0xFFC6D5FF.toInt()) { startUpdate(u) }, ui.lp(top = 12))
-    }
+    // the new version of the app is on Oggi now (updateBanner, 2026-12-19)
 
     // the dark card: this week's list
     val v = list.server
