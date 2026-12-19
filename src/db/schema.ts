@@ -430,6 +430,12 @@ export const productRequest = pgTable("product_request", {
 export type StoreOrderLine = { ean: string; code: string; name: string; boxes: number; pack: number | null };
 /** One line of a store receipt: what the order said and what the store counted. */
 export type StoreReceiptLine = { ean: string; code: string; name: string; ordered: number; got: number };
+/**
+ * What the ERP goods-in (the purchasing program reads the receipts in the ERP database, 2026-12-19) says arrived for an
+ * order: the first goods-in day, the invoice / delivery note numbers, and per line the boxes ordered and loaded.
+ */
+export type GoodsInLine = { ean: string; code: string; name: string; ordered: number; got: number };
+export type GoodsIn = { on: string | null; invoices: string[]; state: "ok" | "diff" | "not_in" | "waiting"; lines: GoodsInLine[]; at: string };
 export type StoreOrderStatus = "ordered" | "confirmed" | "shipped" | "partial" | "stuck" | "arrived" | "closed";
 export type ReceiptResult = "full" | "partial" | "refused";
 
@@ -454,6 +460,8 @@ export const storeOrder = pgTable("store_order", {
   bookingId: bigint("booking_id", { mode: "number" }).references(() => booking.id),
   /** Added by the store (an order the program does not know): a snapshot never closes it. */
   manual: boolean("manual").notNull().default(false),
+  /** The ERP goods-in of this order (0027): «Arrivati x/y · Mancano z» on the scanner, page «Non arrivati». */
+  goodsIn: jsonb("goods_in").$type<GoodsIn>(),
   createdBy: text("created_by"),
   publishedAt: tstz("published_at").notNull().defaultNow(),
   createdAt: tstz("created_at").notNull().defaultNow(),

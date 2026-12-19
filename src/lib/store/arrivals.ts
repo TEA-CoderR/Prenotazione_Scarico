@@ -8,6 +8,7 @@ import {
   storeOrder,
   storeReceipt,
   storeReceiver,
+  type GoodsIn,
   type ReceiptResult,
   type StoreOrderLine,
   type StoreOrderStatus,
@@ -154,6 +155,88 @@ export async function publishOrders(db: Db, raw: unknown, now = new Date()) {
   });
 }
 
+// ------------------------------------------------------------------ ERP goods-in (2026-12-19)
+
+const goodsInLineSchema = z.object({
+  ean: z.string().trim().max(20).default(""),
+  code: z.string().trim().max(40).default(""),
+  name: z.string().trim().max(200).default(""),
+  ordered: z.number().finite().min(0).max(MAX_LINE_BOXES),
+  got: z.number().finite().min(0).max(MAX_LINE_BOXES),
+});
+const goodsInSchema = z.object({
+  orders: z
+    .array(
+      z.object({
+        extId: z.string().trim().min(1).max(80),
+        entityCode: z.number().int().min(0).max(9999),
+        supplier: z.string().trim().min(1).max(120),
+        orderedOn: ymd,
+        on: ymd.nullable().default(null),
+        invoices: z.array(z.string().trim().max(60)).max(20).default([]),
+        state: z.enum(["ok", "diff", "not_in", "waiting"]),
+        lines: z.array(goodsInLineSchema).max(MAX_ORDER_LINES),
+      }),
+    )
+    .max(MAX_ORDERS),
+});
+/** The most boxes the goods-in may say for a line that ordered `ordered` (an ERP typo is skipped, not shown). */
+export const goodsInLimit = (ordered: number) => Math.max(ordered * 5, ordered + 50);
+
+/**
+ * The purchasing program sends what the ERP goods-in says arrived for the stores' orders of the last weeks.
+ * An order the platform knows keeps everything else (status, receipts, booking); one it never had (already arrived
+ * before it was ever published) is added closed, only so the scanner can show what did not arrive.
+ * Lines with an impossible quantity are dropped and reported back (project rule «数量 / 金额一定要有合理性检查»).
+ */
+export async function publishGoodsIn(db: Db, raw: unknown, now = new Date()) {
+  const parsed = goodsInSchema.safeParse(raw);
+  if (!parsed.success) throw new BookingError("VALIDATION", z.prettifyError(parsed.error));
+  const skipped: string[] = [];
+  let updated = 0;
+  let added = 0;
+  return db.transaction(async (tx) => {
+    for (const o of parsed.data.orders) {
+      const lines = o.lines.filter((l) => {
+        if (!l.ean && !l.code) return false;
+        if (l.got > goodsInLimit(l.ordered)) {
+          skipped.push(`${o.extId} · ${l.name || l.ean || l.code}: ${l.got} / ${l.ordered}`);
+          return false;
+        }
+        return true;
+      });
+      const gi: GoodsIn = { on: o.on, invoices: o.invoices, state: o.state, lines, at: now.toISOString() };
+      const done = await tx.update(storeOrder).set({ goodsIn: gi, updatedAt: now }).where(eq(storeOrder.extId, o.extId)).returning({ id: storeOrder.id });
+      if (done.length) {
+        updated++;
+        continue;
+      }
+      const ordered = lines.filter((l) => l.ordered > 0);
+      await tx.insert(storeOrder).values({
+        extId: o.extId,
+        entityCode: o.entityCode,
+        supplier: o.supplier,
+        orderedOn: o.orderedOn,
+        status: "arrived",
+        isOpen: false,
+        boxes: Math.round(ordered.reduce((s, l) => s + l.ordered, 0) * 100) / 100,
+        lines: ordered.map((l) => ({ ean: l.ean, code: l.code, name: l.name, boxes: l.ordered, pack: null })),
+        goodsIn: gi,
+        publishedAt: now,
+        updatedAt: now,
+      });
+      added++;
+    }
+    return { updated, added, skipped };
+  });
+}
+
+/** What did not arrive: the lines of an order whose goods-in has fewer boxes than ordered. */
+export function missingLines(gi: GoodsIn | null | undefined) {
+  if (!gi || gi.state === "waiting" || gi.state === "not_in") return [];
+  return gi.lines.filter((l) => l.got + 1e-9 < l.ordered).map((l) => ({ ...l, missing: Math.round((l.ordered - l.got) * 100) / 100 }));
+}
+
 /**
  * The bookings the stores made for open orders, for the program's order tracking (it writes them on the order
  * like the ones it finds by order number). Same fields as /api/erp/bookings.
@@ -237,11 +320,17 @@ export async function scannerArrivals(db: Db, device: { entityCode: number | nul
 
 async function arrivalsOf(db: Db, code: number, now: Date) {
   const since = new Date(now.getTime() - RECENT_DAYS * 86_400_000);
+  const sinceDay = localDate(since, TZ);
   const recentIds = db.selectDistinct({ id: storeReceipt.orderId }).from(storeReceipt).where(and(eq(storeReceipt.entityCode, code), gte(storeReceipt.createdAt, since)));
   const orders = await db
     .select()
     .from(storeOrder)
-    .where(and(eq(storeOrder.entityCode, code), or(eq(storeOrder.isOpen, true), inArray(storeOrder.id, recentIds))))
+    .where(
+      and(
+        eq(storeOrder.entityCode, code),
+        or(eq(storeOrder.isOpen, true), inArray(storeOrder.id, recentIds), sql`(${storeOrder.goodsIn}->>'on') >= ${sinceDay}`),
+      ),
+    )
     .orderBy(asc(storeOrder.expected), asc(storeOrder.orderedOn), asc(storeOrder.id));
   const receipts = orders.length
     ? await db
@@ -298,6 +387,7 @@ async function arrivalsOf(db: Db, code: number, now: Date) {
     manual: o.manual,
     booking: bookingOf(o.bookingId),
     lines: o.lines,
+    goodsIn: o.goodsIn ?? null,
     receipts: receipts
       .filter((r) => r.orderId === o.id)
       .map((r) => ({
@@ -321,6 +411,11 @@ async function arrivalsOf(db: Db, code: number, now: Date) {
     receivers: await receiversOf(db, code),
     open: view.filter((o) => o.isOpen),
     recent: view.filter((o) => o.receipts.some((r) => r.at >= since)),
+    /** «Non arrivati»: orders loaded in the ERP in the last RECENT_DAYS days with lines short or missing. */
+    notArrived: view
+      .filter((o) => o.goodsIn?.on && o.goodsIn.on >= sinceDay && missingLines(o.goodsIn).length)
+      .map((o) => ({ id: o.id, supplier: o.supplier, orderedOn: o.orderedOn, orderNo: o.orderNo, on: o.goodsIn!.on, invoices: o.goodsIn!.invoices, lines: missingLines(o.goodsIn) }))
+      .sort((a, b) => a.supplier.localeCompare(b.supplier) || (b.on ?? "").localeCompare(a.on ?? "")),
   };
 }
 

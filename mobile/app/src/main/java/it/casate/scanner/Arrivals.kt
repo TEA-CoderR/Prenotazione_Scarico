@@ -18,7 +18,11 @@ data class AOrder(
     val booking: ABooking? = null,
     /** Lines (for «Manca qualcosa»): name, ean, boxes ordered. */
     val items: List<ALine> = emptyList(),
+    /** What the ERP goods-in says arrived (the office reads it from the gestionale, 2026-12-19); null = not loaded yet. */
+    val goodsIn: AGoods? = null,
 ) {
+    /** Lines loaded with fewer boxes than ordered (empty while the goods-in is still waiting). */
+    val missing get() = goodsIn?.missing.orEmpty()
     /** 1 ordered · 2 confirmed · 3 on the way · 4 arrived (the dots of the progress line). */
     val step get() = when (status) {
         "ordered" -> 1
@@ -28,13 +32,27 @@ data class AOrder(
     }
 }
 
+data class AGoodsLine(val ean: String, val name: String, val ordered: Double, val got: Double) {
+    val missing get() = Math.max(0.0, ordered - got)
+}
+
+/** The ERP goods-in of an order: first day loaded, invoice / DDT numbers, state ok / diff / not_in / waiting. */
+data class AGoods(val on: String?, val invoices: List<String>, val state: String, val lines: List<AGoodsLine>) {
+    val missing get() = if (state == "waiting" || state == "not_in") emptyList() else lines.filter { it.got + 1e-9 < it.ordered }
+}
+
+/** «Non arrivati»: an order loaded in the last 14 days with lines short or missing. */
+data class ANotArrived(val id: Int, val supplier: String, val orderNo: String?, val on: String?, val invoices: List<String>,
+                       val lines: List<AGoodsLine>)
+
 data class ABooking(val date: String, val slot: String?, val time: String, val endTime: String, val status: String)
 data class ALine(val ean: String, val name: String, val boxes: Double)
 data class CalSlot(val slot: String, val time: String, val endTime: String, val capacity: Int, val free: Int)
 data class CalDay(val date: String, val slots: List<CalSlot>)
 
 data class ArrivalsView(val today: String, val open: List<AOrder>, val recent: List<AOrder>,
-                        val receivers: List<String> = emptyList(), val suppliers: List<String> = emptyList()) {
+                        val receivers: List<String> = emptyList(), val suppliers: List<String> = emptyList(),
+                        val notArrived: List<ANotArrived> = emptyList()) {
     val todayCount get() = open.count { it.expected == today }
     val lateCount get() = open.count { it.late }
 }
@@ -59,8 +77,28 @@ object Arrivals {
             items = o.optJSONArray("lines")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map {
                 ALine(it.optString("ean").ifEmpty { it.optString("code") }, it.optString("name"), it.optDouble("boxes", 0.0))
             } }.orEmpty(),
+            goodsIn = o.optJSONObject("goodsIn")?.let(::parseGoods),
         )
     }
+
+    private fun goodsLines(a: JSONArray?): List<AGoodsLine> = (0 until (a?.length() ?: 0)).mapNotNull { a!!.optJSONObject(it) }.map {
+        AGoodsLine(it.optString("ean").ifEmpty { it.optString("code") }, it.optString("name"), it.optDouble("ordered", 0.0), it.optDouble("got", 0.0))
+    }
+
+    fun parseGoods(g: JSONObject) = AGoods(str(g, "on"), strings(g.optJSONArray("invoices")), g.optString("state", "diff"), goodsLines(g.optJSONArray("lines")))
+
+    private fun notArrived(a: JSONArray?): List<ANotArrived> = (0 until (a?.length() ?: 0)).mapNotNull { a!!.optJSONObject(it) }.map {
+        ANotArrived(it.optInt("id"), it.optString("supplier"), str(it, "orderNo"), str(it, "on"), strings(it.optJSONArray("invoices")), goodsLines(it.optJSONArray("lines")))
+    }
+
+    /** «Caricato mer 30/11 · Fattura FT 812» (the ERP goods-in of an order). */
+    fun loadedText(on: String?, invoices: List<String>): String =
+        listOfNotNull(on?.let { "Caricato " + day(it) }, invoices.takeIf { it.isNotEmpty() }?.let { "Fattura " + it.joinToString(", ") }).joinToString(" · ")
+
+    /** «Arrivati 2/4 · Mancano 2» (boxes, as on the delivery note). */
+    fun lineText(l: AGoodsLine): String = "Arrivati ${n(l.got)}/${n(l.ordered)}" + if (l.missing > 0) " · Mancano ${n(l.missing)}" else ""
+
+    private fun n(v: Double): String = if (v == Math.floor(v)) v.toLong().toString() else String.format(java.util.Locale.ITALY, "%.1f", v)
 
     private fun strings(a: JSONArray?): List<String> = (0 until (a?.length() ?: 0)).mapNotNull { a!!.optString(it).ifEmpty { null } }
 
@@ -88,7 +126,7 @@ object Arrivals {
     private fun list(a: JSONArray?): List<AOrder> = (0 until (a?.length() ?: 0)).mapNotNull { a!!.optJSONObject(it)?.let(::parse) }
 
     fun parseView(o: JSONObject) = ArrivalsView(o.optString("today"), list(o.optJSONArray("open")), list(o.optJSONArray("recent")),
-        strings(o.optJSONArray("receivers")), strings(o.optJSONArray("suppliers")))
+        strings(o.optJSONArray("receivers")), strings(o.optJSONArray("suppliers")), notArrived(o.optJSONArray("notArrived")))
 
     /** «2026-12-09» → «mer 9/12». */
     fun day(iso: String?): String {

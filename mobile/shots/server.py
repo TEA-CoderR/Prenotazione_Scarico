@@ -215,17 +215,42 @@ def calendar():
     return {"today": TODAY.isoformat(), "last": days[-1]["date"], "days": days}
 
 
+def goods_in(on, invoices, state, lines):
+    """What the gestionale loaded for an order (the program sends it, 2026-12-19): boxes ordered / loaded per item."""
+    return {"on": on, "invoices": invoices, "state": state,
+            "lines": [{"ean": e, "code": c, "name": nm, "ordered": o, "got": g} for e, c, nm, o, g in lines]}
+
+
+GI_MELONI = goods_in(day(-5), ["FT 812"], "diff", [
+    ("8000000000017", "100017", "DASH PODS 3IN1 ALPINE 31 PZ", 4, 4), ("8000000000079", "100079", "AJAX PAVIMENTI LIMONE 1 L", 6, 3),
+    ("8000000000116", "100116", "SVELTO PIATTI LIMONE 930 ML", 2, 0), ("8000000000123", "100123", "PRIL GEL LIMONE 1 L", 6, 6)])
+GI_BMS = goods_in(day(-3), ["DDT 4471", "DDT 4475"], "ok", [
+    ("8000000000222", "100222", "SCOTTEX CARTA CUCINA 4 ROTOLI", 10, 10), ("8000000000345", "100345", "TENDERLY FAZZOLETTI 10 PZ", 8, 8)])
+GI_FACCO = goods_in(day(-1), ["FT 2291"], "diff", [
+    ("8000000000468", "100468", "SPUGNA ABRASIVA VERDE 3 PZ", 12, 0), ("8000000000017", "100017", "DASH PODS 3IN1 ALPINE 31 PZ", 2, 2)])
+
+
 def arrivals():
-    def o(i, sup, exp, status, late=False, boxes=12, n=8, is_open=True, rec=None, booking=None, manual=False, no=None):
+    def o(i, sup, exp, status, late=False, boxes=12, n=8, is_open=True, rec=None, booking=None, manual=False, no=None, gi=None):
         return {"id": i, "supplier": sup, "orderedOn": day(-5), "expected": exp, "status": status, "isOpen": is_open, "late": late, "boxes": boxes,
-                "lines": [{} for _ in range(n)], "note": None, "receipts": [rec] if rec else [], "booking": booking, "manual": manual, "orderNo": no}
+                "lines": [{} for _ in range(n)], "note": None, "receipts": [rec] if rec else [], "booking": booking, "manual": manual, "orderNo": no,
+                "goodsIn": gi}
+
+    def missing(oid, sup, no, gi):
+        ls = [dict(x, missing=x["ordered"] - x["got"]) for x in gi["lines"] if x["got"] < x["ordered"]]
+        return {"id": oid, "supplier": sup, "orderedOn": day(-8), "orderNo": no, "on": gi["on"], "invoices": gi["invoices"], "lines": ls}
     bk = {"date": day(0), "slot": "am", "time": "09:00", "endTime": "13:00", "status": "confirmed"}
     return {"today": TODAY.isoformat(), "receivers": ["Ronaldo", "Lucas", "Barbara", "Dimitra"], "suppliers": ["DOPLA", "FACCO", "MELONI", "NEW GREEN"],
             "open": [o(1, "MELONI", day(0), "shipped", boxes=12, n=8, booking=bk, no="SF-0312-3F9A"), o(2, "BMS", day(0), "confirmed", boxes=30, n=21),
                      o(3, "SAPI", day(-2), "confirmed", late=True, boxes=6, n=4), o(4, "DETERGROUP", day(2), "ordered", boxes=9, n=6),
                      o(7, "NEW GREEN", None, "ordered", boxes=0, n=0, manual=True, no="13391")],
-            "recent": [o(5, "MELONI", day(-6), "delivered", is_open=False, rec={"result": "full", "byName": "Giulia", "at": iso(NOW - timedelta(days=6))}),
-                       o(6, "BMS", day(-4), "partial", is_open=False, rec={"result": "partial", "byName": "Marco", "at": iso(NOW - timedelta(days=4))})]}
+            "recent": [o(5, "MELONI", day(-6), "delivered", is_open=False, rec={"result": "full", "byName": "Giulia", "at": iso(NOW - timedelta(days=6))},
+                         no="SF-0412-8C21", gi=GI_MELONI),
+                       o(6, "BMS", day(-4), "partial", is_open=False, rec={"result": "partial", "byName": "Marco", "at": iso(NOW - timedelta(days=4))},
+                         gi=GI_BMS),
+                       o(8, "FACCO", day(-2), "delivered", is_open=False, rec={"result": "full", "byName": "Lucas", "at": iso(NOW - timedelta(days=1))},
+                         no="SF-1012-1D04", gi=GI_FACCO)],
+            "notArrived": [missing(8, "FACCO", "SF-1012-1D04", GI_FACCO), missing(5, "MELONI", "SF-0412-8C21", GI_MELONI)]}
 
 
 def product_sales(d30s, mine, codes=(3, 1, 2, 4, 5), names=("SAN FILIPPO", "FOIANO", "MARLIA", "SAN MARCO", "SAN CONCORDIO")):
