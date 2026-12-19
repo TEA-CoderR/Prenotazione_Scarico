@@ -313,7 +313,8 @@ internal fun MainActivity.ordersTab(): View {
     val seg = ui.row()
     seg.background = ui.bg(0xFFE6E8EE.toInt(), 12)
     seg.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3))
-    listOf("In corso" + (av?.let { " · ${it.open.size}" } ?: ""), "Arrivati").forEachIndexed { i, label ->
+    listOf("In corso" + (av?.let { " · ${it.open.size}" } ?: ""), "Arrivati",
+        "Non arrivati" + (av?.notArrived?.takeIf { it.isNotEmpty() }?.let { " · ${it.size}" } ?: "")).forEachIndexed { i, label ->
         val on = ordersSeg == i
         val t = ui.text(label, 13f, if (on) C.INK else C.MUTED, ui.bold).apply {
             gravity = Gravity.CENTER; minHeight = ui.dp(36)
@@ -352,9 +353,11 @@ internal fun MainActivity.ordersTab(): View {
             section("In ritardo", C.RED_INK, av.open.filter { it.late })
             section("Prossimi giorni", C.MUTED, av.open.filter { it.expected != av.today && !it.late })
             if (av.open.isEmpty()) body.addView(ui.text("Nessun ordine in arrivo", 14f, C.MUTED), ui.lp(top = 20))
-        } else {
+        } else if (ordersSeg == 1) {
             section("Ultimi 14 giorni", C.MUTED, av.recent)
             if (av.recent.isEmpty()) body.addView(ui.text("Niente arrivato negli ultimi 14 giorni", 14f, C.MUTED), ui.lp(top = 20))
+        } else {
+            notArrivedPage(body, av)
         }
         body.addView(ui.text("Tocca un ordine per prenotare lo scarico o registrare l'arrivo", 12f, C.FAINT).apply { gravity = Gravity.CENTER }, ui.lp(top = 24))
     }
@@ -405,8 +408,76 @@ private fun MainActivity.orderCard(o: AOrder, today: String): View {
     if (who.isNotEmpty()) cr.addView(ui.text(who, 12f, C.MUTED).oneLine(), ui.lp(w = 0, weight = 1f, start = 8))
     c.addView(cr, ui.lp(top = 10))
     bookingChip(o)?.let { c.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(10) }) }
+    o.goodsIn?.let { g ->                    // what the gestionale loaded (2026-12-19): «Caricato 30/11 · Fattura …» · «Mancano 2 articoli»
+        val gr = ui.row()
+        gr.addView(ui.icon(Icons.CHECK, C.MUTED, 14, 2.2f), ui.fixed(14, 14))
+        gr.addView(ui.text(Arrivals.loadedText(g.on, g.invoices).ifEmpty { "Non ancora caricato" }, 12f, C.MUTED).oneLine(),
+            ui.lp(w = 0, weight = 1f, start = 6))
+        val miss = o.missing.size
+        if (miss > 0) gr.addView(ui.chip("Mancano $miss " + (if (miss == 1) "articolo" else "articoli"), C.AMBER_INK, C.AMBER_SOFT, 11f))
+        c.addView(gr, ui.lp(top = 10))
+    }
     if (o.isOpen) ui.tap(c, 20) { arrivalActions(o) }
+    else if (o.goodsIn != null) ui.tap(c, 20) { showGoodsIn(o.supplier, o.orderNo, o.goodsIn.on, o.goodsIn.invoices, o.goodsIn.lines) }
     return c
+}
+
+// ---------------------------------------------------------------- Non arrivati (2026-12-19)
+/**
+ * What the gestionale loaded with fewer boxes than ordered, in the last 14 days, by supplier: the office reads the
+ * goods-in of every order (ERP) and compares it with the order, item by item. Read only: a difference is the
+ * office's to solve with the supplier.
+ */
+private fun MainActivity.notArrivedPage(body: LinearLayout, av: ArrivalsView) {
+    if (av.notArrived.isEmpty()) {
+        body.addView(ui.text("Negli ultimi 14 giorni è arrivato tutto quello che è stato caricato nel gestionale", 14f, C.MUTED), ui.lp(top = 20))
+        return
+    }
+    body.addView(ui.text("Articoli caricati nel gestionale con meno colli di quelli ordinati, ultimi 14 giorni", 12f, C.MUTED), ui.lp(top = 14))
+    for ((sup, orders) in av.notArrived.groupBy { it.supplier }) {
+        val h = ui.row()
+        h.addView(ui.caption(sup), ui.lp(w = 0, weight = 1f))
+        h.addView(ui.num("${orders.sumOf { it.lines.size }}", 13f, C.AMBER_INK))
+        body.addView(h, ui.lp(top = 20))
+        for (o in orders) {
+            val c = ui.card(18)
+            c.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
+            c.addView(ui.text(Arrivals.loadedText(o.on, o.invoices) + (o.orderNo?.let { " · Ordine $it" } ?: ""), 12f, C.MUTED).oneLine())
+            for (l in o.lines.take(4)) {
+                val r = ui.row()
+                r.addView(ui.text(l.name.ifEmpty { l.ean }, 14f, C.INK, ui.medium).oneLine(), ui.lp(w = 0, weight = 1f))
+                r.addView(ui.text(Arrivals.lineText(l), 12f, C.AMBER_INK, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
+                c.addView(r, ui.lp(top = 6))
+            }
+            if (o.lines.size > 4) c.addView(ui.text("e altri ${o.lines.size - 4}…", 12f, C.FAINT), ui.lp(top = 4))
+            ui.tap(c, 18) { showGoodsIn(o.supplier, o.orderNo, o.on, o.invoices, o.lines) }
+            body.addView(c, ui.lp(top = 8))
+        }
+    }
+}
+
+/** One order's goods-in, item by item: «Arrivati 2/4 · Mancano 2» (boxes), the short ones first. */
+internal fun MainActivity.showGoodsIn(supplier: String, orderNo: String?, on: String?, invoices: List<String>, lines: List<AGoodsLine>) {
+    val root = ui.col()
+    root.setBackgroundColor(C.CANVAS)
+    root.addView(header(supplier, listOfNotNull(Arrivals.loadedText(on, invoices).ifEmpty { null }, orderNo?.let { "Ordine $it" }).joinToString(" · "), C.MUTED) { render() })
+    val body = ui.col()
+    body.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(24))
+    val miss = lines.count { it.missing > 0 }
+    body.addView(ui.text(if (miss > 0) "Mancano $miss " + (if (miss == 1) "articolo" else "articoli") + " su ${lines.size}" else "Arrivato tutto (${lines.size} articoli)",
+        15f, if (miss > 0) C.AMBER_INK else C.GREEN_INK, ui.bold), ui.lp(top = 8))
+    val card = ui.card(18)
+    card.setPadding(ui.dp(14), ui.dp(6), ui.dp(14), ui.dp(10))
+    for (l in lines.sortedWith(compareBy({ it.missing <= 0 }, { it.name }))) {
+        val r = ui.col()
+        r.addView(ui.text(l.name.ifEmpty { l.ean }, 14f, C.INK, ui.medium))
+        r.addView(ui.text(l.ean + " · " + Arrivals.lineText(l), 12f, if (l.missing > 0) C.AMBER_INK else C.MUTED, if (l.missing > 0) ui.bold else null), ui.lp(top = 2))
+        card.addView(r, ui.lp(top = 8))
+    }
+    body.addView(card, ui.lp(top = 10))
+    body.addView(ui.text("Dal gestionale: quello che è stato caricato per questo ordine. Le differenze le segue l'ufficio acquisti con il fornitore.", 12f, C.FAINT), ui.lp(top = 14))
+    root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
+    showFull(root, dark = false) { render() }
 }
 
 // ---------------------------------------------------------------- Altri fornitori (later)
