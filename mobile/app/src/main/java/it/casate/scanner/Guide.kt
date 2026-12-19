@@ -39,10 +39,11 @@ object Guide {
         "Sugli scanner con lo schermo più piccolo la scheda di un articolo (DETERSIVI, Scheda prodotto, Nuovo trasferimento) si rimpicciolisce un po' per stare tutta nello schermo: non serve più scorrere."))
 
     val RELEASES = listOf(
-        // only the newest release is shown: «a colli» and «one screen» go out together (2026-12-19)
-        Release("2026-12-19-colli-schermo", "Trasferimenti a colli · tutto in una schermata", listOf(
+        // «a colli» went out first (#87): this one only says what is new now (2026-12-19)
+        Release("2026-12-19-schermo", "Tutto in una schermata", listOf(SCREEN)),
+        Release("2026-12-19-gestione-schermo", "Tutto in una schermata", listOf(SCREEN), manager = true),
+        Release("2026-12-19-colli", "Trasferimenti a colli", listOf(
             COLLI,
-            SCREEN,
         )),
         Release("2026-12-19-bms-trasferimenti", "BMS: trasferimenti e ricerca", listOf(
             BMS_TRANSFERS,
@@ -53,7 +54,6 @@ object Guide {
             BMS_TRANSFERS,
             BMS_SEARCH,
             COLLI,
-            SCREEN,
         ), manager = true),
         Release("2026-12-18-arrivati", "Trasferimenti: niente più «Ricevi»", listOf(
             Page("guide_transfers_arrived", "Arrivati con il DDT", listOf(
