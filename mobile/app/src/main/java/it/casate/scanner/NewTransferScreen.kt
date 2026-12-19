@@ -1,6 +1,7 @@
 package it.casate.scanner
 
 import android.graphics.Color
+import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -350,6 +351,9 @@ internal fun MainActivity.showNewTransfer() {
     }
 
     fun load() {
+        // NtPage.reload outlives the page: after the activity was recreated (screen size, language…) the old one's
+        // threads are gone — nothing to load there (2026-12-19, the screenshots: RejectedExecutionException)
+        if (io.isShutdown) return
         io.execute {
             NtPending.flush(this)
             val r = runCatching { api.fetchNewDraft(NtState.id) }
@@ -490,8 +494,10 @@ private fun MainActivity.showAlloc(ean: String, card: ProductCard?, old: NLine?,
     body.addView(hero, ui.lp(top = 6))
 
     // what stays here
+    // 5 stores (BMS gives to all of them): a tighter list, so the last store stays above «Fatto» on a short screen
+    val tight = vals.size >= 5
     val stay = ui.card(18)
-    stay.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10))
+    stay.setPadding(ui.dp(14), ui.dp(if (tight) 7 else 10), ui.dp(14), ui.dp(if (tight) 7 else 10))
     val sr = ui.row()
     val sc = ui.col()
     sc.addView(ui.text("Resta a $store", 14f, C.INK, ui.bold).oneLine())
@@ -532,7 +538,7 @@ private fun MainActivity.showAlloc(ean: String, card: ProductCard?, old: NLine?,
     h.addView(ui.caption("Dai ai negozi"), ui.lp(w = 0, weight = 1f))
     val segBox = FrameLayout(this)
     h.addView(segBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-    body.addView(h, ui.lp(top = 14))
+    body.addView(h, ui.lp(top = if (tight) 10 else 14))
     val rowsBox = ui.col()
     body.addView(rowsBox)
     // by the box: remembered on the scanner (the next product too), only where the box size is known
@@ -577,25 +583,35 @@ private fun MainActivity.showAlloc(ean: String, card: ProductCard?, old: NLine?,
         for ((st, _) in vals) {
             val (ink, soft, strong) = NewTransfer.colors(st)
             val row = ui.row()
-            row.setPadding(ui.dp(12), ui.dp(3), ui.dp(6), ui.dp(3))
+            row.setPadding(ui.dp(12), ui.dp(if (tight) 1 else 3), ui.dp(6), ui.dp(if (tight) 1 else 3))
             fun tint() { row.background = ui.bg(if ((vals[st] ?: 0) > 0) soft else C.CARD, 14, if ((vals[st] ?: 0) > 0) strong else C.LINE) }
             tint()
             val lc = ui.col()
             lc.addView(ui.text(Transfers.store(st), 15f, ink, ui.bold).oneLine())
             val has = card?.stock?.firstOrNull { it.code == st }?.qty
             val sold = card?.sales?.firstOrNull { it.code == st }?.d30
-            lc.addView(ui.text("ha ${has?.let { n(it) } ?: "?"} · venduti ${sold?.let { n(it) } ?: "0"}", 12f, C.MUTED).oneLine())
+            val subText = "ha ${has?.let { n(it) } ?: "?"} · venduti ${sold?.let { n(it) } ?: "0"}"
+            val sub = ui.text(subText, 12f, C.MUTED).oneLine()
+            lc.addView(sub)
             val bx = ui.text("", 11f, ink, ui.bold).oneLine()
             lc.addView(bx)
             // by the piece: «2 colli» under the store; by the box: the pieces they make («= 12 pz»)
             fun bxText() {
                 val q = vals[st] ?: 0
                 val t = if (byBox) (if (q > 0) "= $q pz" else "") else boxes(q).removePrefix(" · ")
-                bx.text = t; bx.visibility = if (t.isEmpty()) View.GONE else View.VISIBLE
+                if (tight) {
+                    // no third line: the boxes go on the same line («ha 4 · venduti 2 · 1 collo»)
+                    sub.text = if (t.isEmpty()) subText else android.text.SpannableStringBuilder(subText + " · ").apply {
+                        val a = length; append(t)
+                        setSpan(android.text.style.ForegroundColorSpan(ink), a, length, 0)
+                        setSpan(android.text.style.StyleSpan(Typeface.BOLD), a, length, 0)
+                    }
+                    bx.visibility = View.GONE
+                } else { bx.text = t; bx.visibility = if (t.isEmpty()) View.GONE else View.VISIBLE }
             }
             bxText()
             row.addView(lc, ui.lp(w = 0, weight = 1f))
-            val stp = Stepper(ui, { vals[st] ?: 0 }, { v -> vals[st] = v.coerceIn(0, NewTransfer.MAX) }, 0, 44, 20f, "Pezzi per ${Transfers.store(st)}",
+            val stp = Stepper(ui, { vals[st] ?: 0 }, { v -> vals[st] = v.coerceIn(0, NewTransfer.MAX) }, 0, if (tight) 42 else 44, 20f, "Pezzi per ${Transfers.store(st)}",
                 { tint(); bxText(); refresh(); later() }, {})
             if (byBox && boxPack != null) {
                 stp.stepBy = { v, k -> NewTransfer.boxStep(v, boxPack, k) }
@@ -603,8 +619,8 @@ private fun MainActivity.showAlloc(ean: String, card: ProductCard?, old: NLine?,
                 stp.typeIt = { askBoxes(Transfers.store(st), vals[st] ?: 0, boxPack) { v -> vals[st] = v; stp.refresh(); tint(); bxText(); refresh(); later() } }
                 stp.refresh()
             }
-            row.addView(stp.view, LinearLayout.LayoutParams(ui.dp(150), ui.dp(46)))
-            rowsBox.addView(row, ui.lp(top = 6))
+            row.addView(stp.view, LinearLayout.LayoutParams(ui.dp(150), ui.dp(if (tight) 42 else 46)))
+            rowsBox.addView(row, ui.lp(top = if (tight) 4 else 6))
         }
     }
     drawRows()
@@ -723,6 +739,7 @@ internal object NtPending {
 private fun MainActivity.saveLine(ean: String, code: String, name: String, dept: String, alloc: Map<Int, Int>, done: ((Boolean) -> Unit)? = null) {
     val by = who().ifEmpty { api.deviceName }.ifEmpty { "Scanner" }.padEnd(2, '.')
     val body = NewTransfer.lineBody(ean, code, name, dept, alloc, by, NtState.id)
+    if (io.isShutdown) { NtPending.add(this, body); return }      // a page of a closed activity: kept, sent by the next one
     io.execute {
         NtPending.flush(this)
         val r = runCatching { api.putNewLine(body) }
@@ -743,6 +760,7 @@ private fun MainActivity.saveLine(ean: String, code: String, name: String, dept:
 /** Every 20 s while something is not sent: send it again. */
 private fun MainActivity.retryPending() {
     main.postDelayed({
+        if (io.isShutdown) return@postDelayed
         io.execute {
             val ok = NtPending.flush(this)
             main.post { if (ok) NtPage.reload?.invoke() else retryPending() }
