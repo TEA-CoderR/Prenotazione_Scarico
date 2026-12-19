@@ -193,6 +193,12 @@ fun Ui.iconTap(spec: Icons.Spec, color: Int, desc: String, onDark: Boolean = fal
 class Stepper(private val ui: Ui, private val get: () -> Int, private val set: (Int) -> Unit, private val min: Int,
               private val size: Int, private val numSize: Float, private val title: String,
               private val onChange: () -> Unit, private val onDone: () -> Unit, pill: Boolean = size <= 40) {
+    /** What the middle shows (null = the number); used by «Colli» of «Nuovo trasferimento» (2026-12-19). */
+    var show: (() -> CharSequence)? = null
+    /** The value after `d` steps (null = value + d): e.g. one box more / less. */
+    var stepBy: ((Int, Int) -> Int)? = null
+    /** A tap on the number (null = the window «Scrivi il numero»). */
+    var typeIt: (() -> Unit)? = null
     private val main = Handler(Looper.getMainLooper())
     val num: TextView = ui.text("${get()}", numSize, C.INK, ui.bold).apply { gravity = Gravity.CENTER; includeFontPadding = false }
     val view: LinearLayout = ui.row()
@@ -210,10 +216,10 @@ class Stepper(private val ui: Ui, private val get: () -> Int, private val set: (
         view.addView(key(Icons.PLUS, 1, true), LinearLayout.LayoutParams(ui.dp(size), ui.dp(size)))
     }
 
-    fun refresh() { num.text = "${get()}" }
+    fun refresh() { num.text = show?.invoke() ?: "${get()}" }
 
     private fun step(d: Int): Boolean {
-        val nv = (get() + d).coerceIn(min, 9999)
+        val nv = (stepBy?.invoke(get(), d) ?: (get() + d)).coerceIn(min, 9999)
         if (nv == get()) return false
         set(nv)
         refresh()
@@ -292,6 +298,7 @@ class Stepper(private val ui: Ui, private val get: () -> Int, private val set: (
     }
 
     private fun type() {
+        typeIt?.let { return it() }
         ui.askNumber(title, null, get(), min, 9999) { n -> set(n); refresh(); onChange(); main.post { onDone() } }
     }
 }

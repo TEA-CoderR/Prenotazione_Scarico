@@ -107,6 +107,8 @@ start --es page newtr --es scan 8000000000017,8003670000015,8000000000017; shot 
 adb shell wm size 1080x2160; adb shell wm density 480
 start --es page newtr --es scan 8003670000015; shot 13n-nuovo-schermo-tc22 7
 start --es page newtr --es scan 8000000000017; shot 13o-nuovo-schermo-tc22-collo 7
+# «Colli» (2026-12-19): by the box, also on the short screen
+start --es page newtr --es box 1 --es scan 8000000000017; shot 13u-nuovo-a-colli-tc22 7
 adb shell wm size reset; adb shell wm density reset
 # typing a number in «Nuovo trasferimento» (2026-12-17, the store: after typing a quantity the keyboard kept coming back):
 # the window «Pezzi per …», then the page under it; what the keyboard does is in 13t-*.txt (mInputShown = on screen)
@@ -132,6 +134,12 @@ sleep 3;                        ime 13t3-ime; snap 13t3-dopo-ok-3s
 tap_at "Scrivi il numero" 0.5;  sleep 2; tap_field; sleep 2; adb shell input text 4; adb shell input keyevent KEYCODE_ENTER
 sleep 2; ime 13t4-ime; snap 13t4-dopo-invio
 adb shell settings put secure show_ime_with_hard_keyboard 0
+# by the box: + twice on FOIANO (2 boxes = 24 pz) · the number typed in boxes · back to pieces (24, «2 colli»)
+start --es page newtr --es box 1 --es scan 8000000000017; sleep 7
+tap_at Aggiungi 0.5; sleep 1; tap_at Aggiungi 0.5; shot 13v-colli-piu-due 2
+tap_at "Scrivi il numero" 0.5; shot 13w-colli-scrivi 3
+adb shell input keyevent KEYCODE_BACK; sleep 1
+tap_at Pezzi 0.5; shot 13x-colli-torna-a-pezzi 2
 start --es page newtr --es open register; shot 13k-nuovo-registra 6
 start --es page transfers;  shot 13p-trasferimenti-in-corso 6
 start --es page made;       shot 13q-miei-trasferimenti 6
@@ -180,6 +188,20 @@ start --es page bmsstores --es pairCode BMS;  shot 18e-bms-negozi 5
 start --es page bmsstore --es pairCode BMS --es store 3; shot 18f-bms-negozio 5
 start --es page bmsstore --es pairCode BMS --es store 1; shot 18g-bms-negozio-pronto 5
 start --es page bmsorder --es pairCode BMS --es scan 8001234500024; shot 18h-bms-scansione 6
+# 2026-12-19: «Trasferimenti dal BMS» (Oggi has the line, 18) · a new transfer from BMS to the five stores · the order's
+# list with the five store cells · its search (the barcode's last digits)
+start --es page transfers --es pairCode BMS; shot 18j-bms-trasferimenti 6
+start --es page newtr --es pairCode BMS --es scan 8000000000017; shot 18k-bms-nuovo-cinque-negozi 7
+adb shell wm size 1080x2160; adb shell wm density 480
+start --es page newtr --es pairCode BMS --es scan 8000000000017; shot 18l-bms-nuovo-tc22 7
+start --es page bmsorder --es pairCode BMS; shot 18m-bms-ordine-tc22 5
+adb shell wm size reset; adb shell wm density reset
+start --es page bmsorder --es pairCode BMS --es find 7350; shot 18n-bms-cerca-7350 5
+start --es page bmsorder --es pairCode BMS --es find luce; shot 18o-bms-cerca-nome 5
+adb shell settings put secure show_ime_with_hard_keyboard 1
+start --es page bmsorder --es pairCode BMS; sleep 5; tap_at "Cerca un articolo: anche le ultime cifre del codice" 0.5; sleep 2
+adb shell input text 3871; shot 18p-bms-cerca-tastiera 3
+adb shell settings put secure show_ime_with_hard_keyboard 0
 adb logcat -d -t 400 '*:E' > "$OUT/logcat-errors.txt" || true
 ls -la "$OUT"
 kill $SRV 2>/dev/null || true

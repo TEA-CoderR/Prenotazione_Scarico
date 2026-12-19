@@ -116,22 +116,29 @@ def list_view():
     }
 
 
-def new_draft():
-    """«Nuovo trasferimento»: the draft of S.FILIPPO (3), three products for MARLIA and S.MARCO"""
+STORE = [3]   # the store of the last pairing (0 = the BMS warehouse); a manager scanner says it in X-Store
+
+
+def new_draft(store=3):
+    """«Nuovo trasferimento»: the draft of S.FILIPPO (3), three products for MARLIA and S.MARCO; from BMS (0): to all five"""
+    if store == 0:
+        return {"store": 0, "updatedBy": "Luca", "updatedAt": TODAY.isoformat(), "lines": [
+            {"ean": "8000000000017", "code": "173783", "name": "SVELTO PIATTI LIMONE 1L", "dept": "DETERSIVI", "alloc": {"1": 12, "2": 24, "5": 12}, "by": "Luca", "stock": 120},
+            {"ean": "8050878947350", "code": "345052", "name": "TELECOMANDO UNIVERSALE 5 IN 1", "dept": "CASA", "alloc": {"2": 10, "3": 5, "4": 5}, "by": "Luca", "stock": 40}]}
     return {"store": 3, "updatedBy": "Marco", "updatedAt": TODAY.isoformat(), "lines": [
         {"ean": "8000000000017", "code": "173783", "name": "SVELTO PIATTI LIMONE 1L", "dept": "DETERSIVI", "alloc": {"2": 6, "4": 4}, "by": "Marco", "stock": 14},
         {"ean": "8000000000055", "code": "59047", "name": "DOTS C/6 BICCH.ACQUA 25 CL", "dept": "CASA", "alloc": {"2": 12}, "by": "Marco", "stock": 16},
         {"ean": "8000000000031", "code": "192671", "name": "STENDINO JOLLY SILVER MT.18", "dept": "CASA", "alloc": {"2": 8, "4": 10}, "by": "Marco", "stock": 15}]}
 
 
-def made():
+def made(store=3):
     """«I miei trasferimenti» of S.FILIPPO: Marco's draft, Anna's, a change being made; three registrations"""
     def st(i, to, step, n, pz, stale=False, ddt=None):
         return {"id": i, "to": to, "step": step, "articles": n, "pieces": pz, "ddt": ddt, "stale": stale, "listedAt": None}
     def d(i, name, owner, mine, n, pz, stores, edits=None, joined=False, deleted=None):
         return {"id": i, "name": name, "owner": owner, "mine": mine, "joined": joined, "free": False, "edits": edits, "articles": n,
                 "pieces": pz, "stores": stores, "updatedBy": owner, "updatedAt": iso(NOW - timedelta(minutes=20)), "deletedAt": deleted}
-    return {"store": 3,
+    return {"store": store,
             "drafts": [d(41, "Riordino Natale", "Marco", True, 3, 40, [2, 4]), d(42, "", "Anna", False, 5, 32, [1, 5])],
             "made": [
                 {"key": "APP-3-k1-", "name": "Scaffale candele", "by": "Ronaldo", "at": iso(NOW - timedelta(hours=2)), "changedAt": iso(NOW - timedelta(minutes=30)),
@@ -144,7 +151,7 @@ def made():
             "deleted": [d(40, "Prova", "Marco", True, 1, 2, [2], deleted=iso(NOW - timedelta(days=1)))]}
 
 
-def transfers():
+def transfers(store=3):
     def L(pairs):
         dept = {e: d for (e, _n, _g, _s, _sb, _sn, _d, _p, d, *_r) in ITEMS}
         return [{"ean": e, "code": e[-6:], "name": NAMES[e], "dept": dept.get(e, ""), "qty": q, "stock": (q * 3 + 2) if k % 4 else 0}
@@ -153,6 +160,9 @@ def transfers():
              ("8000000000086", 12), ("8000000000093", 6), ("8000000000109", 8)])
     small = L([("8000000000031", 6), ("8000000000086", 12), ("8000000000048", 4)])
     inc = L([("8000000000017", 6), ("8000000000086", 12), ("8000000000048", 4), ("8000000000055", 12)])
+    if store == 0:   # BMS: one transfer the office decided (BMS → MARLIA), nothing coming in
+        return {"store": 0, "out": [{"id": 21, "from": 0, "to": 2, "status": "approved", "due": day(2), "note": None, "ddt": None, "lines": small,
+                                     "picked": None, "colli": None}], "in": [], "done": []}
     return {"store": 3,
             "out": [{"id": 11, "from": 3, "to": 5, "status": "approved", "due": day(1), "note": None, "ddt": None, "lines": big, "picked": None, "colli": None},
                     {"id": 13, "from": 3, "to": 4, "status": "picked", "due": day(0), "note": None, "ddt": None, "lines": small,
@@ -180,6 +190,15 @@ def bms():
         L("c1005", "8001234500055", "CUCINA ROSA 32 PZ", 2, {"3": 2, "5": 2}, bms=2),
         L("c1006", "8001234500062", "ZAINO UNICORNO", 4, {"3": 4, "4": 4}, counted=8, by="Luca"),
     ]
+    wolsen = [
+        L("c345052", "8050878947350", "TELECOMANDO UNIVERSALE 5 IN 1", 5, {"1": 10, "2": 10, "3": 5, "4": 5, "5": 5}),
+        L("c200011", "8050878949392", "SVEGLIA DIGITALE CON CONTROLLO VOCALE E PROIETTORE", 5, {"1": 5, "2": 5, "3": 5, "4": 5}),
+        L("c341846", "8388777480112", "LUCE NOTTURNA A LED", 12, {"2": 12, "5": 12}),
+        L("c204722", "8050878943871", "LUCE NOTTURNA A LED", 12, {"3": 12}),
+        L("c341849", "8388777481881", "SVEGLIA ANALOGICA 13X9X4.5CM", 8, {"2": 8}),
+        L("c341841", "8388777487777", "CAMPANELLO DIGITALE WIRELESS", 6, {"1": 120, "2": 6, "3": 6, "4": 6, "5": 6}),
+    ]
+    placed_w = {"c200011": ["1", "3"], "c341849": ["2"]}
     placed_g = {"c1004": ["3", "4", "5"], "c1006": ["3", "4"], "c1001": ["3"]}
     nuncas = [
         L("c2001", "8001704402284", "WOOL 2 LANA DELICATI", 12, {"1": 12, "3": 6, "5": 12}),
@@ -197,7 +216,8 @@ def bms():
         return {"id": id_, "extId": ext, "supplier": sup, "orderDate": day(-20), "arrivedOn": day(-arrived),
                 "note": None, "state": "open", "lines": lines, "placed": placed, "stores": st, "sentBy": "采购部", "updatedAt": iso(NOW)}
     return {"names": {"0": "BMS", "1": "FOIANO", "2": "MARLIA", "3": "S.FILIPPO", "4": "S.MARCO", "5": "S.CONCORDIO"},
-            "open": [split(11, "g552a0d1fa996", "GLOBO SPA", 7, globo, placed_g, ["3", "4", "5"]),
+            "open": [split(13, "g9c1", "WOLSEN", 3, wolsen, placed_w, ["1", "2", "3", "4", "5"]),
+                     split(11, "g552a0d1fa996", "GLOBO SPA", 7, globo, placed_g, ["3", "4", "5"]),
                      split(12, "g77", "NUNCAS", 1, nuncas, {"c2001": ["1"], "c2002": ["1"]}, ["1", "2", "3", "5"], ready=["1"])],
             "done": [split(9, "g40", "FHP VILEDA", 9, [L("c3001", "8001234500079", "PANNO MICROFIBRA", 10, {"2": 10, "4": 10})],
                            {"c3001": ["2", "4"]}, ["2", "4"], ready=["2", "4"], ddt=["2", "4"]) | {"state": "closed"}]}
@@ -257,15 +277,22 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def store(self):
+        h = self.headers.get("X-Store")
+        return int(h) if h and h.strip().lstrip("-").isdigit() else STORE[0]
+
     def route(self):
         p = self.path.split("?")[0]
         if p == "/api/scanner/pair":
             if getattr(self, "body", b"").find(b'"GESTIONE"') >= 0:
                 # a manager scanner: switches between the stores and BMS, no store chosen yet
+                STORE[0] = 3
                 return self.send({"token": "test-token", "device": {"name": "Gestione · Luca", "entityCode": None, "kind": "manager",
                                                                      "stores": [1, 2, 3, 4, 5, 0], "currentStore": None}})
             if getattr(self, "body", b"").find(b'"BMS"') >= 0:
+                STORE[0] = 0
                 return self.send({"token": "test-token", "device": {"name": "TC22 BMS", "entityCode": 0}})
+            STORE[0] = 3
             return self.send({"token": "test-token", "device": {"name": "TC22 S.FILIPPO", "entityCode": 3}})
         if p == "/api/scanner/bms":
             return self.send(bms())
@@ -286,11 +313,11 @@ class H(BaseHTTPRequestHandler):
             v = list_view()
             return self.send({"lists": [v["previous"]]})
         if p == "/api/scanner/transfers/made":
-            return self.send(made() if self.command == "GET" else {"id": 41})
+            return self.send(made(self.store()) if self.command == "GET" else {"id": 41})
         if p.startswith("/api/scanner/transfers/made/"):
             return self.send({"id": 43, "ok": True})
         if p == "/api/scanner/transfers/draft":
-            d = new_draft()
+            d = new_draft(self.store())
             if "id=43" in self.path:      # a «Modifica» of «Scaffale candele»
                 d.update({"id": 43, "name": "Scaffale candele", "mine": True, "owner": "Marco",
                           "editing": {"at": iso(NOW - timedelta(hours=2)), "by": "Ronaldo", "stores": [2, 4], "pieces": 205, "locked": None, "listed": True}})
@@ -300,7 +327,7 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/scanner/transfers/draft/submit":
             return self.send({"transfers": [{"id": 31, "to": 2}, {"id": 32, "to": 4}], "repeated": False})
         if p == "/api/scanner/transfers":
-            return self.send(transfers())
+            return self.send(transfers(self.store()))
         if p == "/api/scanner/arrivals":
             return self.send(arrivals())
         if p == "/api/scanner/product":
@@ -311,7 +338,7 @@ class H(BaseHTTPRequestHandler):
                               # purchase price: the platform sends it only to a manager scanner (it says its store in X-Store)
                               "cost": 1.125 if self.headers.get("X-Store") else None,
                               "price": 2.49, "promo": 1.99, "promoEnd": (TODAY + timedelta(days=6)).isoformat(), "dataDate": (TODAY - timedelta(days=1)).isoformat(),
-                              "stock": [{"code": 3, "name": "SAN FILIPPO", "qty": 14, "mine": True}, {"code": 0, "name": "BMS", "qty": 120, "mine": False},
+                              "stock": [{"code": 3, "name": "SAN FILIPPO", "qty": 14, "mine": self.store() == 3}, {"code": 0, "name": "BMS", "qty": 120, "mine": self.store() == 0},
                                         {"code": 1, "name": "FOIANO", "qty": 6, "mine": False}, {"code": 2, "name": "MARLIA", "qty": 0, "mine": False},
                                         {"code": 4, "name": "SAN MARCO", "qty": 22, "mine": False}, {"code": 5, "name": "SAN CONCORDIO", "qty": 3, "mine": False}]})
         if p == "/api/scanner/products":
