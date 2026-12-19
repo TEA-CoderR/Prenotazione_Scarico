@@ -193,7 +193,7 @@ internal fun MainActivity.updateBanner(): View? {
     b.addView(ui.icon(Icons.REFRESH, C.BLUE_INK, 20, 2.2f))
     val t = ui.col()
     t.addView(ui.text("Nuova versione dell'app · ${u.versionName}", 14f, C.BLUE_INK, ui.bold).oneLine())
-    t.addView(ui.text("Un minuto · lista e collegamento restano", 12f, C.BLUE_INK).oneLine(), ui.lp(top = 1))
+    t.addView(ui.text("Un minuto · lista e collegamento restano", 12f, C.BLUE_INK).lines(2), ui.lp(top = 1))
     b.addView(t, ui.lp(w = 0, weight = 1f, start = 10))
     b.addView(ui.button("Aggiorna", C.BLUE, size = 14f) { startUpdate(u) }.apply { setPadding(ui.dp(16), 0, ui.dp(16), 0) },
         ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, h = ui.dp(40), start = 8))
