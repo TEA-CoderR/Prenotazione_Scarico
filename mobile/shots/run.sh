@@ -19,6 +19,10 @@ shot() { sleep "${2:-5}"; adb shell am broadcast -a android.intent.action.CLOSE_
 start --es page home; sleep 8            # first start: pairs, downloads the catalog
 start --es page home;       shot 01-oggi
 start --es page orders;     shot 02-ordini
+# «Ordini e arrivi» with the goods-in of the gestionale (2026-12-19; only the TEST app shows the module for now)
+start --es page orders --es open arrived;    shot 02b-ordini-arrivati 6
+start --es page orders --es open notarrived; shot 02c-ordini-non-arrivati 6
+start --es page orders --es open goodsin;    shot 02d-ordine-caricato-mancano 6
 # a newer app on the platform (2026-12-19): the banner is on Oggi, no longer on DETERSIVI
 start --es page home --es update 1.0.999;  shot 01i-oggi-nuova-versione
 start --es page det --es update 1.0.999;   shot 03c-detersivi-nuova-versione

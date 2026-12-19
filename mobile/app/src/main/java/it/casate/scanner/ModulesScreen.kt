@@ -28,9 +28,10 @@ internal enum class Module(val title: String, val icon: Icons.Spec, val fg: Int,
     UFF("UFFICIO ACQUISTI", Icons.CHAT, C.SLATE, C.SLATE_SOFT),
 }
 
-/** «Ordini e arrivi» is not ready for the stores yet (2026-12-10, the office): shown as «In arrivo a breve» like
- *  «Altri fornitori», nothing is downloaded. true = the module as built (ModulesScreen.ordersTab). */
-internal const val ORDERS_LIVE = false
+/** «Ordini e arrivi» is not ready for the stores yet (2026-12-10, the office; 2026-12-19 still off): shown as «In arrivo a breve»
+ *  like «Altri fornitori», nothing is downloaded. Only the TEST app («CASA&TE Test», never in the stores) shows the module as built,
+ *  so its screenshots can be checked (MainActivity.onCreate sets it from isTest). */
+internal var ORDERS_LIVE = false
 
 // ---------------------------------------------------------------- data of «Ordini e arrivi» (cached)
 internal fun MainActivity.loadArrivals(force: Boolean = false) {

@@ -9,6 +9,7 @@ import android.content.Intent
  * pairUrl: the platform to pair with (the fake one of mobile/shots/server.py), once.
   * page: scansearch · searchrecent · detsearch · listclosing · listsearch · send · sendconfirm · sent · thread · instore (+scan) · prodsales (+scan) · pick / treceive (+scan = EANs, comma) · tddt · home · orders · suppliers · det · scan · list · tasks · requests · history · volantino · transfers · newtr (+scan, open register) · bms · bmsstores · bmsorder · bmsitem (+open qty) · bmsstore (+store)
  * scan: a barcode, as if scanned (opens the item card) once the catalog is there.
+ * open (page orders): actions · book · book2 · register · arrived · notarrived · goodsin.
  * update: a version name, as if a newer app were on the platform (banner «Nuova versione» on Oggi).
  * In the real app (isTest = false) this does nothing.
  */
@@ -162,6 +163,10 @@ internal fun MainActivity.testHook(i: Intent?) {
                         arrivals = v
                         val o = v?.open?.firstOrNull() ?: return@post
                         when (TestHook.open) {
+                            // «Arrivati» / «Non arrivati» (2026-12-19) · the goods-in of the first order loaded with something missing
+                            "arrived" -> { ordersSeg = 1; render() }
+                            "notarrived" -> { ordersSeg = 2; render() }
+                            "goodsin" -> v.notArrived.firstOrNull()?.let { g -> render(); showGoodsIn(g.supplier, g.orderNo, g.on, g.invoices, g.lines) }
                             "actions" -> { render(); arrivalActions(o) }
                             "book" -> showBookArrival(v.open[1])
                             "book2" -> { showBookArrival(o); TestHook.open = "book2" }
