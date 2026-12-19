@@ -18,12 +18,43 @@ object Guide {
     /** bms = only for the scanners of the BMS warehouse (their own app); the others only for the stores. */
     data class Release(val id: String, val title: String, val pages: List<Page>, val bms: Boolean = false, val manager: Boolean = false)
 
+    // 2026-12-19: shown to stores (Colli), BMS and manager scanners (all three)
+    private val COLLI = Page("guide_newtr_colli", "Trasferimenti a colli", listOf(
+        "«Pezzi | Colli»: scegli se contare a pezzi o a colli (anche toccando «COLLO» in alto). Lo scanner se lo ricorda per i prossimi articoli.",
+        "A colli: + e − aggiungono o tolgono un collo intero; toccando il numero scrivi i colli.",
+        "Sotto il negozio vedi i pezzi che fanno («= 24 pz»): si salvano sempre i pezzi. Torna a «Pezzi» per aggiungere qualche pezzo sciolto.",
+        "Solo per gli articoli con il collo scritto nel gestionale."))
+    private val BMS_TRANSFERS = Page("guide_bms_transfers", "Trasferimenti dal BMS", listOf(
+        "Su Oggi: «Trasferimenti dal BMS».",
+        "«Nuovo trasferimento»: leggi gli articoli e dividili tra i cinque negozi, come nei negozi. «Registra» e l'ufficio fa la lista per ITO e il DDT.",
+        "Qui trovi anche i trasferimenti dal BMS decisi dall'ufficio, da preparare."))
+    private val BMS_SEARCH = Page("guide_bms_search", "Cerca nell'ordine", listOf(
+        "Sotto ogni articolo i cinque negozi, sempre allo stesso posto (FO MA FI SM SC); verde ✓ = già messo.",
+        "Il codice non si legge? Tocca la lente in basso a destra e scrivi le ultime cifre del codice (es. 7350). «ABC» per cercare per nome.",
+        "In cima gli articoli il cui codice finisce così, con le cifre evidenziate. Se ne resta uno, «Cerca» apre subito dove metterlo."))
+
+    // 2026-12-19: the supplier next to the department, pages that fit a shorter screen (stores and manager scanners)
+    private val SCREEN = Page("guide_product_supplier", "Tutto in una schermata", listOf(
+        "Il FORNITORE ora è in blu accanto al reparto, sopra il nome, senza «S.R.L.», «S.P.A.»…: si legge tutto.",
+        "Sugli scanner con lo schermo più piccolo la scheda di un articolo (DETERSIVI, Scheda prodotto, Nuovo trasferimento) si rimpicciolisce un po' per stare tutta nello schermo: non serve più scorrere."))
+
     val RELEASES = listOf(
-        Release("2026-12-19-schermo", "Tutto in una schermata", listOf(
-            Page("guide_product_supplier", "Il fornitore accanto al reparto", listOf(
-                "Il FORNITORE ora è in blu accanto al reparto, sopra il nome, senza «S.R.L.», «S.P.A.»…: si legge tutto.",
-                "Sugli scanner con lo schermo più piccolo la scheda di un articolo (DETERSIVI, Scheda prodotto, Nuovo trasferimento) si rimpicciolisce un po' per stare tutta nello schermo: non serve più scorrere.")),
+        // only the newest release is shown: «a colli» and «one screen» go out together (2026-12-19)
+        Release("2026-12-19-colli-schermo", "Trasferimenti a colli · tutto in una schermata", listOf(
+            COLLI,
+            SCREEN,
         )),
+        Release("2026-12-19-bms-trasferimenti", "BMS: trasferimenti e ricerca", listOf(
+            BMS_TRANSFERS,
+            BMS_SEARCH,
+            COLLI,
+        ), bms = true),
+        Release("2026-12-19-gestione-bms", "BMS: trasferimenti, ricerca, colli", listOf(
+            BMS_TRANSFERS,
+            BMS_SEARCH,
+            COLLI,
+            SCREEN,
+        ), manager = true),
         Release("2026-12-18-arrivati", "Trasferimenti: niente più «Ricevi»", listOf(
             Page("guide_transfers_arrived", "Arrivati con il DDT", listOf(
                 "In arrivo: il negozio che manda l'ha preparato, il DDT non c'è ancora.",

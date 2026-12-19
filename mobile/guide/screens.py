@@ -754,6 +754,100 @@ SCREENS["guide_product_supplier"] = _pcard([])
 SCREENS["guide_product_cost"] = _pcard([("ACQUISTO", "€ 5,00", "#6D28D9", "2")], manager=True)
 
 
+# 2026-12-19 · «Nuovo trasferimento» by the box: the switch Pezzi | Colli (or the COLLO tag), + = one box
+def _seg2(on):
+    a = lambda l, k: (f'<span style="padding:4px 11px;border-radius:7px;font-weight:700;font-size:12px;'
+                      + ('background:#fff;color:#0B1220;box-shadow:0 1px 2px rgba(0,0,0,.15)' if k == on else 'color:#5B6478') + f'">{l}</span>')
+    return f'<div data-mk="1" style="display:flex;background:#E6E8EE;border-radius:9px;padding:3px">{a("Pezzi", 0)}{a("Colli", 1)}</div>'
+
+
+def _cstep(boxes, unit):
+    return (f'<div class="step" style="width:120px;height:40px"><span>−</span><b style="text-align:center;line-height:1">{boxes}'
+            f'<br><small style="font-size:9px;color:#5B6478;font-family:Roboto">{unit}</small></b><span>+</span></div>')
+
+
+SCREENS["guide_newtr_colli"] = (
+    '<div class="nav"><div class="back">‹</div><div class="grow"><div class="t">Nuovo trasferimento</div>'
+    '<div class="s">Da S.FILIPPO · leggi il prossimo articolo</div></div></div>'
+    '<div style="padding:10px 14px 70px">'
+    '<div style="background:#fff;border:1px solid #E1E6EF;border-radius:18px;padding:12px">'
+    '<div style="display:flex;gap:12px;align-items:center"><div class="ph" style="width:56px;height:56px">SV</div><div class="grow">'
+    '<div style="font-size:10px;font-weight:700;color:#1D4FD8;letter-spacing:.06em">DETERSIVI · MEGA CASH</div><div class="nm">SVELTO PIATTI LIMONE 1L</div>'
+    '<div class="sb mono">8000000000017</div></div></div>'
+    '<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:8px"><b class="mono" style="font-size:20px">€ 1,99</b>'
+    '<div data-mk="4" style="text-align:right;background:#6D28D9;color:#fff;border-radius:9px;padding:3px 8px"><div style="font-size:10px;font-weight:700">COLLO ✓</div><b class="mono">12 pz</b></div></div></div>'
+    '<div style="margin-top:10px;background:#fff;border:1px solid #E1E6EF;border-radius:14px;padding:8px 12px;display:flex;justify-content:space-between;align-items:center">'
+    '<span style="font-weight:600">Resta a S.FILIPPO</span><span class="mono" style="font-weight:700;font-size:20px">96 pz</span></div>'
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px"><span style="font-size:12px;font-weight:700;letter-spacing:.06em;color:#5B6478">DAI AI NEGOZI</span>'
+    + _seg2(1) + '</div>'
+    + "".join(f'<div style="display:flex;align-items:center;gap:10px;padding:7px 10px;margin-top:6px;border-radius:12px;background:{bg if n else "#fff"};border:1px solid #E1E6EF"'
+              f'{mk}><div class="grow"><div style="font-weight:700;color:{fg if n else "#0B1220"}">{nm}</div>'
+              f'<div class="sb">ha {st} · venduti {v}</div>' + (f'<div {mk3} style="font-size:11px;font-weight:700;color:{fg}">= {n * 12} pz</div>' if n else '')
+              + f'</div>{_cstep(n, "collo" if n == 1 else "colli")}</div>'
+              for (fg, bg), mk, mk3, nm, st, v, n in [(_NT[1], "", "", "FOIANO", 6, 30, 0), (_NT[2], ' data-mk="2"', 'data-mk="3"', "MARLIA", 0, 9, 2),
+                                                     (_NT[4], "", "", "S.MARCO", 22, 6, 1), (_NT[5] if 5 in _NT else _NT[4], "", "", "S.CONCORDIO", 3, 2, 0)])
+    + '</div><div class="foot"><div class="btn" style="background:#6D3FD1">✓ Fatto</div></div>'
+)
+
+
+# 2026-12-19 · BMS: «Trasferimenti dal BMS» on Oggi; the order's list with the five stores and its search
+SCREENS["guide_bms_transfers"] = (
+    '<div style="padding:14px 16px">'
+    '<div style="display:flex;gap:12px;align-items:center"><div style="width:44px;height:44px;border-radius:13px;background:#E3E9FF;color:#1E3FCC;font-weight:700;display:grid;place-items:center">BMS</div>'
+    '<div><div style="font-size:20px;font-weight:700">BMS · Magazzino</div><div class="sb">Sabato 19 dicembre</div></div></div>'
+    '<div style="display:flex;gap:10px;margin-top:14px">'
+    '<div style="flex:1;background:#fff;border:1px solid #E1E6EF;border-radius:16px;padding:10px"><div style="font-size:10px;font-weight:700;color:#1E3FCC">DA DISTRIBUIRE</div><b style="font-size:22px">2</b> ordini</div>'
+    '<div style="flex:1;background:#fff;border:1px solid #E1E6EF;border-radius:16px;padding:10px"><div style="font-size:10px;font-weight:700;color:#0B6B4B">PRONTI PER DDT</div><b style="font-size:22px">1</b> negozi</div></div>'
+    '<div data-mk="1" style="margin-top:12px;display:flex;gap:10px;align-items:center;background:#E3E9FF;border:1px solid #C6D5FF;border-radius:14px;padding:9px 10px 9px 12px">'
+    '<div style="width:32px;height:32px;border-radius:50%;background:#fff;color:#1E3FCC;display:grid;place-items:center">⇄</div>'
+    '<div class="grow"><div style="font-weight:700">Trasferimenti dal BMS</div><div style="font-size:12px;color:#1E3FCC">Nuovo trasferimento · 1 da preparare</div></div>'
+    '<b class="mono" style="color:#1E3FCC">1</b><span style="color:#8A93A6">›</span></div>'
+    '<div style="margin-top:22px;font-size:17px;font-weight:700">Trasferimenti · BMS</div>'
+    '<div data-mk="2" class="btn" style="background:#6D3FD1;margin-top:10px">＋ Nuovo trasferimento</div>'
+    '<div data-mk="3" style="margin-top:10px;background:#fff;border:1px solid #E1E6EF;border-radius:16px;padding:10px 12px">'
+    '<div style="font-size:11px;font-weight:700;color:#5B21B6;letter-spacing:.06em">DA PREPARARE · 1</div><div style="font-weight:700;font-size:15px;margin-top:4px">Per MARLIA</div>'
+    '<div class="sb">3 articoli · 22 pz · entro lun 21/12</div></div>'
+    '</div>'
+)
+
+_CELL = '<span style="flex:1;height:22px;border-radius:7px;display:grid;place-items:center;font-weight:700;font-size:11px;{}" class="mono">{}</span>'
+
+
+def _cells(vals, done=()):
+    out = []
+    for k, s in enumerate(["FO", "MA", "FI", "SM", "SC"]):
+        n = vals[k]
+        if not n:
+            out.append('<span style="flex:1"></span>')
+        elif s in done:
+            out.append(_CELL.format("background:#DCF7EC;color:#0B6B4B", f"✓{s} {n}"))
+        else:
+            out.append(_CELL.format("background:#EEF1F6;color:#0B1220", f"{s} {n}"))
+    return '<div style="display:flex;gap:5px;margin-top:7px">' + "".join(out) + '</div>'
+
+
+def _bline(ph, name, ean, cnt, vals, done=(), hl="", mk_=None):
+    at = f' data-mk="{mk_}"' if mk_ else ""
+    code = ean[:-len(hl)] + f'<b style="background:#FFF4DB;color:#0B1220">{hl}</b>' if hl else ean
+    return (f'<div{at} style="background:#fff;border:1px solid #E1E6EF;border-radius:14px;padding:8px 10px;margin-top:8px">'
+            f'<div style="display:flex;gap:10px"><div class="ph">{ph}</div><div class="grow"><div class="nm">{name}</div><div class="sb mono">{code}</div></div>'
+            f'<b style="color:#5B6478">{cnt}</b></div>{_cells(vals, done)}</div>')
+
+
+SCREENS["guide_bms_search"] = (
+    '<div style="background:#fff;padding:12px 14px;border-bottom:1px solid #E1E6EF;display:flex;gap:10px;align-items:center">'
+    '<div class="back" style="background:#F3F5F9;color:#0B1220">‹</div><div><div class="t">WOLSEN</div><div class="sb">Arrivato 16/12 · per FO · MA · FI · SM · SC</div></div></div>'
+    '<div style="padding:10px 14px 0"><div data-mk="2" style="height:44px;background:#fff;border:2px solid #2F6BFF;border-radius:13px;display:flex;align-items:center;gap:10px;padding:0 10px 0 12px">'
+    '<span style="color:#5B6478">⌕</span><b class="mono grow" style="font-size:16px">7350</b><span style="background:#F3F5F9;border-radius:7px;padding:3px 7px;font-size:11px;font-weight:700;color:#5B6478">ABC</span><span style="color:#5B6478">✕</span></div></div>'
+    '<div style="padding:0 14px"><div class="sb" style="margin-top:10px">1 articolo · il codice finisce con <b class="mono">7350</b></div>'
+    + _bline("TU", "TELECOMANDO UNIVERSALE 5 IN 1", "8050878947350", "0/35", [10, 10, 5, 5, 5], hl="7350", mk_="3")
+    + '<div style="font-size:12px;font-weight:700;letter-spacing:.06em;color:#5B6478;margin-top:18px">SENZA RICERCA: TUTTO L\'ORDINE</div>'
+    + _bline("SD", "SVEGLIA DIGITALE CON CONTROLLO VOCALE E PROIETTORE", "8050878949392", "10/20", [5, 5, 5, 5, 0], done=("FO", "FI"), mk_="1")
+    + _bline("LN", "LUCE NOTTURNA A LED", "8388777480112", "0/24", [0, 12, 0, 0, 12])
+    + '</div>'
+)
+
+
 def render(names=None):
     from playwright.sync_api import sync_playwright
     os.makedirs(OUT, exist_ok=True)

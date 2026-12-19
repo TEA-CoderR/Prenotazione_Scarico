@@ -93,6 +93,23 @@ object Bms {
         return v.open.flatMap { t -> t.lines.filter { l -> Catalog.keys(l.ean).any { it in keys } || (l.code.isNotEmpty() && l.code == scan.trim()) }.map { t to it } }
     }
 
+    /**
+     * The search of an order's list (2026-12-19, BMS: «a barcode that does not scan: I type its last four digits»).
+     * Only digits: the lines whose barcode ENDS with them first, then the ones with them anywhere (barcode, code);
+     * words: every word in the name / barcode / code. The order of the list is kept within each group.
+     */
+    fun search(lines: List<BLine>, q: String): List<BLine> {
+        val t = q.trim()
+        if (t.isEmpty()) return lines
+        val hit = lines.filter { ListSearch.matches(ListSearch.hay(it.name, it.ean, it.code), t) }
+        if (!t.all { it.isDigit() }) return hit
+        val ends = lines.filter { endsWith(it, t) }
+        return ends + hit.filter { it !in ends }
+    }
+
+    /** The barcode ends with these digits (the end of the code printed under the bars). */
+    fun endsWith(l: BLine, digits: String): Boolean = digits.isNotEmpty() && digits.all { it.isDigit() } && l.ean.endsWith(digits)
+
     /** «1 collo», «2 colli», «½ collo», «1 collo + 2 pz»; "" when the box size is not known. */
     fun boxes(pcs: Int, pack: Int): String {
         if (pack <= 1 || pcs <= 0) return ""

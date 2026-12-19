@@ -35,6 +35,11 @@ internal object BmsState {
     /** Redraws the BMS page on screen (order / store), null = a tab. */
     var page: (() -> Unit)? = null
     var queue: BmsQueue? = null
+    /** The search on an order's page (null = closed) and the order it belongs to. */
+    var q: String? = null
+    var qOrder: Int? = null
+    /** Transfers out of BMS the office decided, still to prepare (null = not known / older server). */
+    var toPick: Int? = null
 }
 
 internal val MainActivity.isBms get() = api.store == Bms.STORE
@@ -48,7 +53,7 @@ private fun MainActivity.who(): String = api.counter.trim().ifEmpty { api.device
 private fun MainActivity.redraw() {
     if (sheet.isOpen) return
     val p = BmsState.page
-    if (p != null) p() else if (!fullScreen && !typing) render()
+    if (p != null) { if (BmsState.q.isNullOrBlank()) p() } else if (!fullScreen && !typing) render()
 }
 
 // ---------------------------------------------------------------- data
@@ -59,7 +64,10 @@ internal fun MainActivity.loadBms(force: Boolean = false) {
     BmsState.busy = true
     io.execute {
         val r = runCatching { api.fetchBms() }
+        // «Trasferimenti dal BMS» (2026-12-19): how many to prepare, for the line on Oggi
+        val tp = if (r.isSuccess) runCatching { api.fetchTransfers().out.count { it.status == "approved" } }.getOrNull() else null
         main.post {
+            if (r.isSuccess) BmsState.toPick = tp
             BmsState.busy = false
             BmsState.at = System.currentTimeMillis()
             val e = r.exceptionOrNull()
@@ -237,6 +245,7 @@ internal fun MainActivity.bmsHome(): View {
         tile(Icons.CHECK, C.GREEN_INK, C.GREEN_SOFT, "Pronti per DDT", "${ready.size}", "negozi",
             ready.joinToString(" · ") { Bms.short(it.store) }.ifEmpty { "–" }) { go(MainActivity.Tab.STORES) }
         body.addView(tiles, ui.lp(top = 16))
+        body.addView(bmsTransfersCard(), ui.lp(top = 12))
 
         body.addView(ui.text("Ordini arrivati", 18f, C.INK, ui.bold), ui.lp(top = 22))
         for (t in v.open) body.addView(orderCard(t), ui.lp(top = 10))
@@ -254,6 +263,27 @@ internal fun MainActivity.bmsHome(): View {
         }
     }
     return ScrollView(this).apply { addView(body) }.keep("bms-home")
+}
+
+/**
+ * «Trasferimenti dal BMS» (2026-12-19, the office: «sometimes goods leave BMS for a store»): the same page as a store's
+ * «Trasferimenti», sending from BMS — «Nuovo trasferimento», «I miei trasferimenti», what the office decided to prepare.
+ */
+private fun MainActivity.bmsTransfersCard(): View {
+    val n = BmsState.toPick ?: 0
+    val r = ui.row()
+    r.background = ui.bg(if (n > 0) C.BLUE_SOFT else C.CARD, 16, if (n > 0) 0xFFC6D5FF.toInt() else C.LINE)
+    r.setPadding(ui.dp(14), ui.dp(10), ui.dp(10), ui.dp(10))
+    r.addView(ui.iconBadge(Icons.SWAP, if (n > 0) C.CARD else C.BLUE_SOFT, C.BLUE_INK, 34, 18, 2.2f))
+    val t = ui.col()
+    t.addView(ui.text("Trasferimenti dal BMS", 14f, C.INK, ui.bold).oneLine())
+    t.addView(ui.text("Nuovo trasferimento" + if (n > 0) " · $n da preparare" else " · merce ai negozi", 12f, C.BLUE_INK).oneLine(), ui.lp(top = 1))
+    r.addView(t, ui.lp(w = 0, weight = 1f, start = 10))
+    if (n > 0) r.addView(ui.num("$n", 15f, C.BLUE_INK))
+    r.addView(ui.icon(Icons.NEXT, C.FAINT, 16, 2.2f), LinearLayout.LayoutParams(ui.dp(16), ui.dp(16)).apply { marginStart = ui.dp(6) })
+    r.contentDescription = "Trasferimenti dal BMS"
+    ui.tap(r, 16) { BmsState.page = null; showTransfers() }
+    return r
 }
 
 private fun MainActivity.orderCard(t: BSplit): View {
@@ -327,6 +357,57 @@ private fun MainActivity.pageHead(title: String, sub: String, onBack: () -> Unit
     return head
 }
 
+/**
+ * A line of an order (2026-12-19, BMS: «the list has layout problems»): with 4–5 stores the chips did not fit in one
+ * row and were cut off. Now name (two lines) · barcode · put/total on top, and under them the five stores, always in
+ * the same place (FO MA FI SM SC), aligned from line to line; green ✓ = put. `hl` = digits of the search: the end of
+ * the barcode that matches is marked.
+ */
+private fun MainActivity.orderLine(t: BSplit, l: BLine, done: Boolean, hl: String?, onClick: () -> Unit): View {
+    val box = ui.col()
+    box.background = ui.bg(C.CARD, 16, C.LINE, 1)
+    box.setPadding(ui.dp(10), ui.dp(8), ui.dp(12), ui.dp(9))
+    val top = ui.row(Gravity.TOP)
+    top.addView(ui.photo(l.ean, l.name, 48, C.MUTED), ui.fixed(48, 48))
+    val c = ui.col()
+    c.addView(ui.text(l.name.ifEmpty { l.ean }, 15f, C.INK, ui.bold).lines(2))
+    if (l.ean.isNotEmpty()) {
+        val code = android.text.SpannableString(l.ean)
+        if (hl != null && Bms.endsWith(l, hl)) {
+            val at = l.ean.length - hl.length
+            code.setSpan(android.text.style.ForegroundColorSpan(C.INK), at, l.ean.length, 0)
+            code.setSpan(android.text.style.BackgroundColorSpan(C.AMBER_SOFT), at, l.ean.length, 0)
+            code.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), at, l.ean.length, 0)
+        }
+        c.addView(ui.codeText(code), ui.lp(top = 1))
+    }
+    if (l.counted != null) c.addView(ui.text("Contati ${l.counted} su ${l.arrived}" + if (l.by.isNotEmpty()) " · ${l.by}" else "", 12f, C.AMBER_INK).oneLine(), ui.lp(top = 2))
+    top.addView(c, ui.lp(w = 0, weight = 1f, start = 12))
+    if (done) top.addView(ui.icon(Icons.CHECK, C.GREEN, 20, 2.6f), ui.fixed(20, 20, 8))
+    else {
+        val put = l.alloc.entries.sumOf { (s, n) -> if (t.placed(l.key, s)) n else 0 }
+        top.addView(ui.text("$put/${l.alloc.values.sum()}", 16f, C.MUTED, ui.bold), wrapLp().apply { marginStart = ui.dp(8) })
+    }
+    box.addView(top)
+    val cells = ui.row()
+    for ((k, st) in listOf("1", "2", "3", "4", "5").withIndex()) {
+        val n = l.to(st)
+        val cell: View = if (n <= 0) View(this) else {
+            val on = t.placed(l.key, st)
+            ui.text((if (on) "✓" else "") + "${Bms.short(st)} $n", 11.5f, if (on) C.GREEN_INK else C.INK, ui.mono).apply {
+                gravity = Gravity.CENTER
+                background = ui.bg(if (on) C.GREEN_SOFT else 0xFFEEF1F6.toInt(), 7)
+                maxLines = 1
+            }
+        }
+        cells.addView(cell, ui.lp(w = 0, h = ui.dp(24), weight = 1f, start = if (k == 0) 0 else 5))
+    }
+    box.addView(cells, ui.lp(top = 7))
+    box.contentDescription = l.name
+    ui.tap(box, 16) { onClick() }
+    return box
+}
+
 private fun MainActivity.lineRow(t: BSplit, l: BLine, done: Boolean, only: String?, onClick: () -> Unit): View {
     val r = ui.row()
     r.background = ui.bg(C.CARD, 16, C.LINE, 1)
@@ -349,11 +430,13 @@ private fun MainActivity.lineRow(t: BSplit, l: BLine, done: Boolean, only: Strin
 }
 
 internal fun MainActivity.showBmsOrder(id: Int, openKey: String? = null) {
-    val t = BmsState.view?.open?.firstOrNull { it.id == id } ?: run { BmsState.page = null; go(MainActivity.Tab.HOME); return }
+    val t = BmsState.view?.open?.firstOrNull { it.id == id } ?: run { BmsState.page = null; BmsState.q = null; go(MainActivity.Tab.HOME); return }
+    if (BmsState.qOrder != id) { BmsState.q = null; BmsState.qOrder = id }
+    val leave = { BmsState.page = null; BmsState.q = null; render() }
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
     val stores = t.stores.filter { it.pieces > 0 }.joinToString(" · ") { Bms.short(it.store) }
-    val head = pageHead(t.supplier.ifEmpty { "Ordine" }, listOfNotNull(day(t.arrivedOn)?.let { "Arrivato $it" }, "per $stores").joinToString(" · ")) { BmsState.page = null; render() }
+    val head = pageHead(t.supplier.ifEmpty { "Ordine" }, listOfNotNull(day(t.arrivedOn)?.let { "Arrivato $it" }, "per $stores").joinToString(" · ")) { leave() }
     val pr = ui.row()
     pr.addView(progress(t.lines.size - t.todo, t.lines.size), ui.lp(w = 0, weight = 1f))
     pr.addView(ui.text("${t.lines.size - t.todo} / ${t.lines.size}", 13f, C.INK, ui.bold), wrapLp().apply { marginStart = ui.dp(10) })
@@ -362,29 +445,133 @@ internal fun MainActivity.showBmsOrder(id: Int, openKey: String? = null) {
     root.addView(View(this).apply { setBackgroundColor(C.LINE) }, ui.lp(h = 1))
 
     val body = ui.col()
-    body.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(16))
-    statusLine(body)
-    if (!t.note.isNullOrEmpty()) body.addView(ui.text("Nota dell'ufficio: ${t.note}", 13f, C.AMBER_INK), ui.lp(top = 8))
+    body.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(16 + 64))
+    val list = ui.col()
+    statusLine(list)
+    if (!t.note.isNullOrEmpty()) list.addView(ui.text("Nota dell'ufficio: ${t.note}", 13f, C.AMBER_INK), ui.lp(top = 8))
     val todo = t.lines.filter { !t.done(it) }
     val done = t.lines.filter { t.done(it) }
-    if (todo.isNotEmpty()) body.addView(ui.caption("Da distribuire · ${todo.size}"), ui.lp(top = 12))
-    for (l in todo) body.addView(lineRow(t, l, false, null) { bmsItem(t.id, l.key) }, ui.lp(top = 8))
-    if (done.isNotEmpty()) body.addView(ui.caption("Fatti · ${done.size}"), ui.lp(top = 16))
-    for (l in done) body.addView(lineRow(t, l, true, null) { bmsItem(t.id, l.key) }, ui.lp(top = 8))
-    root.addView(ScrollView(this).apply { addView(body) }.keep("bms-order-$id"), ui.lp(h = 0, weight = 1f))
+    if (todo.isNotEmpty()) list.addView(ui.caption("Da distribuire · ${todo.size}"), ui.lp(top = 12))
+    for (l in todo) list.addView(orderLine(t, l, false, null) { bmsItem(t.id, l.key) }, ui.lp(top = 8))
+    if (done.isNotEmpty()) list.addView(ui.caption("Fatti · ${done.size}"), ui.lp(top = 16))
+    for (l in done) list.addView(orderLine(t, l, true, null) { bmsItem(t.id, l.key) }, ui.lp(top = 8))
+    body.addView(list)
+    // the search (2026-12-19): the lines found, the barcode's end first; the list comes back when it is closed
+    val found = ui.col()
+    found.visibility = View.GONE
+    body.addView(found)
+    fun show(q: String) {
+        val text = q.trim()
+        BmsState.q = q
+        if (text.isEmpty()) { found.visibility = View.GONE; list.visibility = View.VISIBLE; return }
+        val hits = Bms.search(t.lines, text)
+        val digits = text.all { it.isDigit() }
+        val ends = if (digits) hits.count { Bms.endsWith(it, text) } else 0
+        found.removeAllViews()
+        found.addView(ui.text(when {
+            hits.isEmpty() -> "Nessun articolo con «$text»"
+            ends > 0 -> "${hits.size} " + (if (hits.size == 1) "articolo" else "articoli") + " · il codice finisce con $text"
+            else -> "${hits.size} " + (if (hits.size == 1) "articolo" else "articoli")
+        }, 13f, C.MUTED), ui.lp(top = 12))
+        for (l in hits) found.addView(orderLine(t, l, t.done(l), if (digits) text else null) { bmsItem(t.id, l.key) }, ui.lp(top = 8))
+        list.visibility = View.GONE
+        found.visibility = View.VISIBLE
+    }
+    val scroll = ScrollView(this).apply { addView(body) }.keep("bms-order-$id")
+    val stage = FrameLayout(this)
+    stage.addView(scroll, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+    lateinit var fab: View
+    val (strip, field) = bmsSearch(BmsState.q.orEmpty(), onClose = { show(""); BmsState.q = null; fab.visibility = View.VISIBLE }, onChange = { show(it) }) {
+        // «Cerca» with one product left: its card at once
+        val hits = Bms.search(t.lines, BmsState.q.orEmpty())
+        if (hits.size == 1) bmsItem(t.id, hits[0].key)
+    }
+    fab = searchButton("Cerca un articolo: anche le ultime cifre del codice") {
+        fab.visibility = View.GONE
+        strip.visibility = View.VISIBLE
+        field.requestFocus()
+        field.post { showKeyboard(field) }
+    }
+    stage.addView(fab, FrameLayout.LayoutParams(ui.dp(Finder.SIZE), ui.dp(Finder.SIZE), Gravity.BOTTOM or Gravity.END).apply {
+        setMargins(0, 0, ui.dp(Finder.MARGIN), ui.dp(Finder.MARGIN))
+    })
+    root.addView(strip)
+    root.addView(stage, ui.lp(h = 0, weight = 1f))
+    if (BmsState.q != null) { strip.visibility = View.VISIBLE; fab.visibility = View.GONE; show(BmsState.q.orEmpty()) } else strip.visibility = View.GONE
 
     val dock = dockBar()
     dock.addView(ui.primary(if (todo.isEmpty()) "Tutto distribuito" else "Ancora ${todo.size} articoli", C.GREEN, todo.isEmpty(),
-        whyDisabled = { toast("Scansiona un articolo per vedere dove metterlo") }) { BmsState.page = null; go(MainActivity.Tab.STORES) })
-    dock.addView(ui.text("Scansiona un articolo per vedere dove metterlo", 12f, C.MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 8))
+        whyDisabled = { toast("Scansiona o cerca un articolo per vedere dove metterlo") }) { BmsState.page = null; BmsState.q = null; go(MainActivity.Tab.STORES) })
+    dock.addView(ui.text("Scansiona o cerca un articolo", 12f, C.MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 8))
     root.addView(dock)
 
     BmsState.page = { showBmsOrder(id) }
-    showFull(root, dark = false) { BmsState.page = null; render() }
+    showFull(root, dark = false) { leave() }
     restoreScrolls(root)
-    pageBack = { BmsState.page = null; render() }
+    pageBack = { leave() }
     scanHook = { raw -> bmsScan(raw, t.id); true }
+    // typing in the search: the keyboard takes the room of the bottom bar (more lines found on the short screen)
+    imeHook = { open -> dock.visibility = if (open) View.GONE else View.VISIBLE }
     if (openKey != null) main.postDelayed({ bmsItem(t.id, openKey) }, 300)
+}
+
+/**
+ * The search field of a BMS order: a strip under the header. Digits first (a barcode's last digits, the usual case),
+ * «ABC» = letters for the name; × clears and closes it. `onSearch` = the keyboard's «Cerca».
+ */
+private fun MainActivity.bmsSearch(start: String, onClose: () -> Unit, onChange: (String) -> Unit, onSearch: () -> Unit): Pair<View, EditText> {
+    val strip = ui.col()
+    strip.setBackgroundColor(C.CANVAS)
+    strip.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), 0)
+    val box = FrameLayout(this)
+    box.background = ui.bg(C.CARD, 14, C.LINE)
+    box.addView(ui.icon(Icons.SEARCH, C.MUTED, 20, 2.2f),
+        FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.START or Gravity.CENTER_VERTICAL).apply { marginStart = ui.dp(14) })
+    val digits = InputType.TYPE_CLASS_NUMBER
+    val letters = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+    val field = EditText(this).apply {
+        hint = "Ultime cifre del codice"
+        setHintTextColor(C.FAINT); setTextColor(C.INK); textSize = 16f; background = null; setSingleLine()
+        typeface = ui.mono
+        inputType = if (start.isEmpty() || start.trim().all { it.isDigit() }) digits else letters
+        imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        setPadding(0, 0, 0, 0)
+        setText(start)
+        setSelection(start.length)
+    }
+    val abc = ui.text(if (field.inputType == digits) "ABC" else "123", 12f, C.MUTED, ui.bold).apply {
+        gravity = Gravity.CENTER; background = ui.bg(C.CANVAS, 8); setPadding(ui.dp(8), 0, ui.dp(8), 0)
+        contentDescription = "Cambia tastiera"
+    }
+    ui.tap(abc, 8) {
+        val toLetters = field.inputType == digits
+        field.inputType = if (toLetters) letters else digits
+        field.hint = if (toLetters) "Nome o codice" else "Ultime cifre del codice"
+        abc.text = if (toLetters) "123" else "ABC"
+        field.setSelection(field.text.length)
+        field.requestFocus()
+        showKeyboard(field)
+    }
+    val clear = ui.icon(Icons.CLOSE, C.MUTED, 36, 2.2f).apply {
+        setPadding(ui.dp(9), ui.dp(9), ui.dp(9), ui.dp(9)); contentDescription = "Chiudi la ricerca"
+    }
+    field.setOnFocusChangeListener { _, has -> box.background = if (has) ui.bg(C.CARD, 14, C.BLUE, 2) else ui.bg(C.CARD, 14, C.LINE) }
+    field.setOnEditorActionListener { v, _, _ -> hideKeyboard(v); v.clearFocus(); focusSink(); onSearch(); true }
+    field.addTextChangedListener(object : android.text.TextWatcher {
+        override fun beforeTextChanged(x: CharSequence?, a: Int, b: Int, c: Int) {}
+        override fun onTextChanged(x: CharSequence?, a: Int, b: Int, c: Int) {}
+        override fun afterTextChanged(e: android.text.Editable?) { onChange(e?.toString().orEmpty()) }
+    })
+    ui.tap(clear, 999) { field.setText(""); hideKeyboard(field); field.clearFocus(); focusSink(); strip.visibility = View.GONE; onClose() }
+    box.addView(field, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
+        marginStart = ui.dp(44); marginEnd = ui.dp(96)
+    })
+    box.addView(abc, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, ui.dp(28), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = ui.dp(46) })
+    box.addView(clear, FrameLayout.LayoutParams(ui.dp(36), ui.dp(36), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = ui.dp(6) })
+    box.setOnClickListener { field.requestFocus(); showKeyboard(field) }
+    strip.addView(box, ui.lp(h = ui.dp(48)))
+    return strip to field
 }
 
 // ---------------------------------------------------------------- scan → where it goes
