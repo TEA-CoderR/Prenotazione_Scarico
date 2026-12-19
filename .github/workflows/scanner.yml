@@ -143,8 +143,8 @@ jobs:
             --title "Screenshots CASA&TE Test (PR #${PR})" --notes "Schermate dell'app di prova con dati finti (non sono dati veri)." \
             --prerelease --latest=false
 
-  # «fit the page to the screen» (2026-12-19): the same pages on three screen sizes, before and after, as an artifact
-  # of the run only (nothing published: the test build and «scanner-shots» of other pull requests stay as they are).
+  # «fit the page to the screen» (2026-12-19): the same pages on three screen sizes, before and after, as the pre-release
+  # «scanner-fit-shots» (its own: the test build and «scanner-shots» of other pull requests stay as they are).
   # Pull requests labelled "scanner-fit".
   fit-shots:
     needs: apk
@@ -170,8 +170,15 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: bash mobile/shots/fit.sh casate-scanner-test.apk fit-shots
-      - uses: actions/upload-artifact@v4
+      - name: Publish screenshots
         if: always()
-        with:
-          name: fit-shots
-          path: fit-shots
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          cd fit-shots && zip -q ../scanner-fit-shots.zip * && cd ..
+          gh release delete scanner-fit-shots --yes --cleanup-tag || true
+          gh release create scanner-fit-shots scanner-fit-shots.zip \
+            --target "${{ github.event.pull_request.head.sha }}" \
+            --title "Screenshots: pagine adattate allo schermo (PR #${PR})" --notes "Dati finti (non sono dati veri)." \
+            --prerelease --latest=false
