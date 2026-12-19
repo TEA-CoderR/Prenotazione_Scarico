@@ -279,6 +279,7 @@ internal fun MainActivity.showScanPage(typing: Boolean = false) {
 
 // ---------------------------------------------------------------- product card
 internal fun MainActivity.showProduct(raw: String) {
+    if (isFinishing || isDestroyed) return       // a late scan / timer after the app was closed
     val ean = Catalog.keys(raw).firstOrNull() ?: raw.trim()
     val item = catalog?.find(raw)
     val info = catalog?.info(raw)
@@ -325,7 +326,10 @@ internal fun MainActivity.showProduct(raw: String) {
                 pr.addView(ui.struck(ui.text(eur(price), 14f, C.MUTED)), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8, bottom = 3))
                 (card?.promoEnd ?: info?.promoEnd)?.takeIf { it.length >= 10 }?.let {
                     // the chip takes the room left and gives way first (2026-12-19: on a narrow screen «COLLO 6 pz» was cut)
-                    val chip = ui.chip("OFFERTA fino al ${it.substring(8, 10)}/${it.substring(5, 7)}", C.RED_INK, C.RED_SOFT, 10f).oneLine()
+                    val till = "fino al ${it.substring(8, 10)}/${it.substring(5, 7)}"
+                    val chip = ui.chip("OFFERTA $till", C.RED_INK, C.RED_SOFT, 10f).oneLine()
+                    // no room for all of it: only the date (never «OFFERTA fino al 2…»)
+                    chip.post { if ((chip.layout?.getEllipsisCount(0) ?: 0) > 0) chip.text = till.replaceFirstChar { c -> c.uppercase() } }
                     val cf = FrameLayout(this)
                     cf.addView(chip, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.BOTTOM))
                     pr.addView(cf, ui.lp(w = 0, weight = 1f, start = 8, bottom = 3))
