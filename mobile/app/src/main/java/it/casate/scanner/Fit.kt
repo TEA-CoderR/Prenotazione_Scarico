@@ -41,15 +41,29 @@ class FitFrame(ctx: Context, private val page: View) : FrameLayout(ctx) {
         tallest = max(tallest, h)
         val keyboard = h < tallest * 3 / 4
         if (Fit.enabled && w > 0 && h > 0 && !keyboard) {
-            for (k in 0 until 4) {
-                lay(w, h, s)
-                val over = overflow()
-                if (over <= 1) break
-                // the page would need h/s + over (in its own size): scale so that it fits, then measure again
-                // (a bit wider = a few lines may wrap less)
-                val next = max(MIN_SCALE, min(s, h / (h / s + over)))
-                if (next >= s - 0.002f) break
-                s = next
+            lay(w, h, s)
+            var over = overflow()
+            if (over > 1) {
+                // too tall: smaller until it fits (laid out wider, a long name may take one line less: fits sooner)…
+                var hi = s
+                for (k in 0 until 4) {
+                    hi = s
+                    s = max(MIN_SCALE, min(s - 0.005f, h / (h / s + over)))
+                    lay(w, h, s)
+                    over = overflow()
+                    if (over <= 1 || s <= MIN_SCALE) break
+                }
+                // …then the biggest size that still fits (no empty band left at the bottom)
+                if (over <= 1) {
+                    var lo = s
+                    for (k in 0 until 5) {
+                        if (hi - lo < 0.006f) break
+                        val mid = (lo + hi) / 2
+                        lay(w, h, mid)
+                        if (overflow() <= 1) lo = mid else hi = mid
+                    }
+                    s = lo
+                }
             }
         } else if (!Fit.enabled) s = 1f
         floor = s

@@ -324,12 +324,16 @@ internal fun MainActivity.showProduct(raw: String) {
                 pr.addView(ui.num(eur(promo), 26f, C.RED_INK))
                 pr.addView(ui.struck(ui.text(eur(price), 14f, C.MUTED)), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8, bottom = 3))
                 (card?.promoEnd ?: info?.promoEnd)?.takeIf { it.length >= 10 }?.let {
-                    pr.addView(ui.chip("OFFERTA fino al ${it.substring(8, 10)}/${it.substring(5, 7)}", C.RED_INK, C.RED_SOFT, 10f), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8, bottom = 3))
+                    // the chip takes the room left and gives way first (2026-12-19: on a narrow screen «COLLO 6 pz» was cut)
+                    val chip = ui.chip("OFFERTA fino al ${it.substring(8, 10)}/${it.substring(5, 7)}", C.RED_INK, C.RED_SOFT, 10f).oneLine()
+                    val cf = FrameLayout(this)
+                    cf.addView(chip, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.BOTTOM))
+                    pr.addView(cf, ui.lp(w = 0, weight = 1f, start = 8, bottom = 3))
                 }
             } else pr.addView(ui.num(eur(price), 26f, C.INK))
             // pieces per box in the empty space at the right of the price (2026-12-12)
             boxSize(ean, card)?.let { p ->
-                pr.addView(View(this), ui.lp(w = 0, weight = 1f))
+                if (pr.childCount > 0 && pr.getChildAt(pr.childCount - 1) !is FrameLayout) pr.addView(View(this), ui.lp(w = 0, weight = 1f))
                 pr.addView(packTag(p), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8, bottom = 3))
             }
             hero.addView(pr, ui.lp(top = 12))
