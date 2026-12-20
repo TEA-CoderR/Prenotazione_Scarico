@@ -724,7 +724,7 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
                 val p = Page(jpeg, read)
                 if (read.readable) { accept(p); beep(Kind.ORDER) } else failed = p
                 paintShots(); paintDock()
-                if (read.readable) main.postDelayed({ scroll.smoothScrollTo(0, rest.top - ui.dp(8)) }, 250)
+                if (read.readable) main.postDelayed({ scroll.smoothScrollTo(0, verdict.top - ui.dp(8)) }, 250)   // what was read stays on screen
             }
         }.start()
     }
