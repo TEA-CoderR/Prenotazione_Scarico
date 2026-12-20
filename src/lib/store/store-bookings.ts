@@ -1,12 +1,12 @@
 import { randomBytes } from "node:crypto";
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
 import { auditLog, booking, entity, storeOrder } from "@/db/schema";
 import { BookingError } from "@/lib/booking/errors";
 import { createBooking, getCalendar, transitionBooking } from "@/lib/booking/service";
 import { addDays, localDate } from "@/lib/time";
-import { actorOf, TZ, type ArrivalActor } from "./arrivals";
+import { actorOf, dockCodes, dockOrder, TZ, type ArrivalActor } from "./arrivals";
 
 /**
  * «Arrivi» phase 2, the store's side of the unloading bookings.
@@ -43,6 +43,8 @@ const bookSchema = z.object({
   pallets: z.number().int().min(0).max(33).default(0),
   colli: z.number().int().min(0).max(999).default(0),
   note: z.string().trim().max(300).optional(),
+  /** Other open orders that come on the same truck (same dock): one booking, one place, for all of them. */
+  also: z.array(z.number().int().positive()).max(9).default([]),
 });
 
 /** The smallest vehicle the warehouse board expects for this load (the half-day places are what limit). */
@@ -53,16 +55,14 @@ export function vehicleFor(pallets: number, colli: number): "parcel" | "van" | "
   return "semi";
 }
 
+/** An open order of the dock of `code` (store 3 books the BMS orders too, see dockCodes). */
 async function openOrder(db: Db, code: number, orderId: number) {
-  const [o] = await db
-    .select()
-    .from(storeOrder)
-    .where(and(eq(storeOrder.id, orderId), eq(storeOrder.entityCode, code)));
-  if (!o) throw new BookingError("NOT_FOUND", "Ordine non trovato");
+  const o = await dockOrder(db, code, orderId);
   if (!o.isOpen) throw new BookingError("CONFLICT", "Questo ordine è già chiuso");
   return o;
 }
 
+/** Cancels a live booking; every order that shared it (one truck, several orders) loses it. */
 async function cancelLive(db: Db, bookingId: number | null, note: string, now: Date) {
   if (!bookingId) return false;
   const [b] = await db.select({ status: booking.status }).from(booking).where(eq(booking.id, bookingId));
@@ -70,46 +70,63 @@ async function cancelLive(db: Db, bookingId: number | null, note: string, now: D
   if (b.status === "arrived" || b.status === "unloading") throw new BookingError("CONFLICT", "Il camion è già arrivato: registra l'arrivo");
   if (b.status !== "requested" && b.status !== "confirmed") return false;
   await transitionBooking(db, { bookingId, to: "cancelled", actor: { type: "system" }, note }, now);
+  await db.update(storeOrder).set({ bookingId: null, updatedAt: now }).where(eq(storeOrder.bookingId, bookingId));
   return true;
 }
 
-/** Books (or moves) the unloading of an order: date + morning / afternoon. → the booking. */
+/**
+ * Books (or moves) the unloading of an order: date + morning / afternoon. → the booking. `also` = other orders
+ * coming on the same truck: they share the one booking (one place on the dock), and its order number lists them all.
+ */
 export async function bookArrival(db: Db, who: ArrivalActor, code: number, orderId: number, raw: unknown, now = new Date()) {
   const actor = await actorOf(db, who, code);
   const parsed = bookSchema.safeParse(raw);
   if (!parsed.success) throw new BookingError("VALIDATION", z.prettifyError(parsed.error));
   const v = parsed.data;
   const o = await openOrder(db, code, orderId);
+  const others = [];
+  for (const id of new Set(v.also.filter((id) => id !== orderId))) others.push(await openOrder(db, code, id));
+  const all = [o, ...others];
   const [st] = await db.select({ name: entity.name }).from(entity).where(eq(entity.code, code));
   const by = `${st?.name ?? code} · ${actor.label}`;
-  const moved = await cancelLive(db, o.bookingId, `Spostato dal negozio · ${actor.label}`, now);
+  const old = [...new Set(all.map((x) => x.bookingId).filter((x): x is number => x != null))];
+  // a truck already at the dock cannot be moved (checked before the new booking is made)
+  if (old.length) {
+    const live = await db.select({ status: booking.status }).from(booking).where(inArray(booking.id, old));
+    if (live.some((b) => b.status === "arrived" || b.status === "unloading")) throw new BookingError("CONFLICT", "Il camion è già arrivato: registra l'arrivo");
+  }
+  const colli = v.colli || Math.round(all.reduce((s, x) => s + (x.boxes || 0), 0));
   const created = await createBooking(
     db,
     {
-      entityCode: code,
+      // the first order's store: BMS and SAN FILIPPO share the dock, so the places are the same
+      entityCode: o.entityCode,
       date: v.date,
       slot: v.slot,
       vehicleType: vehicleFor(v.pallets, v.colli),
       pallets: v.pallets,
       // Not known yet on the phone: one parcel, so the board shows the delivery (the places are what limit).
-      parcels: v.colli || (v.pallets ? 0 : 1),
+      parcels: Math.min(999, colli || (v.pallets ? 0 : 1)),
       carrierName: o.supplier,
       contactEmail: "",
       supplier: o.supplier,
-      orderNo: o.orderNo ?? o.extId,
+      orderNo: all.map((x) => x.orderNo ?? x.extId).join(", ").slice(0, 60),
       notes: [`Prenotato dal negozio · ${actor.label}`, v.note].filter(Boolean).join(" · "),
       lang: "it",
     },
     { now, staff: { by: `Negozio ${by}` } },
   );
-  await db.update(storeOrder).set({ bookingId: created.id, updatedAt: now }).where(eq(storeOrder.id, o.id));
+  // the new place is taken: only now the old one is let go (a refused move keeps the booking it had)
+  let moved = false;
+  for (const bid of old) moved = (await cancelLive(db, bid, `Spostato dal negozio · ${actor.label}`, now)) || moved;
+  await db.update(storeOrder).set({ bookingId: created.id, updatedAt: now }).where(inArray(storeOrder.id, all.map((x) => x.id)));
   await db.insert(auditLog).values({
     userId: actor.userId,
     action: moved ? "store.booking_moved" : "store.booking",
     target: `store_order:${o.id}`,
-    details: { store: code, booking: created.id, code: created.code, date: v.date, slot: v.slot, supplier: o.supplier, by: actor.label },
+    details: { store: code, booking: created.id, code: created.code, date: v.date, slot: v.slot, supplier: o.supplier, by: actor.label, orders: all.map((x) => x.id) },
   });
-  return { id: created.id, code: created.code, date: v.date, slot: v.slot, moved };
+  return { id: created.id, code: created.code, date: v.date, slot: v.slot, moved, orders: all.map((x) => x.id) };
 }
 
 /** Cancels the store's booking of an order (the order stays). */
@@ -118,7 +135,8 @@ export async function cancelArrivalBooking(db: Db, who: ArrivalActor, code: numb
   const o = await openOrder(db, code, orderId);
   if (!o.bookingId) throw new BookingError("NOT_FOUND", "Questo ordine non ha una prenotazione");
   await cancelLive(db, o.bookingId, `Annullato dal negozio · ${actor.label}`, now);
-  await db.update(storeOrder).set({ bookingId: null, updatedAt: now }).where(eq(storeOrder.id, o.id));
+  // a booking that was already over: the orders that shared it let go of it too
+  await db.update(storeOrder).set({ bookingId: null, updatedAt: now }).where(eq(storeOrder.bookingId, o.bookingId));
   await db.insert(auditLog).values({
     userId: actor.userId,
     action: "store.booking_cancelled",
@@ -134,6 +152,8 @@ const manualSchema = z.object({
   colli: z.number().int().min(0).max(5000).default(0),
   amount: z.number().finite().min(0).max(100_000).optional(),
   note: z.string().trim().max(300).optional(),
+  /** For a store of the same dock (store 3 adds a BMS delivery: 0); default the store itself. */
+  entityCode: z.number().int().min(0).max(9999).optional(),
 });
 
 /** Adds an order the program does not know (phone order, unexpected delivery). → {id} */
@@ -142,6 +162,10 @@ export async function addManualOrder(db: Db, who: ArrivalActor, code: number, ra
   const parsed = manualSchema.safeParse(raw);
   if (!parsed.success) throw new BookingError("VALIDATION", z.prettifyError(parsed.error));
   const v = parsed.data;
+  if (v.entityCode != null && v.entityCode !== code) {
+    if (!(await dockCodes(db, code)).includes(v.entityCode)) throw new BookingError("FORBIDDEN", "Questo negozio non riceve per quel negozio");
+    code = v.entityCode;
+  }
   // The same supplier and order number twice (double tap, two people): one order.
   const since = new Date(now.getTime() - 30 * 86_400_000);
   const [dup] = await db
