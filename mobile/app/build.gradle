@@ -55,6 +55,9 @@ android {
 }
 
 dependencies {
+    // reads the delivery note on the scanner before a delivery is confirmed (2026-12-20, Ocr.kt): the model is inside
+    // the app (no Internet, no Google Play needed)
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
     testImplementation 'junit:junit:4.13.2'
     // the real org.json (android.jar only has stubs that throw in unit tests)
     testImplementation 'org.json:json:20240303'

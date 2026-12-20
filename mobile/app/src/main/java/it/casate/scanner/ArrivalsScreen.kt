@@ -78,8 +78,11 @@ internal fun MainActivity.arrivalActions(o: AOrder) {
     if (!o.isOpen) return
     val sub = listOfNotNull(o.orderNo?.let { "Ordine $it" }, o.booking?.let { "Scarico " + Arrivals.bookingText(it) } ?: "Scarico da prenotare").joinToString(" · ")
     val opts = mutableListOf(
-        Opt(if (o.booking != null) "Sposta scarico" else "Prenota scarico", icon = Icons.CALENDAR, tone = C.TEAL, soft = C.TEAL_SOFT) { showBookArrival(o) },
-        Opt("Registra arrivo", icon = Icons.CHECK, tone = C.GREEN_INK, soft = C.GREEN_SOFT) { showRegisterArrival(o) },
+        // the quick pages of 2026-12-20 (DockScreen.kt): the days at a glance; the camera first, the note read by the scanner
+        Opt(if (o.booking != null) "Sposta scarico" else "Prenota scarico", icon = Icons.CALENDAR, tone = C.TEAL, soft = C.TEAL_SOFT) {
+            showBookDay(o.supplier, listOf(o) + arrivals?.open.orEmpty().filter { it.id != o.id && o.booking != null && it.booking?.id == o.booking.id })
+        },
+        Opt("Merce arrivata", icon = Icons.CAMERA, tone = C.GREEN_INK, soft = C.GREEN_SOFT) { showReceive(o, autoCamera = true) },
     )
     if (o.booking != null) opts += Opt("Annulla prenotazione", icon = Icons.CLOSE, tone = C.RED_INK, soft = C.RED_SOFT, danger = true) {
         ui.ask("Annullare la prenotazione?", "${o.supplier} · " + Arrivals.bookingText(o.booking), "Annulla prenotazione", C.RED, Icons.CLOSE, "Indietro") {
@@ -206,7 +209,7 @@ internal fun MainActivity.showBookArrival(o: AOrder) {
  * (green = places, red = full); weekends, holidays and the past are faded. Arrows / swipe slide between the
  * months; picking a day slides up Mattina / Pomeriggio with the places left.
  */
-private class MonthCalendar(private val a: MainActivity, private val days: List<CalDay>, start: String?,
+internal class MonthCalendar(private val a: MainActivity, private val days: List<CalDay>, start: String?,
                             private val onPick: (String?, String?) -> Unit) {
     private val ui = a.ui
     private val byDate = days.associateBy { it.date }

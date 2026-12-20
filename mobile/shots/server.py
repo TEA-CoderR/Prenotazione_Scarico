@@ -251,17 +251,23 @@ GI_FACCO = goods_in(day(-1), ["FT 2291"], "diff", [
 
 
 def arrivals():
-    def o(i, sup, exp, status, late=False, boxes=12, n=8, is_open=True, rec=None, booking=None, manual=False, no=None, gi=None):
+    def o(i, sup, exp, status, late=False, boxes=12, n=8, is_open=True, rec=None, booking=None, manual=False, no=None, gi=None, ent=3):
         return {"id": i, "supplier": sup, "orderedOn": day(-5), "expected": exp, "status": status, "isOpen": is_open, "late": late, "boxes": boxes,
                 "lines": [{} for _ in range(n)], "note": None, "receipts": [rec] if rec else [], "booking": booking, "manual": manual, "orderNo": no,
-                "goodsIn": gi}
+                "goodsIn": gi, "entityCode": ent, "store": "BMS" if ent == 0 else "SAN FILIPPO"}
 
     def missing(oid, sup, no, gi):
         ls = [dict(x, missing=x["ordered"] - x["got"]) for x in gi["lines"] if x["got"] < x["ordered"]]
         return {"id": oid, "supplier": sup, "orderedOn": day(-8), "orderNo": no, "on": gi["on"], "invoices": gi["invoices"], "lines": ls}
-    bk = {"date": day(0), "slot": "am", "time": "09:00", "endTime": "13:00", "status": "confirmed"}
-    return {"today": TODAY.isoformat(), "receivers": ["Ronaldo", "Lucas", "Barbara", "Dimitra"], "suppliers": ["DOPLA", "FACCO", "MELONI", "NEW GREEN"],
-            "open": [o(1, "MELONI", day(0), "shipped", boxes=12, n=8, booking=bk, no="SF-0312-3F9A"), o(2, "BMS", day(0), "confirmed", boxes=30, n=21),
+    bk = {"date": day(0), "slot": "am", "time": "09:00", "endTime": "13:00", "status": "confirmed", "id": 41, "code": "P-4790", "pallets": 2}
+    bk2 = {"date": day(0), "slot": "pm", "time": "13:00", "endTime": "18:00", "status": "confirmed", "id": 42, "code": "P-4801", "pallets": 0}
+    return {"today": TODAY.isoformat(), "receivers": ["Ronaldo", "Lucas", "Barbara", "Dimitra"],
+            "suppliers": ["COLOMBO SRL", "COLZANI BIS", "DOPLA", "FACCO", "MELONI", "NEW GREEN", "ZAMBETTI"],
+            "dock": [{"code": 3, "name": "SAN FILIPPO"}, {"code": 0, "name": "BMS"}],
+            # one truck, two orders: BMS (same dock as SAN FILIPPO) and the store's own (2026-12-20)
+            "open": [o(9, "COLZANI S.P.A", day(1), "confirmed", boxes=38, n=12, no="1612", ent=0), o(10, "COLZANI S.P.A", day(1), "confirmed", boxes=6, n=3, no="1712"),
+                     o(11, "MERCURY", day(0), "shipped", boxes=12, n=5, booking=bk2, ent=0, no="0912"),
+                     o(1, "MELONI", day(0), "shipped", boxes=12, n=8, booking=bk, no="SF-0312-3F9A"), o(2, "BMS", day(0), "confirmed", boxes=30, n=21),
                      o(3, "SAPI", day(-2), "confirmed", late=True, boxes=6, n=4), o(4, "DETERGROUP", day(2), "ordered", boxes=9, n=6),
                      o(7, "NEW GREEN", None, "ordered", boxes=0, n=0, manual=True, no="13391")],
             "recent": [o(5, "MELONI", day(-6), "delivered", is_open=False, rec={"result": "full", "byName": "Giulia", "at": iso(NOW - timedelta(days=6))},
@@ -308,6 +314,12 @@ class H(BaseHTTPRequestHandler):
 
     def route(self):
         p = self.path.split("?")[0]
+        if self.command == "POST" and p.startswith("/api/scanner/arrivals/"):
+            if p.endswith("/booking"):
+                return self.send({"id": 77, "code": "P-4821", "date": day(1), "slot": "am", "moved": False, "orders": [9, 10]})
+            if p.endswith("/manual"):
+                return self.send({"id": 99, "extId": "NEG-3-TEST"})
+            return self.send({"id": 501, "result": "full", "repeated": False})
         if p == "/api/scanner/pair":
             if getattr(self, "body", b"").find(b'"GESTIONE"') >= 0:
                 # a manager scanner: switches between the stores and BMS, no store chosen yet

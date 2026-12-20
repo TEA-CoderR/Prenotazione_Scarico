@@ -23,6 +23,20 @@ start --es page orders;     shot 02-ordini
 start --es page orders --es open arrived;    shot 02b-ordini-arrivati 6
 start --es page orders --es open notarrived; shot 02c-ordini-non-arrivati 6
 start --es page orders --es open goodsin;    shot 02d-ordine-caricato-mancano 6
+# «Prenota scarico» / «Merce arrivata» (2026-12-20): the two buttons on Oggi · who is on the phone · the days · booked ·
+# who arrived · a note drawn on the emulator and read by the real text recognition (sharp, blurred, «Bolla rovinata» after 3)
+start --es page dockbook;   sleep 3; adb shell input text COL; shot 20b-prenota-cerca 3
+start --es page dockday --es open pick; shot 20c-prenota-giorni 6
+start --es page dockbooked; shot 20d-prenotato 5
+start --es page dockreceive; shot 21a-merce-arrivata 5
+start --es page dockbolla --es open ok;   shot 21b-bolla-leggibile 14
+start --es page dockbolla --es open bad;  shot 21c-bolla-non-leggibile 14
+start --es page dockbolla --es open bad3; shot 21d-bolla-rovinata-3-tentativi 32
+adb shell wm size 1080x2160; adb shell wm density 480
+start --es page home;       shot 20a-oggi-tc22 6
+start --es page dockday --es open pick; shot 20e-prenota-giorni-tc22 6
+start --es page dockbolla --es open ok;   shot 21e-bolla-leggibile-tc22 14
+adb shell wm size reset; adb shell wm density reset
 # a newer app on the platform (2026-12-19): the banner is on Oggi, no longer on DETERSIVI
 start --es page home --es update 1.0.999;  shot 01i-oggi-nuova-versione
 start --es page det --es update 1.0.999;   shot 03c-detersivi-nuova-versione
