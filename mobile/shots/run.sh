@@ -111,6 +111,9 @@ start --es page newtr --es scan 8000000000017,8003670000015,8000000000017; shot 
 adb shell wm size 1080x2160; adb shell wm density 480
 start --es page newtr --es scan 8003670000015; shot 13n-nuovo-schermo-tc22 7
 start --es page newtr --es scan 8000000000017; shot 13o-nuovo-schermo-tc22-collo 7
+# pages fitted to the shorter screen (2026-12-19): the item card of DETERSIVI and the product card, the same layout a bit smaller
+start --es page det --es scan 8000000000017; shot 04n-ordinabile-schermo-tc22 6
+start --es page home --es scan 8000000000017; shot 01j-scheda-schermo-tc22 6
 # «Colli» (2026-12-19): by the box, also on the short screen
 start --es page newtr --es box 1 --es scan 8000000000017; shot 13u-nuovo-a-colli-tc22 7
 adb shell wm size reset; adb shell wm density reset

@@ -279,6 +279,7 @@ internal fun MainActivity.showScanPage(typing: Boolean = false) {
 
 // ---------------------------------------------------------------- product card
 internal fun MainActivity.showProduct(raw: String) {
+    if (isFinishing || isDestroyed) return       // a late scan / timer after the app was closed
     val ean = Catalog.keys(raw).firstOrNull() ?: raw.trim()
     val item = catalog?.find(raw)
     val info = catalog?.info(raw)
@@ -288,6 +289,8 @@ internal fun MainActivity.showProduct(raw: String) {
     val body = ui.col()
     body.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(24))
     root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
+    // on one screen down to the stock of the stores (the rest by scrolling, 2026-12-19)
+    var stockCard: View? = null
 
     fun paint(card: ProductCard?, state: String) {
         body.removeAllViews()
@@ -298,18 +301,15 @@ internal fun MainActivity.showProduct(raw: String) {
         val hr = ui.row(Gravity.TOP)
         hr.addView(ui.photo(ean, name, 96, C.MUTED), ui.fixed(96, 96))
         val ht = ui.col()
-        card?.dept?.ifEmpty { null }?.let {
-            ht.addView(ui.text(it.uppercase(), 11f, C.BLUE_INK, ui.bold).apply { letterSpacing = 0.06f }.oneLine())
-        }
+        // department · supplier on the small blue line above the name, as on «Nuovo trasferimento» (2026-12-19, the
+        // store: the «FORNITORE» row under the barcode spoilt the card and cut the name in half): up to two lines, whole
+        val supplier = card?.supplier?.trim()?.ifEmpty { null }?.let { shortSupplier(it) }
+        val kicker = listOfNotNull(card?.dept?.ifEmpty { null }, supplier).joinToString(" · ")
+        if (kicker.isNotEmpty()) ht.addView(ui.text(kicker.uppercase(), 11f, C.BLUE_INK, ui.bold).apply { letterSpacing = 0.06f }.lines(2))
         ht.addView(ui.text(name, 18f, C.INK, ui.bold).lines(3), ui.lp(top = 2))
         ht.addView(ui.codeText(ean), ui.lp(top = 4))
-        // supplier (every scanner) and purchase price (manager scanners only, violet like «⇄ GESTIONE») in the empty
-        // space at the right of the photo, under the barcode (2026-12-18): the card keeps its height for a one-line name
-        val facts = listOfNotNull(
-            card?.supplier?.trim()?.ifEmpty { null }?.let { Triple("FORNITORE", it, C.FAINT) },
-            card?.cost?.takeIf { isManager }?.let { Triple("ACQUISTO", costText(it), C.VIOLET) },
-        )
-        for ((k, f) in facts.withIndex()) ht.addView(factRow(f.first, f.second, f.third), ui.lp(top = if (k == 0) 6 else 2))
+        // purchase price (manager scanners only, violet like «⇄ GESTIONE») under the barcode (2026-12-18)
+        card?.cost?.takeIf { isManager }?.let { ht.addView(factRow("ACQUISTO", costText(it), C.VIOLET), ui.lp(top = 6)) }
         hr.addView(ht, ui.lp(w = 0, weight = 1f, start = 14))
         hero.addView(hr)
         // price
@@ -321,12 +321,19 @@ internal fun MainActivity.showProduct(raw: String) {
                 pr.addView(ui.num(eur(promo), 26f, C.RED_INK))
                 pr.addView(ui.struck(ui.text(eur(price), 14f, C.MUTED)), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8, bottom = 3))
                 (card?.promoEnd ?: info?.promoEnd)?.takeIf { it.length >= 10 }?.let {
-                    pr.addView(ui.chip("OFFERTA fino al ${it.substring(8, 10)}/${it.substring(5, 7)}", C.RED_INK, C.RED_SOFT, 10f), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8, bottom = 3))
+                    // the chip takes the room left and gives way first (2026-12-19: on a narrow screen «COLLO 6 pz» was cut)
+                    val till = "fino al ${it.substring(8, 10)}/${it.substring(5, 7)}"
+                    val chip = ui.chip("OFFERTA $till", C.RED_INK, C.RED_SOFT, 10f).oneLine()
+                    // no room for all of it: only the date (never «OFFERTA fino al 2…»)
+                    chip.post { if ((chip.layout?.getEllipsisCount(0) ?: 0) > 0) chip.text = till.replaceFirstChar { c -> c.uppercase() } }
+                    val cf = FrameLayout(this)
+                    cf.addView(chip, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.BOTTOM))
+                    pr.addView(cf, ui.lp(w = 0, weight = 1f, start = 8, bottom = 3))
                 }
             } else pr.addView(ui.num(eur(price), 26f, C.INK))
             // pieces per box in the empty space at the right of the price (2026-12-12)
             boxSize(ean, card)?.let { p ->
-                pr.addView(View(this), ui.lp(w = 0, weight = 1f))
+                if (pr.childCount > 0 && pr.getChildAt(pr.childCount - 1) !is FrameLayout) pr.addView(View(this), ui.lp(w = 0, weight = 1f))
                 pr.addView(packTag(p), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8, bottom = 3))
             }
             hero.addView(pr, ui.lp(top = 12))
@@ -348,6 +355,7 @@ internal fun MainActivity.showProduct(raw: String) {
         (card?.dataDate ?: catalog?.dataDate)?.takeIf { it.length == 10 }?.let { h.addView(ui.text("dati del ${it.substring(8, 10)}/${it.substring(5, 7)}", 12f, C.FAINT)) }
         body.addView(h, ui.lp(top = 18))
         val sc = ui.card(20)
+        stockCard = sc
         sc.setPadding(ui.dp(14), ui.dp(4), ui.dp(14), ui.dp(4))
         if (rows.isEmpty()) sc.addView(ui.text(when (state) {
             "loading" -> "Caricamento…"
@@ -440,7 +448,7 @@ internal fun MainActivity.showProduct(raw: String) {
     }
 
     paint(null, "loading")
-    showFull(root, dark = false) { render() }        // the page underneath (Oggi, Ordini, Ufficio…)
+    showFull(fitted(root) { stockCard }, dark = false) { render() }        // the page underneath (Oggi, Ordini, Ufficio…)
     beep(if (item != null) Kind.ORDER else Kind.UNKNOWN)
     // another scan on this page: the next product
     scanHook = { r -> showProduct(r); true }
@@ -455,7 +463,7 @@ internal fun MainActivity.showProduct(raw: String) {
     }
 }
 
-/** «FORNITORE  GD PETSHOP SRL»: a small label (fixed width, so the values line up) and the value on one line. */
+/** «ACQUISTO  € 5,00»: a small label (fixed width, so the values line up) and the value on one line. */
 private fun MainActivity.factRow(label: String, value: String, labelColor: Int): View {
     val r = ui.row(Gravity.CENTER_VERTICAL)
     r.addView(ui.text(label, 9.5f, labelColor, ui.bold).apply { letterSpacing = 0.07f }.oneLine(), ui.lp(w = ui.dp(64)))

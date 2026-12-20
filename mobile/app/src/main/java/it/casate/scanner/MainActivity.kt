@@ -843,11 +843,12 @@ class MainActivity : Activity() {
     // ================================================================== sound
     internal fun beep(k: Kind) {
         val g = tones ?: return
-        when (k) {
+        // the page closing at that moment (tones already released) must not close the app
+        runCatching { when (k) {
             Kind.ORDER -> g.startTone(ToneGenerator.TONE_PROP_ACK, 120)
             Kind.SUBSTITUTE, Kind.NOT_AVAILABLE, Kind.URGENT_ONLY -> g.startTone(ToneGenerator.TONE_PROP_BEEP2, 220)
             else -> { g.startTone(ToneGenerator.TONE_SUP_ERROR, 380); vibrate() }
-        }
+        } }
     }
 
     @Suppress("DEPRECATION")

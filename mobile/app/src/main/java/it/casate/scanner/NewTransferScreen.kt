@@ -474,7 +474,7 @@ private fun MainActivity.showAlloc(ean: String, card: ProductCard?, old: NLine?,
     val hr = ui.row(Gravity.TOP)
     hr.addView(ui.photo(ean, name, 80, C.MUTED), ui.fixed(80, 80))
     val ht = ui.col()
-    listOfNotNull(card?.dept?.ifEmpty { null }, card?.supplier?.ifEmpty { null }).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
+    listOfNotNull(card?.dept?.ifEmpty { null }, card?.supplier?.ifEmpty { null }?.let { shortSupplier(it) }).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
         ht.addView(ui.text(it.uppercase(), 11f, C.BLUE_INK, ui.bold).apply { letterSpacing = 0.06f }.oneLine())
     }
     ht.addView(ui.text(name, 18f, C.INK, ui.bold).lines(3), ui.lp(top = 2))
@@ -641,7 +641,7 @@ private fun MainActivity.showAlloc(ean: String, card: ProductCard?, old: NLine?,
     bottom.addView(ui.primary("Fatto", C.VIOLET, icon = Icons.CHECK) { back() })
     root.addView(bottom)
 
-    showFull(root, dark = false) { back() }
+    showFull(fitted(root), dark = false) { back() }     // every store on the screen, also on a shorter one (Fit.kt)
     scanHook = { raw -> newTransferScan(raw); true }
 }
 

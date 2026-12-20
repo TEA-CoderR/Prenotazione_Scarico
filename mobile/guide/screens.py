@@ -712,8 +712,9 @@ SCREENS["guide_out"] = (
     '<div class="btn" data-mk="4" style="flex:1">➤ Chiedi di riprenderlo</div></div>'
 )
 
-# 2026-12-18 · «Scheda prodotto»: the supplier under the barcode (every scanner) and the purchase price (manager scanners)
-def _pcard(facts, manager=False):
+# «Scheda prodotto»: the supplier next to the department, in blue, without «S.R.L.» (2026-12-19; under the barcode
+# on 2026-12-18) and the purchase price under the barcode (manager scanners)
+def _pcard(facts, manager=False, supplier="GD PETSHOP"):
     rows = "".join(
         f'<div data-mk="{m}" style="display:flex;align-items:center;gap:6px;margin-top:{6 if k == 0 else 2}px;white-space:nowrap">'
         f'<span style="width:62px;flex:none;font-weight:700;font-size:9.5px;letter-spacing:.07em;color:{col}">{lbl}</span>'
@@ -737,7 +738,7 @@ def _pcard(facts, manager=False):
         '<div style="margin:4px 14px 0;background:#fff;border:1px solid #E6E8EE;border-radius:22px;padding:14px">'
         '<div style="display:flex;gap:12px;align-items:flex-start"><div style="width:88px;height:88px;flex:none;border:1px solid #E6E8EE;'
         'border-radius:14px;display:grid;place-items:center;font-weight:700;font-size:20px;color:#5B6478">CP</div><div style="flex:1;min-width:0">'
-        '<div style="font-weight:700;font-size:11px;color:#1E3FCC;letter-spacing:.06em">ANIMALI</div>'
+        f'<div data-mk="1" style="font-weight:700;font-size:11px;color:#1E3FCC;letter-spacing:.06em">ANIMALI · {supplier}</div>'
         '<div style="font-weight:700;font-size:17px;margin-top:2px">CUCCIA ANIMALI 45 CM</div>'
         '<div style="font-size:13px;color:#5B6478;letter-spacing:.08em;margin-top:3px">8000619026530</div>' + rows + '</div></div>'
         '<div style="display:flex;align-items:flex-end;margin-top:12px"><span style="font-weight:700;font-size:25px">€ 9,99</span>'
@@ -749,8 +750,8 @@ def _pcard(facts, manager=False):
     )
 
 
-SCREENS["guide_product_supplier"] = _pcard([("FORNITORE", "GD PETSHOP SRL", "#8A93A6", "1")])
-SCREENS["guide_product_cost"] = _pcard([("FORNITORE", "GD PETSHOP SRL", "#8A93A6", "1"), ("ACQUISTO", "€ 5,00", "#6D28D9", "2")], manager=True)
+SCREENS["guide_product_supplier"] = _pcard([])
+SCREENS["guide_product_cost"] = _pcard([("ACQUISTO", "€ 5,00", "#6D28D9", "2")], manager=True)
 
 
 # 2026-12-19 · «Nuovo trasferimento» by the box: the switch Pezzi | Colli (or the COLLO tag), + = one box
@@ -851,7 +852,7 @@ def render(names=None):
     from playwright.sync_api import sync_playwright
     os.makedirs(OUT, exist_ok=True)
     with sync_playwright() as p:
-        b = p.chromium.launch()
+        b = p.chromium.launch(executable_path=os.environ.get("CHROME") or None)
         pg = b.new_page(viewport={"width": 360, "height": 700}, device_scale_factor=2)
         for name, html in SCREENS.items():
             if names and name not in names:

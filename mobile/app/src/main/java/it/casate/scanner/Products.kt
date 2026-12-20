@@ -56,3 +56,23 @@ object Products {
         )
     }
 }
+
+/** The company form and what follows it («S.R.L.», «S.A.S. DI …», «SOCIETA' …», «A SOCIO UNICO», «& C.»). */
+private val LEGAL = Regex("[\\s,]+(?:(?:S\\.A\\.R\\.L|S\\.C\\.A\\.R\\.L|S\\.R\\.L\\.S|S\\.R\\.L|S\\.R\\.I|S\\.RL|S\\.R\\.|S\\.P\\.A|S\\.N\\.C|S\\.A\\.S|S\\.R\\.O|S\\.L\\.U|S\\.A|S\\.L)\\.?" +
+    "|(?:SRLS|SRL|SPA|SNC|SAS|SARL|SCARL|SLU|SL|SA|SOC\\.?\\s?COOP|SOCIETA'|SOCIETÀ|LIMITED|LTD|BV|GMBH|INC|UNIPERSONALE|A SOCIO UNICO|CON SOCIO UNICO|CON UNICO SOCIO)(?![A-Z0-9'])" +
+    "|&\\s*C\\b|E\\s+C\\.|-\\s).*$")
+
+/**
+ * The supplier as the store knows it: the ERP name without the company form and the owners (2026-12-19, the store:
+ * «SACAR DISTRIBUZIONE S.A.S.DI CARDUCCI DANIELE, ANDREA & C.» showed half on the product card) → «SACAR DISTRIBUZIONE».
+ * «… DI <owner>» goes only from a long name: «PUNTO DI PARTENZA», «CERERIA DI GIORGIO» stay whole.
+ */
+fun shortSupplier(name: String): String {
+    val n = name.trim().replace(Regex("\\s+"), " ")
+    var s = n.substring(0, n.length - (LEGAL.find(n.uppercase())?.value?.length ?: 0)).trimEnd(',', '-', '.', ' ')
+    if (s.length > 24) {
+        val k = s.uppercase().indexOf(" DI ")
+        if (k >= 3) s = s.substring(0, k).trimEnd(',', '-', '.', ' ')
+    }
+    return if (s.length >= 3) s else n
+}
