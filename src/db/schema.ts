@@ -731,6 +731,8 @@ export const productInfo = pgTable("product_info", {
   pack: numeric("pack", { precision: 10, scale: 2, mode: "number" }),
   /** purchase price per piece in the ERP (PrezzoForn), shown only on manager scanners (0026); null = not published */
   cost: numeric("cost", { precision: 12, scale: 3, mode: "number" }),
+  /** the product's other barcodes in the ERP (codbarre), without leading zeros (0029); the card is found by them too */
+  alt: text("alt").array().notNull().default([]),
   salesMonth: text("sales_month"),
   updatedAt: tstz("updated_at").notNull().defaultNow(),
 });

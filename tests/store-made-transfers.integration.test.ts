@@ -33,6 +33,7 @@ const marlia = { name: "TC22 MARLIA", entityCode: 2 };
 const bms = { name: "TC22 BMS", entityCode: 0 };
 const ACE = "8000000000048";
 const DIXAN = "8000000000017";
+const ACE_PACK = "8001234567895"; // another barcode of ACE in the ERP (printed on the pack)
 
 /** Two scanners of S.FILIPPO (their own drafts). */
 async function devices(db: Db) {
@@ -63,7 +64,7 @@ describe.skipIf(!url)("store-made transfers (PostgreSQL)", () => {
       parts: 1,
       dataDate: "2026-12-11",
       rows: [
-        [ACE, "1001", "ACE CANDEGGINA 2 L", "BUCATO", "P&G", 1.99, null, null, { "3": 40, "2": 0, "0": 120 }, null, ["123", "ACE-2L"]],
+        [ACE, "1001", "ACE CANDEGGINA 2 L", "BUCATO", "P&G", 1.99, null, null, { "3": 40, "2": 0, "0": 120 }, null, ["123", "ACE-2L"], null, null, [ACE_PACK]],
         [DIXAN, "1002", "DIXAN LAV. 40 MISURINI", "BUCATO", "HENKEL", 5.49, null, null, { "3": 20 }],
       ],
     });
@@ -93,6 +94,13 @@ describe.skipIf(!url)("store-made transfers (PostgreSQL)", () => {
     expect((await transferDraft(db, marlia)).lines).toEqual([]); // another store's draft
     await clearDraft(db, filippo);
     expect((await transferDraft(db, filippo)).lines).toEqual([]);
+  });
+
+  it("a product read with one of its other barcodes goes on the line of its main barcode", async () => {
+    await setDraftLine(db, filippo, { ean: ACE_PACK, name: "ACE CANDEGGINA 2 L", alloc: { "1": 4 }, by: "Marco" }, NOW);
+    await setDraftLine(db, filippo, { ean: ACE, code: "1001", name: "ACE CANDEGGINA 2 L", alloc: { "1": 6 }, by: "Marco" }, NOW);
+    const d = await transferDraft(db, filippo);
+    expect(d.lines.map((l) => [l.ean, l.code, l.alloc, l.stock])).toEqual([[ACE, "1001", { "1": 6 }, 40]]);
   });
 
   it("registers one picked transfer per store with the DDT details; a retry writes nothing more", async () => {

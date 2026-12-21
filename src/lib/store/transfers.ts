@@ -15,6 +15,7 @@ import {
   type TransferStatus,
 } from "@/db/schema";
 import { BookingError, PG_UNIQUE_VIOLATION, pgErrorCode } from "@/lib/booking/errors";
+import { productByEan } from "@/lib/products";
 import { normEan } from "@/lib/store-lists";
 import { xlsx } from "@/lib/xlsx";
 
@@ -977,8 +978,14 @@ export async function setDraftLine(db: Db, device: ScannerDevice, raw: unknown, 
   const code = storeOf(device);
   const parsed = draftLineSchema.safeParse(raw);
   if (!parsed.success) throw new BookingError("VALIDATION", "Articolo o quantità non validi");
-  const l = parsed.data;
+  let l = parsed.data;
   if ((l.alloc[String(code)] ?? 0) > 0) throw new BookingError("VALIDATION", "Non si può trasferire allo stesso negozio");
+  // read from the pack with one of the product's other barcodes (2026-12-21): the line keeps the main one, so the
+  // stock, the DDT list and a second scan of either code all land on the same line
+  if (l.ean) {
+    const p = await productByEan(db, l.ean);
+    if (p && p.ean !== normEan(l.ean)) l = { ...l, ean: p.ean, code: l.code || p.code };
+  }
   const alloc = Object.fromEntries(Object.entries(l.alloc).filter(([s, n]) => n > 0 && s !== String(code)));
   return db.transaction(async (tx) => {
     let d = await draftFor(tx, device, l.draft, true);
