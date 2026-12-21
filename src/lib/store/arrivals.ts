@@ -5,9 +5,12 @@ import {
   appUser,
   auditLog,
   booking,
+  entity,
   storeOrder,
   storeReceipt,
+  storeReceiptPage,
   storeReceiver,
+  type BollaCheck,
   type GoodsIn,
   type ReceiptResult,
   type StoreOrderLine,
@@ -284,6 +287,7 @@ export async function receiptsAfter(db: Db, after: number, limit = 200) {
       colli: storeReceipt.colli,
       amount: storeReceipt.docAmount,
       hasPhoto: sql<boolean>`${storeReceipt.photo} is not null`,
+      bolla: storeReceipt.bolla,
       device: storeReceipt.device,
       manual: storeOrder.manual,
       orderNo: storeOrder.orderNo,
@@ -294,10 +298,33 @@ export async function receiptsAfter(db: Db, after: number, limit = 200) {
     .where(gt(storeReceipt.id, Math.max(0, after)))
     .orderBy(asc(storeReceipt.id))
     .limit(Math.min(500, Math.max(1, limit)));
-  return { receipts: rows, next: rows.length ? rows[rows.length - 1].id : Math.max(0, after) };
+  return { receipts: rows.map((r) => ({ ...r, bolla: bollaSummary(r.bolla) })), next: rows.length ? rows[rows.length - 1].id : Math.max(0, after) };
 }
 
 // ------------------------------------------------------------------ the store
+
+/**
+ * The stores that unload at the same dock as `code` (the entities of its site), `code` first. SAN FILIPPO (3) and
+ * BMS (0) share one dock (site BMS-SFILIPPO): store 3 books and receives the BMS orders too (user 2026-12-20:
+ * «三号店有点特殊，因为是和BMS一块，所以三号店也要管BMS订单预约卸货»). Every other store is alone.
+ */
+export async function dockCodes(db: Db, code: number): Promise<number[]> {
+  const rows = await db
+    .select({ code: entity.code })
+    .from(entity)
+    .where(sql`${entity.siteId} = (select site_id from entity where code = ${code})`);
+  return [code, ...rows.map((r) => r.code).filter((c) => c !== code).sort((a, b) => a - b)];
+}
+
+/** An order of the dock of `code` (see dockCodes), or NOT_FOUND. */
+export async function dockOrder(db: Db, code: number, orderId: number) {
+  const [o] = await db
+    .select()
+    .from(storeOrder)
+    .where(and(eq(storeOrder.id, orderId), inArray(storeOrder.entityCode, await dockCodes(db, code))));
+  if (!o) throw new BookingError("NOT_FOUND", "Ordine non trovato");
+  return o;
+}
 
 function lateOf(o: { expected: string | null; isOpen: boolean; status: StoreOrderStatus }, today: string) {
   return o.isOpen && o.status !== "stuck" && !!o.expected && o.expected < today;
@@ -321,13 +348,15 @@ export async function scannerArrivals(db: Db, device: { entityCode: number | nul
 async function arrivalsOf(db: Db, code: number, now: Date) {
   const since = new Date(now.getTime() - RECENT_DAYS * 86_400_000);
   const sinceDay = localDate(since, TZ);
-  const recentIds = db.selectDistinct({ id: storeReceipt.orderId }).from(storeReceipt).where(and(eq(storeReceipt.entityCode, code), gte(storeReceipt.createdAt, since)));
+  const codes = await dockCodes(db, code);
+  const names = new Map((await db.select({ code: entity.code, name: entity.name }).from(entity).where(inArray(entity.code, codes))).map((e) => [e.code, e.name]));
+  const recentIds = db.selectDistinct({ id: storeReceipt.orderId }).from(storeReceipt).where(and(inArray(storeReceipt.entityCode, codes), gte(storeReceipt.createdAt, since)));
   const orders = await db
     .select()
     .from(storeOrder)
     .where(
       and(
-        eq(storeOrder.entityCode, code),
+        inArray(storeOrder.entityCode, codes),
         or(eq(storeOrder.isOpen, true), inArray(storeOrder.id, recentIds), sql`(${storeOrder.goodsIn}->>'on') >= ${sinceDay}`),
       ),
     )
@@ -349,6 +378,7 @@ async function arrivalsOf(db: Db, code: number, now: Date) {
           colli: storeReceipt.colli,
           docAmount: storeReceipt.docAmount,
           hasPhoto: sql<boolean>`${storeReceipt.photo} is not null`,
+          bolla: storeReceipt.bolla,
         })
         .from(storeReceipt)
         .where(
@@ -374,6 +404,9 @@ async function arrivalsOf(db: Db, code: number, now: Date) {
   const today = localDate(now, TZ);
   const view = orders.map((o) => ({
     id: o.id,
+    /** The store the order is for: another store of the same dock (BMS at SAN FILIPPO) is shown with its name. */
+    entityCode: o.entityCode,
+    store: names.get(o.entityCode) ?? String(o.entityCode),
     supplier: o.supplier,
     orderedOn: o.orderedOn,
     expected: o.expected,
@@ -404,10 +437,13 @@ async function arrivalsOf(db: Db, code: number, now: Date) {
         colli: r.colli,
         amount: r.docAmount,
         hasPhoto: r.hasPhoto,
+        bolla: bollaSummary(r.bolla),
       })),
   }));
   return {
     today,
+    /** The stores of this dock (more than one at SAN FILIPPO: 3 and BMS 0). */
+    dock: codes.map((c) => ({ code: c, name: names.get(c) ?? String(c) })),
     receivers: await receiversOf(db, code),
     open: view.filter((o) => o.isOpen),
     recent: view.filter((o) => o.receipts.some((r) => r.at >= since)),
@@ -424,7 +460,7 @@ export async function arrivalsCount(db: Db, code: number, now = new Date()) {
   const rows = await db
     .select({ expected: storeOrder.expected, isOpen: storeOrder.isOpen, status: storeOrder.status })
     .from(storeOrder)
-    .where(and(eq(storeOrder.entityCode, code), eq(storeOrder.isOpen, true)));
+    .where(and(inArray(storeOrder.entityCode, await dockCodes(db, code)), eq(storeOrder.isOpen, true)));
   const today = localDate(now, TZ);
   return { open: rows.length, late: rows.filter((o) => lateOf(o, today)).length, refused: rows.filter((o) => o.status === "stuck").length };
 }
@@ -467,15 +503,42 @@ export async function receiversOf(db: Db, code: number) {
   return rows.map((r) => r.name);
 }
 
-/** The photo of a receipt's delivery note (JPEG), or null. `code` limits it to one store (null = any, for the office). */
-export async function receiptPhoto(db: Db, id: number, code: number | null) {
+/**
+ * The photo of a receipt's delivery note (JPEG), or null: page 1 (default) or a later page. `code` limits it to the
+ * stores of one dock (null = any, for the office).
+ */
+export async function receiptPhoto(db: Db, id: number, code: number | null, page = 1) {
   const [r] = await db
     .select({ photo: storeReceipt.photo, entityCode: storeReceipt.entityCode })
     .from(storeReceipt)
     .where(eq(storeReceipt.id, id));
-  if (!r || (code != null && r.entityCode !== code)) return null;
-  return r.photo ?? null;
+  if (!r || (code != null && !(await dockCodes(db, code)).includes(r.entityCode))) return null;
+  if (page <= 1) return r.photo ?? null;
+  const [p] = await db
+    .select({ photo: storeReceiptPage.photo })
+    .from(storeReceiptPage)
+    .where(and(eq(storeReceiptPage.receiptId, id), eq(storeReceiptPage.page, page)));
+  return p?.photo ?? null;
 }
+
+/** What the office and the store see of the bolla check (not the text read). */
+export function bollaSummary(b: BollaCheck | null | undefined) {
+  if (!b) return null;
+  return { readable: b.readable, damaged: b.damaged, tries: b.tries, ddtNo: b.ddtNo, ddtDate: b.ddtDate, supplierMatch: b.supplierMatch, pages: b.pages };
+}
+
+export const MAX_PAGES = 3;
+const bollaSchema = z.object({
+  readable: z.boolean(),
+  damaged: z.boolean().default(false),
+  tries: z.number().int().min(1).max(50),
+  lines: z.number().int().min(0).max(5000),
+  chars: z.number().int().min(0).max(200_000),
+  ddtNo: z.string().trim().max(40).nullable().default(null),
+  ddtDate: z.string().trim().max(20).nullable().default(null),
+  supplierMatch: z.boolean().nullable().default(null),
+  text: z.string().max(8000).default(""),
+});
 
 const receiptSchema = z
   .object({
@@ -495,9 +558,18 @@ const receiptSchema = z
     amount: z.number().finite().min(0).max(1_000_000).optional(),
     /** Photo of the delivery note (base64 JPEG): required unless the goods were refused. */
     photo: photoSchema.optional(),
+    /** The pages after the first (base64 JPEG), at most MAX_PAGES - 1. */
+    pages: z.array(photoSchema).max(MAX_PAGES - 1).default([]),
+    /** What the scanner read on the note (the web app sends none). */
+    bolla: bollaSchema.optional(),
   })
   .superRefine((v, ctx) => {
     if (v.result !== "refused" && !v.photo) ctx.addIssue({ code: "custom", message: "Fai la foto della bolla", path: ["photo"] });
+    if (v.pages.length && !v.photo) ctx.addIssue({ code: "custom", message: "Manca la prima pagina della bolla", path: ["photo"] });
+    // the scanner lets a delivery go on only with a readable note (2026-12-21: no «Bolla rovinata» any more —
+    // after three bad photos the store registers it on the site, where the office looks at the photo)
+    if (v.bolla && !v.bolla.readable)
+      ctx.addIssue({ code: "custom", message: "La bolla non si legge: rifai la foto o registra l'arrivo dal sito", path: ["bolla"] });
     if (v.result !== "refused" && v.pallets + v.colli === 0) ctx.addIssue({ code: "custom", message: "Quanti bancali o colli sono arrivati?", path: ["colli"] });
     if (v.result === "refused" && !v.reason) ctx.addIssue({ code: "custom", message: "Scegli il motivo del rifiuto", path: ["reason"] });
     if (v.result === "refused" && v.reason === "other" && !v.note) ctx.addIssue({ code: "custom", message: "Scrivi il motivo del rifiuto", path: ["note"] });
@@ -522,11 +594,8 @@ export async function addReceipt(db: Db, who: ArrivalActor, code: number, orderI
     if (done.orderId !== orderId) throw new BookingError("CONFLICT", "This key belongs to another delivery");
     return { id: done.id, result: done.result, repeated: true };
   }
-  const [o] = await db
-    .select()
-    .from(storeOrder)
-    .where(and(eq(storeOrder.id, orderId), eq(storeOrder.entityCode, code)));
-  if (!o) throw new BookingError("NOT_FOUND", "Ordine non trovato");
+  // an order of this store, or of a store of the same dock (store 3 receives the BMS orders)
+  const o = await dockOrder(db, code, orderId);
   if (!o.isOpen) throw new BookingError("CONFLICT", "Questo ordine è già chiuso");
   // Sanity (数量 / 金额合理性): boxes far over the order, an amount far over the order's are typos.
   if (o.boxes > 0 && v.colli > overLimit(o.boxes) && v.colli > 20) throw new BookingError("VALIDATION", `${v.colli} colli su ${o.boxes} ordinati: controlla il numero`);
@@ -561,9 +630,10 @@ export async function addReceipt(db: Db, who: ArrivalActor, code: number, orderI
         .insert(storeReceipt)
         .values({
           orderId,
-          entityCode: code,
+          // the order's store (a BMS order received at SAN FILIPPO is BMS's receipt)
+          entityCode: o.entityCode,
           result,
-          ddt: v.ddt || null,
+          ddt: v.ddt || v.bolla?.ddtNo || null,
           reason: refused ? (v.reason ?? null) : null,
           note: v.note || null,
           lines,
@@ -577,8 +647,10 @@ export async function addReceipt(db: Db, who: ArrivalActor, code: number, orderI
           photo: v.photo ?? null,
           device: actor.device,
           createdAt: now,
+          bolla: v.bolla ? { ...v.bolla, pages: v.photo ? 1 + v.pages.length : 0 } : null,
         })
         .returning({ id: storeReceipt.id });
+      if (v.pages.length) await tx.insert(storeReceiptPage).values(v.pages.map((photo, k) => ({ receiptId: r.id, page: k + 2, photo })));
       await tx.execute(sql`
         insert into store_receiver (entity_code, name, created_at, last_used_at) values (${code}, ${v.receiver}, ${now}, ${now})
         on conflict (entity_code, lower(name)) do update set last_used_at = excluded.last_used_at`);
@@ -598,6 +670,8 @@ export async function addReceipt(db: Db, who: ArrivalActor, code: number, orderI
           missing: lines.filter((l) => l.got < l.ordered).length,
           by: actor.label,
           receiver: v.receiver,
+          bolla: v.bolla ? (v.bolla.damaged ? "damaged" : v.bolla.readable ? "readable" : "unreadable") : null,
+          at: o.entityCode !== code ? code : undefined,
         },
       });
       return { id: r.id, result, repeated: false };

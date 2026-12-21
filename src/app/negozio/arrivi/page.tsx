@@ -3,7 +3,7 @@ import { StoreShell } from "@/components/store/store-app";
 
 export default function Page() {
   return (
-    <StoreShell>
+    <StoreShell wide>
       <ArrivalsView />
     </StoreShell>
   );

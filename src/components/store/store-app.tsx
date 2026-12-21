@@ -43,7 +43,8 @@ const STORE_KEY = "negozioStore";
 
 const NAV = [
   { href: "/negozio", label: "Oggi", icon: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" },
-  { href: "/negozio/arrivi", label: "Arrivi", icon: "M3 7h11v9H3zM14 10h4l3 3v3h-7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4M17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4" },
+  { href: "/negozio/arrivi", label: "Ordini", icon: "M3 7h11v9H3zM14 10h4l3 3v3h-7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4M17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4" },
+  { href: "/negozio/calendario", label: "Calendario", icon: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4" },
   { href: "/negozio/trasferimenti", label: "Trasferimenti", icon: "M4 8h13l-3-3M20 16H7l3 3" },
   { href: "/negozio/storico", label: "Ordini passati", icon: "M4 5h16M4 12h16M4 19h10" },
   { href: "/negozio/richieste", label: "Richieste", icon: "M4 5h16v11H8l-4 4z" },
@@ -58,7 +59,8 @@ function Icon({ d }: { d: string }) {
   );
 }
 
-export function StoreShell({ children }: { children: ReactNode }) {
+/** `wide`: pages that need the whole screen (the board, the calendar). */
+export function StoreShell({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
   const router = useRouter();
   const path = usePathname();
   const [me, setMe] = useState<StoreMe | null>(null);
@@ -187,7 +189,7 @@ export function StoreShell({ children }: { children: ReactNode }) {
               Esci
             </button>
           </header>
-          <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-5 md:px-8 md:pb-10 md:pt-8">{children}</main>
+          <main className={`mx-auto w-full ${wide ? "max-w-[1500px] md:px-6 md:pt-6" : "max-w-5xl md:px-8 md:pt-8"} flex-1 px-4 pb-24 pt-5 md:pb-10`}>{children}</main>
           {/* Bottom tabs (phone) */}
           <nav className="fixed inset-x-0 bottom-0 z-10 flex border-t border-slate-200 bg-white md:hidden dark:border-slate-800 dark:bg-slate-900" aria-label="Sezioni">
             {nav.map((n) => (
