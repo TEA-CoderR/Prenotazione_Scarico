@@ -96,6 +96,32 @@ describe.skipIf(!url)("scanner product card (PostgreSQL)", () => {
     ).rejects.toBeInstanceOf(BookingError);
   });
 
+  it("finds a product by one of its other barcodes (14th item), on the card and in the search", async () => {
+    // 2026-12-21: 8000187083638 is printed on the pack; the ERP's main barcode is 8052464020225
+    const base = ["8052464020225", "183010", "CUSCINO CUCCIA 50X80CM", "ANIMALI", "MAGIC MACCIONI", 9.99, null, null, { "3": 2 }, null, ["668", "MAG-8363"], null, 4.635];
+    await putProductsPart(db, {
+      upload: "up-alt-1",
+      part: 0,
+      parts: 1,
+      rows: [
+        [...base, ["8000187083638", "06621230000208", "8052464020225"]],
+        ["8000000000019", "9", "ALTRO", "", "", 1, null, null, { "3": 1 }, null, null, null, null, ["6621230000208"]], // the same other barcode on a second product
+      ],
+    });
+    const p = await productCard(db, "8000187083638", 3);
+    expect(p).toMatchObject({ ean: "8052464020225", code: "183010", name: "CUSCINO CUCCIA 50X80CM" }); // the card shows the main barcode
+    expect((await productCard(db, "08000187083638", 3))!.ean).toBe("8052464020225"); // leading zeros ignored
+    expect((await productCard(db, "6621230000208", 3))!.ean).toBe("8000000000019"); // on two products: the first by main barcode, always the same
+    expect(await productCard(db, "8000187083621", 3)).toBeNull();
+    const [r] = await db.execute<{ alt: string[] }>(sql`select alt from product_info where ean = '8052464020225'`).then((x) => x.rows);
+    expect(r.alt).toEqual(["8000187083638", "6621230000208"]); // without leading zeros, the main one left out
+    expect((await searchProducts(db, "8000187083638")).map((x) => x.ean)).toEqual(["8052464020225"]);
+    // a 15th item or a wrong barcode is refused; a program that sends no other barcodes clears them
+    await expect(putProductsPart(db, { upload: "up-alt-2", part: 0, parts: 1, rows: [[...base, ["80x"]]] })).rejects.toBeInstanceOf(BookingError);
+    await putProductsPart(db, { upload: "up-alt-3", part: 0, parts: 1, rows: [base] });
+    expect(await productCard(db, "8000187083638", 3)).toBeNull();
+  });
+
   it("refuses broken rows and barcodes", async () => {
     await expect(putProductsPart(db, { upload: "up-000003", part: 0, parts: 1, rows: [["abc", "", "", "", "", null, null, null, {}]] })).rejects.toBeInstanceOf(BookingError);
     await expect(productCard(db, "12a", 3)).rejects.toBeInstanceOf(BookingError);
