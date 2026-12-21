@@ -6,7 +6,7 @@ import { booking, storeReceipt } from "@/db/schema";
 import { seed } from "@/db/seed";
 import { BookingError } from "@/lib/booking/errors";
 import { addReceipt, arrivalsCount, dockCodes, publishOrders, receiptPhoto, receiptsAfter, scannerArrivals } from "@/lib/store/arrivals";
-import { addManualOrder, bookArrival, cancelArrivalBooking, recentSuppliers } from "@/lib/store/store-bookings";
+import { addManualOrder, bookArrival, cancelArrivalBooking, dockCalendar, recentSuppliers } from "@/lib/store/store-bookings";
 import { zonedToUtc } from "@/lib/time";
 
 // 2026-12-20: store 3 (SAN FILIPPO) shares the dock with BMS (0) and books / receives its orders; one truck, several
@@ -91,6 +91,27 @@ describe.skipIf(!url)("shared dock (SAN FILIPPO + BMS), one booking for one truc
     expect(c.open.filter((o) => o.booking != null)).toHaveLength(0);
     const [x] = await db.select({ status: booking.status }).from(booking).where(eq(booking.id, again.id));
     expect(x.status).toBe("cancelled");
+  });
+
+  it("the web calendar: the dock's bookings of the week with their orders and the places left; MARLIA sees none", async () => {
+    const v = await scannerArrivals(db, { entityCode: 3 }, NOW);
+    const bms = v.open.find((o) => o.entityCode === 0 && o.supplier === "COLZANI S.P.A")!;
+    const own = v.open.find((o) => o.entityCode === 3 && o.supplier === "COLZANI S.P.A")!;
+    const b = await bookArrival(db, sf, 3, bms.id, { date: "2026-12-03", slot: "am", pallets: 2, colli: 30, also: [own.id] }, NOW);
+    const cal = await dockCalendar(db, sf, 3, "2026-11-30", 7, NOW);
+    expect(cal.days).toHaveLength(7);
+    expect(cal.from).toBe("2026-11-30");
+    const got = cal.bookings.find((x) => x.id === b.id)!;
+    expect(got).toMatchObject({ date: "2026-12-03", slot: "am", store: "BMS", supplier: "COLZANI S.P.A", pallets: 2, parcels: 30 });
+    expect(got.orders.map((o) => o.store).sort()).toEqual(["BMS", "SAN FILIPPO"]);
+    const am = cal.days.find((d) => d.date === "2026-12-03")!.slots.find((x) => x.slot === "am")!;
+    expect(am.free).toBe(am.capacity - 1);
+    expect((await dockCalendar(db, marlia, 2, "2026-11-30", 7, NOW)).bookings).toHaveLength(0);
+    // the week after: not in this week; a bad «from» means today; at most 42 days
+    expect((await dockCalendar(db, sf, 3, "2026-12-07", 7, NOW)).bookings.find((x) => x.id === b.id)).toBeUndefined();
+    expect((await dockCalendar(db, sf, 3, "junk", 99, NOW)).days).toHaveLength(42);
+    await cancelArrivalBooking(db, sf, 3, own.id, NOW);
+    expect((await dockCalendar(db, sf, 3, "2026-11-30", 7, NOW)).bookings.find((x) => x.id === b.id)).toBeUndefined();
   });
 
   it("store 3 adds a BMS delivery the program does not know; MARLIA cannot", async () => {

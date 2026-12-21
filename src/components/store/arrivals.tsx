@@ -5,6 +5,7 @@ import { ARRIVAL_TABS, findInOrder, groupArrivals, lineMatches, type ArrivalTab 
 import { Button, ErrorNote, Field, inputClass } from "../ui";
 import { errorText } from "../admin/api";
 import { BookingCalendar, HALF_TEXT, longDay, type CalDay } from "./calendar";
+import { OrderBoard, Steps } from "./order-board";
 import { Card, dateTime, Loading, PageTitle, useLoad, useStore } from "./store-app";
 import { Thumb } from "./thumb";
 
@@ -52,7 +53,7 @@ interface Receipt {
   amount: number | null;
   hasPhoto: boolean;
 }
-interface Booked {
+export interface Booked {
   id: number;
   code: string;
   status: string;
@@ -61,8 +62,11 @@ interface Booked {
   time: string;
   endTime: string;
 }
-interface Order {
+export interface Order {
   id: number;
+  /** the store the order is for (at SAN FILIPPO also BMS: same dock) */
+  entityCode: number;
+  store: string;
   supplier: string;
   orderedOn: string;
   expected: string | null;
@@ -78,8 +82,9 @@ interface Order {
   lines: Line[];
   receipts: Receipt[];
 }
-interface View {
+export interface View {
   today: string;
+  dock: { code: number; name: string }[];
   receivers: string[];
   suppliers: string[];
   open: Order[];
@@ -658,7 +663,22 @@ function BookingLine({ o }: { o: Order }) {
   );
 }
 
-function OrderCard({ o, q = "", canRegister, receivers, onDone }: { o: Order; q?: string; canRegister: boolean; receivers: string[]; onDone: (text: string) => void }) {
+export function OrderCard({
+  o,
+  q = "",
+  canRegister,
+  receivers,
+  onDone,
+  inPanel = false,
+}: {
+  o: Order;
+  q?: string;
+  canRegister: boolean;
+  receivers: string[];
+  onDone: (text: string) => void;
+  /** in the board's / calendar's detail: the supplier is already the panel's title */
+  inPanel?: boolean;
+}) {
   const { store } = useStore();
   // "hidden" = closed by hand (stays closed even when the search found its articles)
   const [mode, setMode] = useState<"closed" | "hidden" | "lines" | "register" | "book">("closed");
@@ -669,10 +689,10 @@ function OrderCard({ o, q = "", canRegister, receivers, onDone }: { o: Order; q?
   const showLines = mode === "lines" || (mode === "closed" && byLines);
   return (
     <Card>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div className={`flex flex-col gap-3 ${inPanel ? "" : "sm:flex-row sm:items-start sm:justify-between"}`}>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-semibold">{o.supplier}</h2>
+            {!inPanel && <h2 className="text-lg font-semibold">{o.supplier}</h2>}
             <StatusChip o={o} />
             {o.manual && <span className="rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-semibold text-violet-900 dark:bg-violet-950 dark:text-violet-200">Aggiunto dal negozio</span>}
             {byLines && (
@@ -792,6 +812,8 @@ function AddOrder({ suppliers, onDone, onCancel }: { suppliers: string[]; onDone
   );
 }
 
+const VIEW_KEY = "negozio.ordini.vista";
+
 export function ArrivalsView() {
   const { me, store, get } = useStore();
   const { data, error, reload } = useLoad<View>(useCallback(() => get("arrivals"), [get]));
@@ -799,6 +821,16 @@ export function ArrivalsView() {
   const [adding, setAdding] = useState(false);
   const [tab, setTab] = useState<ArrivalTab>("open");
   const [q, setQ] = useState("");
+  // «Bacheca» (the board, like the program's) or «Lista» (the list with the filters): the choice is kept
+  const [mode, setMode] = useState<"board" | "list">(() => {
+    try {
+      return localStorage.getItem(VIEW_KEY) === "list" ? "list" : "board";
+    } catch {
+      return "board";
+    }
+  });
+  const [who, setWho] = useState<number | null>(null);
+  const [picked, setPicked] = useState<number | null>(null);
   if (!data) return <Loading error={error} />;
   const canRegister = me.user.role !== "buyer";
   const done = (t: string) => {
@@ -806,7 +838,15 @@ export function ArrivalsView() {
     setAdding(false);
     reload();
   };
-  const all = groupArrivals(data.open, data.recent);
+  const chooseMode = (m: "board" | "list") => {
+    setMode(m);
+    try {
+      localStorage.setItem(VIEW_KEY, m);
+    } catch {}
+  };
+  const dock = data.dock ?? [];
+  const mine = (o: Order) => who == null || o.entityCode === who;
+  const all = groupArrivals(data.open.filter(mine), data.recent.filter(mine));
   const hit = (o: Order) => {
     const f = findInOrder(o, q);
     return f.order || f.lines.length > 0;
@@ -822,11 +862,16 @@ export function ArrivalsView() {
     late: "Nessun ordine in ritardo.",
     done: "Nessun ordine arrivato di recente.",
   };
+  const boardOpen = data.open.filter((o) => mine(o) && (!q.trim() || hit(o)));
+  const boardRecent = data.recent.filter((o) => mine(o) && (!q.trim() || hit(o)));
+  const sel = picked == null ? null : ([...data.open, ...data.recent].find((o) => o.id === picked) ?? null);
+  const arrivingToday = data.open.filter((o) => mine(o) && o.booking?.date === data.today).length;
+  const seg = (on: boolean) => `min-h-9 rounded-md px-3 text-sm font-semibold ${on ? "bg-white shadow-sm dark:bg-slate-800" : "text-slate-600 dark:text-slate-400"}`;
 
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <PageTitle title="Arrivi" sub={`Ordini in arrivo per ${store.name}${toBook ? ` · ${toBook} da prenotare` : ""}`} />
+        <PageTitle title="Ordini fornitori" sub={`${store.name}${dock.length > 1 ? ` · anche ${dock.filter((d) => d.code !== store.code).map((d) => d.name).join(", ")} (stesso scarico)` : ""}`} />
         {canRegister && !adding && (
           <Button variant="secondary" className="min-h-11 px-4" onClick={() => setAdding(true)}>
             + Aggiungi ordine
@@ -840,38 +885,111 @@ export function ArrivalsView() {
       )}
       {adding && <AddOrder suppliers={data.suppliers ?? []} onCancel={() => setAdding(false)} onDone={done} />}
 
-      <div className="z-10 -mx-1 mb-4 md:sticky md:top-0 flex flex-col gap-3 bg-slate-50/95 px-1 py-2 backdrop-blur lg:flex-row lg:items-center dark:bg-slate-950/95">
+      <div className="z-10 -mx-1 mb-4 md:sticky md:top-0 flex flex-col gap-3 bg-slate-50/95 px-1 py-2 backdrop-blur lg:flex-row lg:flex-wrap lg:items-center dark:bg-slate-950/95">
+        <div role="tablist" aria-label="Vista" className="inline-flex self-start rounded-lg bg-slate-200 p-1 dark:bg-slate-900">
+          <button role="tab" aria-selected={mode === "board"} className={seg(mode === "board")} onClick={() => chooseMode("board")}>
+            Bacheca
+          </button>
+          <button role="tab" aria-selected={mode === "list"} className={seg(mode === "list")} onClick={() => chooseMode("list")}>
+            Lista
+          </button>
+        </div>
         <input
           type="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Cerca fornitore, ordine, articolo, EAN"
-          aria-label="Cerca negli arrivi"
-          className={`${inputClass} lg:w-80 lg:flex-none`}
+          aria-label="Cerca negli ordini"
+          className={`${inputClass} lg:w-72 lg:flex-none`}
         />
-        <div role="tablist" aria-label="Filtra gli ordini" className="inline-flex max-w-full flex-wrap gap-1 self-start rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
-          {ARRIVAL_TABS.map(([k, label]) => (
-            <button
-              key={k}
-              role="tab"
-              aria-selected={tab === k}
-              onClick={() => setTab(k)}
-              className={`flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-sm ${tab === k ? "bg-blue-700 font-semibold text-white" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"}`}
-            >
-              {label}
-              <span
-                className={`rounded-full px-1.5 text-xs tabular-nums ${
-                  tab === k ? "bg-white/20" : k === "late" && groups[k].length ? "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200" : "bg-slate-100 dark:bg-slate-800"
-                }`}
-              >
-                {groups[k].length}
-              </span>
+        {dock.length > 1 && (
+          <div role="tablist" aria-label="Negozio" className="inline-flex self-start rounded-lg bg-slate-200 p-1 dark:bg-slate-900">
+            <button role="tab" aria-selected={who == null} className={seg(who == null)} onClick={() => setWho(null)}>
+              Tutti
             </button>
-          ))}
-        </div>
+            {dock.map((d) => (
+              <button key={d.code} role="tab" aria-selected={who === d.code} className={seg(who === d.code)} onClick={() => setWho(d.code)}>
+                {d.name}
+              </button>
+            ))}
+          </div>
+        )}
+        {mode === "list" && (
+          <div role="tablist" aria-label="Filtra gli ordini" className="inline-flex max-w-full flex-wrap gap-1 self-start rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
+            {ARRIVAL_TABS.map(([k, label]) => (
+              <button
+                key={k}
+                role="tab"
+                aria-selected={tab === k}
+                onClick={() => setTab(k)}
+                className={`flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-sm ${tab === k ? "bg-blue-700 font-semibold text-white" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"}`}
+              >
+                {label}
+                <span
+                  className={`rounded-full px-1.5 text-xs tabular-nums ${
+                    tab === k ? "bg-white/20" : k === "late" && groups[k].length ? "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200" : "bg-slate-100 dark:bg-slate-800"
+                  }`}
+                >
+                  {groups[k].length}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
-      {rows.length === 0 ? (
+      {mode === "board" ? (
+        <>
+          <div className="mb-3 flex flex-wrap gap-2 text-sm">
+            {(
+              [
+                ["In ritardo", all.late.length, "bg-red-600"],
+                ["Da prenotare", toBook, "bg-amber-500"],
+                ["Arrivano oggi", arrivingToday, "bg-blue-700"],
+                ["Arrivati (14 giorni)", all.done.length, "bg-emerald-600"],
+              ] as const
+            ).map(([label, n, dot]) => (
+              <span key={label} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+                <span className={`h-2 w-2 rounded-full ${dot}`} aria-hidden />
+                {label}
+                <b className="text-base tabular-nums text-slate-900 dark:text-slate-100">{n}</b>
+              </span>
+            ))}
+          </div>
+          <OrderBoard
+            open={boardOpen}
+            recent={boardRecent}
+            today={data.today}
+            home={store.code}
+            showStore={dock.length > 1}
+            selected={sel?.id ?? null}
+            onPick={setPicked}
+            detail={
+              sel && (
+                <div className="flex flex-col gap-3">
+                  <Card className="p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h2 className="truncate text-lg font-bold">{sel.supplier}</h2>
+                        <p className="text-sm text-slate-500">
+                          {[sel.orderNo && `Ordine ${sel.orderNo}`, dock.length > 1 && sel.store, sel.amount != null && euro(sel.amount), sel.boxes ? `${num(sel.boxes)} colli` : null].filter(Boolean).join(" · ")}
+                        </p>
+                      </div>
+                      <button type="button" onClick={() => setPicked(null)} aria-label="Chiudi" className="min-h-9 rounded-md px-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">
+                        ✕
+                      </button>
+                    </div>
+                    <div className="mt-3">
+                      <Steps o={sel} today={data.today} />
+                    </div>
+                  </Card>
+                  <OrderCard key={sel.id} o={sel} inPanel canRegister={canRegister && sel.isOpen} receivers={data.receivers ?? []} onDone={done} />
+                </div>
+              )
+            }
+          />
+        </>
+      ) : rows.length === 0 ? (
         <Card>
           {q.trim() ? `Nessun ordine trovato per «${q.trim()}» in «${ARRIVAL_TABS.find(([k]) => k === tab)![1]}».` : empty[tab]}
           {elsewhere.length > 0 && (

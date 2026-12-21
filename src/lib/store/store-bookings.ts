@@ -1,11 +1,11 @@
 import { randomBytes } from "node:crypto";
-import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lt, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
 import { auditLog, booking, entity, productInfo, storeOrder } from "@/db/schema";
 import { BookingError } from "@/lib/booking/errors";
-import { createBooking, getCalendar, transitionBooking } from "@/lib/booking/service";
-import { addDays, localDate } from "@/lib/time";
+import { createBooking, FREED_STATUSES, getCalendar, loadSiteContext, transitionBooking } from "@/lib/booking/service";
+import { addDays, localDate, localTime, zonedToUtc } from "@/lib/time";
 import { actorOf, dockCodes, dockOrder, TZ, type ArrivalActor } from "./arrivals";
 
 /**
@@ -34,6 +34,88 @@ export async function arrivalCalendar(db: Db, who: ArrivalActor, code: number, n
       date: d.date,
       slots: d.slots.map((s) => ({ slot: s.slot, time: s.opens, endTime: s.closes, capacity: s.capacity, free: s.free })),
     })),
+  };
+}
+
+/**
+ * «Calendario» of the store web app (2026-12-21): the unloading bookings of the store's dock from `from` for `days`
+ * days (a month grid = 42, a week = 7, a day = 1), whoever made them (the store, the scanner, the purchasing
+ * program, the carrier on the site), with the places still free per half day. At SAN FILIPPO the BMS bookings are
+ * there too (same dock). Cancelled / rejected bookings are left out.
+ */
+export async function dockCalendar(db: Db, who: ArrivalActor, code: number, fromRaw: string | null, daysRaw: number, now = new Date()) {
+  await actorOf(db, who, code);
+  const today = localDate(now, TZ);
+  const from = fromRaw && /^\d{4}-\d{2}-\d{2}$/.test(fromRaw) ? fromRaw : today;
+  const days = Number.isInteger(daysRaw) ? Math.max(1, Math.min(42, daysRaw)) : 7;
+  const ctx = await loadSiteContext(db, code);
+  const codes = await dockCodes(db, code);
+  const ents = await db.select({ id: entity.id, code: entity.code, name: entity.name }).from(entity).where(eq(entity.siteId, ctx.siteId));
+  const cal = await getCalendar(db, code, from, days, now);
+  const rows = await db
+    .select({
+      id: booking.id,
+      code: booking.code,
+      status: booking.status,
+      startAt: booking.startAt,
+      endAt: booking.endAt,
+      slot: booking.slot,
+      entityId: booking.entityId,
+      supplier: booking.supplier,
+      carrier: booking.carrierName,
+      pallets: booking.pallets,
+      parcels: booking.parcels,
+      orderNo: booking.orderNo,
+      notes: booking.notes,
+    })
+    .from(booking)
+    .where(
+      and(
+        eq(booking.siteId, ctx.siteId),
+        notInArray(booking.status, FREED_STATUSES),
+        gte(booking.startAt, zonedToUtc(from, "00:00", TZ)),
+        lt(booking.startAt, zonedToUtc(addDays(from, days), "00:00", TZ)),
+      ),
+    )
+    .orderBy(asc(booking.startAt), asc(booking.id));
+  const orders = rows.length
+    ? await db
+        .select({ id: storeOrder.id, bookingId: storeOrder.bookingId, entityCode: storeOrder.entityCode, orderNo: storeOrder.orderNo, boxes: storeOrder.boxes, isOpen: storeOrder.isOpen })
+        .from(storeOrder)
+        .where(inArray(storeOrder.bookingId, rows.map((r) => r.id)))
+    : [];
+  const ent = new Map(ents.map((e) => [e.id, e]));
+  const nameOf = new Map(ents.map((e) => [e.code, e.name]));
+  return {
+    today,
+    from,
+    days: cal.map((d) => ({ date: d.date, slots: d.slots.map((x) => ({ slot: x.slot, time: x.opens, endTime: x.closes, capacity: x.capacity, free: x.free })) })),
+    bookings: rows
+      .map((r) => {
+        const e = ent.get(r.entityId);
+        const os = orders.filter((o) => o.bookingId === r.id && codes.includes(o.entityCode));
+        const time = localTime(r.startAt, TZ);
+        return {
+          id: r.id,
+          code: r.code,
+          status: r.status,
+          date: localDate(r.startAt, TZ),
+          slot: r.slot ?? (time < "13:00" ? "am" : "pm"),
+          time,
+          endTime: localTime(r.endAt, TZ),
+          entityCode: e?.code ?? null,
+          store: e?.name ?? "",
+          supplier: r.supplier || r.carrier,
+          carrier: r.carrier,
+          pallets: r.pallets,
+          parcels: r.parcels,
+          orderNo: r.orderNo,
+          /** the store's orders on this truck (none = a carrier's booking the program has not matched yet) */
+          orders: os.map((o) => ({ id: o.id, orderNo: o.orderNo, store: nameOf.get(o.entityCode) ?? String(o.entityCode), boxes: o.boxes, isOpen: o.isOpen })),
+        };
+      })
+      // only this dock's stores (a site can host stores of another dock in the future)
+      .filter((b) => b.entityCode == null || codes.includes(b.entityCode)),
   };
 }
 
