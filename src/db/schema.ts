@@ -438,6 +438,24 @@ export type GoodsInLine = { ean: string; code: string; name: string; ordered: nu
 export type GoodsIn = { on: string | null; invoices: string[]; state: "ok" | "diff" | "not_in" | "waiting"; lines: GoodsInLine[]; at: string };
 export type StoreOrderStatus = "ordered" | "confirmed" | "shipped" | "partial" | "stuck" | "arrived" | "closed";
 export type ReceiptResult = "full" | "partial" | "refused";
+/**
+ * 0028: what the scanner read on the delivery note before the delivery could be confirmed (on-device text
+ * recognition): readable or not, «Bolla rovinata» (torn / faded: three photos that could not be read), how many photos
+ * were taken, the lines and characters read, the DDT number and date found, whether the supplier's name is on it,
+ * how many pages, and the text read (for the office's search).
+ */
+export type BollaCheck = {
+  readable: boolean;
+  damaged: boolean;
+  tries: number;
+  lines: number;
+  chars: number;
+  ddtNo: string | null;
+  ddtDate: string | null;
+  supplierMatch: boolean | null;
+  pages: number;
+  text: string;
+};
 
 export const storeOrder = pgTable("store_order", {
   id: serial("id").primaryKey(),
@@ -492,7 +510,21 @@ export const storeReceipt = pgTable("store_receipt", {
   photo: bytea("photo"),
   device: text("device"),
   createdAt: tstz("created_at").notNull().defaultNow(),
+  bolla: jsonb("bolla").$type<BollaCheck>(),
 });
+
+/** 0028: the pages after the first of a delivery note (page 2, 3, …; page 1 is store_receipt.photo). */
+export const storeReceiptPage = pgTable(
+  "store_receipt_page",
+  {
+    receiptId: integer("receipt_id")
+      .notNull()
+      .references(() => storeReceipt.id, { onDelete: "cascade" }),
+    page: smallint("page").notNull(),
+    photo: bytea("photo").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.receiptId, t.page] })],
+);
 
 /** Who receives goods in a store: names the store typed once, offered again next time. */
 export const storeReceiver = pgTable("store_receiver", {
