@@ -11,7 +11,7 @@ import android.content.Intent
  * scan: a barcode, as if scanned (opens the item card) once the catalog is there.
  * fit: 0 = pages not fitted to the screen (as before 2026-12-19).
  * open (page orders): actions · book · book2 · register · arrived · notarrived · goodsin.
- * dockbook (+find) · dockday (+open pick) · dockbooked · dockreceive · dockbolla (+open ok · bad · bad3): the quick booking / receiving of 2026-12-20.
+ * dockbook (+find) · dockday (+open pick, +find = supplier) · dockbooked · dockreceive · dockbolla (+open ok · bad · bad3 · name): the quick booking / receiving of 2026-12-20.
  * update: a version name, as if a newer app were on the platform (banner «Nuova versione» on Oggi).
  * In the real app (isTest = false) this does nothing.
  */
@@ -171,9 +171,11 @@ internal fun MainActivity.testHook(i: Intent?) {
                     main.post {
                         arrivals = v; arrivalsAt = System.currentTimeMillis()
                         val g = v?.let { Dock.groups(it.open) }.orEmpty()
-                        val two = g.firstOrNull { it.orders.size > 1 } ?: g.firstOrNull()
+                        val find = i.getStringExtra("find").orEmpty()
+                        val two = g.firstOrNull { find.isNotEmpty() && Dock.norm(it.supplier).startsWith(Dock.norm(find)) }
+                            ?: g.firstOrNull { it.orders.size > 1 } ?: g.firstOrNull()
                         when (page) {
-                            "dockbook" -> showBookSearch(i.getStringExtra("find").orEmpty())
+                            "dockbook" -> showBookSearch(find)
                             "dockday" -> two?.let { showBookDay(it.supplier, it.orders) }
                             "dockbooked" -> two?.let { showBooked(it.supplier, v?.today ?: "2026-12-22",
                                 CalSlot("am", "09:00", "13:00", 5, 3), "P-4821", 2, "1612 (BMS) e 1712") }
@@ -182,6 +184,7 @@ internal fun MainActivity.testHook(i: Intent?) {
                                 when (TestHook.open) {
                                     "bad" -> showReceive(o, test = false)
                                     "bad3" -> { showReceive(o, test = false); main.postDelayed({ testRetakeBad() }, 9000); main.postDelayed({ testRetakeBad() }, 18000) }
+                                    "name" -> { showReceive(o, test = true); main.postDelayed({ testTypeReceiver("RONA") }, 9000) }
                                     else -> showReceive(o, test = true)
                                 }
                             }

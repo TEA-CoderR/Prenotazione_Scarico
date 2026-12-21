@@ -35,6 +35,23 @@ class DockTest {
         assertEquals(0..2, Dock.hit("COLZANI", "col"))
     }
 
+    @Test fun suggestsNamesStartingWithTheLettersFirst() {
+        val sup = listOf("MASAI", "CASA SAINT", "SAI ENERGIA SRL", "SAIS", "ZAMBETTI", "sais")
+        // «SAI» → the names that start with it (shortest first), then a word inside, then anywhere; one per name
+        assertEquals(listOf("SAIS", "SAI ENERGIA SRL", "CASA SAINT", "MASAI"), Dock.suggest(sup, "SAI"))
+        assertEquals(listOf("SAIS", "SAI ENERGIA SRL"), Dock.suggest(sup, "sai", max = 2))
+        val names = listOf("Ronaldo", "Lucas", "Marco Ronaldi", "Rosanna")
+        assertEquals(listOf("Ronaldo", "Marco Ronaldi"), Dock.suggest(names, "RONA"))
+        assertEquals(listOf("Ronaldo", "Rosanna"), Dock.suggest(names, "ro", max = 2))
+        assertEquals(listOf("Ronaldo", "Lucas"), Dock.suggest(names, "", max = 2))
+        assertTrue(Dock.isExact(names, " ronaldo "))
+        assertFalse(Dock.isExact(names, "RONA"))
+        // a supplier with an open order is not offered again under «no order»
+        val g = Dock.groups(listOf(o(1, "SAIS")))
+        assertEquals(listOf("SAI ENERGIA SRL", "CASA SAINT", "MASAI"), Dock.otherSuppliers(sup, g, "SAI"))
+        assertEquals(emptyList<String>(), Dock.otherSuppliers(sup, g, "S"))
+    }
+
     @Test fun quickDaysSkipClosedDays() {
         val days = (0 until 10).map { k -> CalDay(LocalDate.of(2026, 12, 20).plusDays(k.toLong()).toString(),
             if (k % 7 == 0 || k == 5) emptyList() else listOf(CalSlot("am", "09:00", "13:00", 5, 2))) }

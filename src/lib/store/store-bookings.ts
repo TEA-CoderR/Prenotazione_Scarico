@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
-import { auditLog, booking, entity, storeOrder } from "@/db/schema";
+import { auditLog, booking, entity, productInfo, storeOrder } from "@/db/schema";
 import { BookingError } from "@/lib/booking/errors";
 import { createBooking, getCalendar, transitionBooking } from "@/lib/booking/service";
 import { addDays, localDate } from "@/lib/time";
@@ -214,13 +214,30 @@ export async function addManualOrder(db: Db, who: ArrivalActor, code: number, ra
   return { id: o.id, extId };
 }
 
-/** Suppliers the stores ordered from lately, for the «add an order» suggestions. */
+/**
+ * Every supplier name the stores may need when they book or add an order (2026-12-21: «SAI» must find SAIS even
+ * when no order of SAIS was published): the stores' orders of the last two years, the bookings of the last year
+ * and the ERP products' suppliers. Same name written twice (case, spaces) is kept once; sorted A→Z.
+ */
 export async function recentSuppliers(db: Db, now = new Date()) {
-  const since = addDays(localDate(now, TZ), -180);
-  const rows = await db
-    .selectDistinct({ supplier: storeOrder.supplier })
-    .from(storeOrder)
-    .where(gte(storeOrder.orderedOn, since));
-  return rows.map((r) => r.supplier).sort((a, b) => a.localeCompare(b, "it"));
+  const today = localDate(now, TZ);
+  const [orders, booked, products] = await Promise.all([
+    db.selectDistinct({ s: storeOrder.supplier }).from(storeOrder).where(gte(storeOrder.orderedOn, addDays(today, -730))),
+    db.selectDistinct({ s: booking.supplier }).from(booking).where(gte(booking.startAt, new Date(now.getTime() - 365 * 86400_000))),
+    db.selectDistinct({ s: productInfo.supplier }).from(productInfo),
+  ]);
+  return supplierList([...orders, ...booked, ...products].map((r) => r.s));
+}
+
+/** Clean, one per name (case and spaces do not count), A→Z. The first spelling met wins (orders come first). */
+export function supplierList(names: (string | null | undefined)[]) {
+  const seen = new Map<string, string>();
+  for (const raw of names) {
+    const n = (raw ?? "").replace(/\s+/g, " ").trim();
+    const k = n.toUpperCase();
+    if (n.length < 2 || seen.has(k)) continue;
+    seen.set(k, n);
+  }
+  return [...seen.values()].sort((a, b) => a.localeCompare(b, "it"));
 }
 

@@ -7,8 +7,6 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.animation.PathInterpolator
-import android.widget.ArrayAdapter
-import android.widget.AutoCompleteTextView
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -101,21 +99,11 @@ internal fun MainActivity.arrivalActions(o: AOrder) {
 // ---------------------------------------------------------------- add an order the program does not know
 internal fun MainActivity.addArrivalOrder() {
     val c = ui.col()
-    val sup = AutoCompleteTextView(this).apply {
-        hint = "Fornitore"
-        setSingleLine()
-        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
-        textSize = 16f
-        setTextColor(C.INK)
-        setHintTextColor(C.FAINT)
-        background = ui.bg(C.CARD, 14, C.LINE2)
-        setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
-        threshold = 1
-        setAdapter(ArrayAdapter(this@addArrivalOrder, android.R.layout.simple_dropdown_item_1line, arrivals?.suppliers.orEmpty()))
-    }
+    val sup = input("", "Fornitore", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS)
     val no = input("", "Numero ordine (facoltativo)", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS)
     val note = input("", "Nota (facoltativa)", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
     c.addView(sup)
+    c.addView(suggestions(sup, arrivals?.suppliers.orEmpty(), C.TEAL, minChars = 2), ui.lp(top = 8))
     c.addView(no, ui.lp(top = 10))
     c.addView(note, ui.lp(top = 10))
     ui.form("Aggiungi ordine", "Un ordine che non è in elenco (al telefono, consegna non prevista)", null, c, "Aggiungi", C.TEAL, Icons.PLUS, keyboard = true) {

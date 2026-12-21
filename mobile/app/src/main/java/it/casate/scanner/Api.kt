@@ -289,8 +289,9 @@ class Api(private val ctx: Context) {
     }
     fun fetchCalendar(): List<CalDay> = Arrivals.parseCalendar(JSONObject(request("GET", "/api/scanner/arrivals/calendar").second))
     /** Books the unloading; `also` = other orders on the same truck (one booking). → the booking's code. */
-    fun bookArrival(id: Int, date: String, slot: String, pallets: Int, also: List<Int> = emptyList()): String {
+    fun bookArrival(id: Int, date: String, slot: String, pallets: Int, also: List<Int> = emptyList(), colli: Int = 0): String {
         val b = JSONObject().put("date", date).put("slot", slot).put("pallets", pallets)
+        if (colli > 0) b.put("colli", colli)
         if (also.isNotEmpty()) b.put("also", org.json.JSONArray(also))
         return JSONObject(request("POST", "/api/scanner/arrivals/$id/booking", b).second).optString("code")
     }

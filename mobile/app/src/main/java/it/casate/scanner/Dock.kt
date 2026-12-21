@@ -51,8 +51,8 @@ object Dock {
     const val MIN_LINES = 8
     const val MIN_LINES_NEXT = 4
     const val MIN_CHARS = 120
-    /** After this many photos that cannot be read, «Bolla rovinata» lets the delivery go on (user 2026-12-20). */
-    const val TRIES_FOR_DAMAGED = 3
+    /** After this many photos that cannot be read the page says to register the delivery on the site (user 2026-12-21: no «Bolla rovinata»). */
+    const val TRIES_FOR_SITE = 3
     const val MAX_PAGES = 3
     /** How many working days the booking page lists before «Altra data». */
     const val QUICK_DAYS = 6
@@ -89,12 +89,36 @@ object Dock {
     }
 
     /** Suppliers known to the platform without an open order here that match (to book without an order). */
-    fun otherSuppliers(all: List<String>, groups: List<DockGroup>, q: String, max: Int = 4): List<String> {
-        val k = norm(q)
-        if (k.length < 2) return emptyList()
+    fun otherSuppliers(all: List<String>, groups: List<DockGroup>, q: String, max: Int = 6): List<String> {
+        if (norm(q).length < 2) return emptyList()
         val have = groups.map { norm(it.supplier) }.toSet()
-        return all.filter { norm(it) !in have && norm(it).contains(k) }.sortedBy { if (norm(it).startsWith(k)) 0 else 1 }.take(max)
+        return suggest(all.filter { norm(it) !in have }, q, max)
     }
+
+    /**
+     * Names to offer while someone types (2026-12-21: «SAI» → SAIS…, «RONA» → RONALDO…): a name that starts with
+     * the letters first, then a word inside that starts with them, then the letters anywhere (spaces, dots and
+     * accents do not count). Empty query = the first [max] names as they are.
+     */
+    fun suggest(all: List<String>, q: String, max: Int = 6): List<String> {
+        val k = norm(q)
+        if (k.isEmpty()) return all.distinctBy { norm(it) }.take(max)
+        val squash = k.replace(" ", "")
+        fun rank(n0: String): Int {
+            val n = norm(n0)
+            return when {
+                n.startsWith(k) || n.replace(" ", "").startsWith(squash) -> 0
+                n.split(' ').any { it.startsWith(k) } -> 1
+                n.contains(k) || n.replace(" ", "").contains(squash) -> 2
+                else -> 9
+            }
+        }
+        return all.distinctBy { norm(it) }.map { it to rank(it) }.filter { it.second < 9 }
+            .sortedWith(compareBy({ it.second }, { it.first.length }, { it.first })).take(max).map { it.first }
+    }
+
+    /** The typed text is exactly one of the names (case and spaces do not count): no list needed under the field. */
+    fun isExact(all: List<String>, q: String): Boolean = norm(q).let { k -> k.isNotEmpty() && all.any { norm(it) == k } }
 
     /** The positions of the typed letters in a name (to mark them), or null. */
     fun hit(name: String, q: String): IntRange? {

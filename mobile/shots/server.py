@@ -261,8 +261,8 @@ def arrivals():
         return {"id": oid, "supplier": sup, "orderedOn": day(-8), "orderNo": no, "on": gi["on"], "invoices": gi["invoices"], "lines": ls}
     bk = {"date": day(0), "slot": "am", "time": "09:00", "endTime": "13:00", "status": "confirmed", "id": 41, "code": "P-4790", "pallets": 2}
     bk2 = {"date": day(0), "slot": "pm", "time": "13:00", "endTime": "18:00", "status": "confirmed", "id": 42, "code": "P-4801", "pallets": 0}
-    return {"today": TODAY.isoformat(), "receivers": ["Ronaldo", "Lucas", "Barbara", "Dimitra"],
-            "suppliers": ["COLOMBO SRL", "COLZANI BIS", "DOPLA", "FACCO", "MELONI", "NEW GREEN", "ZAMBETTI"],
+    return {"today": TODAY.isoformat(), "receivers": ["Ronaldo", "Lucas", "Barbara", "Dimitra", "Rosanna", "Marco Ronaldi"],
+            "suppliers": ["COLOMBO SRL", "COLZANI BIS", "DOPLA", "FACCO", "MELONI", "NEW GREEN", "ZAMBETTI", "SAIS", "SAI ENERGIA SRL", "CASA SAINT", "MASAI"],
             "dock": [{"code": 3, "name": "SAN FILIPPO"}, {"code": 0, "name": "BMS"}],
             # one truck, two orders: BMS (same dock as SAN FILIPPO) and the store's own (2026-12-20)
             "open": [o(9, "COLZANI S.P.A", day(1), "confirmed", boxes=38, n=12, no="1612", ent=0), o(10, "COLZANI S.P.A", day(1), "confirmed", boxes=6, n=3, no="1712"),

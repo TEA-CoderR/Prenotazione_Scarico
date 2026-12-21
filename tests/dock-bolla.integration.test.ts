@@ -6,7 +6,7 @@ import { booking, storeReceipt } from "@/db/schema";
 import { seed } from "@/db/seed";
 import { BookingError } from "@/lib/booking/errors";
 import { addReceipt, arrivalsCount, dockCodes, publishOrders, receiptPhoto, receiptsAfter, scannerArrivals } from "@/lib/store/arrivals";
-import { addManualOrder, bookArrival, cancelArrivalBooking } from "@/lib/store/store-bookings";
+import { addManualOrder, bookArrival, cancelArrivalBooking, recentSuppliers } from "@/lib/store/store-bookings";
 import { zonedToUtc } from "@/lib/time";
 
 // 2026-12-20: store 3 (SAN FILIPPO) shares the dock with BMS (0) and books / receives its orders; one truck, several
@@ -98,14 +98,18 @@ describe.skipIf(!url)("shared dock (SAN FILIPPO + BMS), one booking for one truc
     const v = await scannerArrivals(db, { entityCode: 3 }, NOW);
     expect(v.open.find((o) => o.id === m.id)).toMatchObject({ entityCode: 0, store: "BMS", manual: true });
     await expectCode(addManualOrder(db, marlia, 2, { supplier: "WOLSEN", entityCode: 0 }, NOW), "FORBIDDEN");
+    // a supplier only in the ERP products (never ordered from by a store) is suggested too
+    await db.execute(sql`INSERT INTO product_info (ean, supplier, upload) VALUES ('8000000000017', 'SAIS SRL', 't') ON CONFLICT DO NOTHING`);
+    const names = await recentSuppliers(db, NOW);
+    expect(names).toEqual(expect.arrayContaining(["SAIS SRL", "WOLSEN", "COLZANI S.P.A"]));
   });
 
-  it("a delivery needs a readable bolla (or «Bolla rovinata» after three photos); pages and what was read are kept", async () => {
+  it("the scanner needs a readable bolla (never «rovinata»: that one goes on the site); pages and what was read are kept", async () => {
     const v = await scannerArrivals(db, { entityCode: 3 }, NOW);
     const bms = v.open.find((o) => o.entityCode === 0 && o.supplier === "COLZANI S.P.A")!;
     const base = { key: "k-bolla-0001", result: "full", receiver: "Anna", colli: 10, photo: jpeg(1) };
     await expectCode(addReceipt(db, sf, 3, bms.id, { ...base, bolla: { ...read, readable: false } }, NOW), "VALIDATION");
-    await expectCode(addReceipt(db, sf, 3, bms.id, { ...base, bolla: { ...read, readable: false, damaged: true, tries: 2 } }, NOW), "VALIDATION");
+    await expectCode(addReceipt(db, sf, 3, bms.id, { ...base, bolla: { ...read, readable: false, damaged: true, tries: 3 } }, NOW), "VALIDATION");
     await expectCode(addReceipt(db, sf, 3, bms.id, { ...base, pages: [jpeg(2), jpeg(3), jpeg(4)] }, NOW), "VALIDATION");
     const r = await addReceipt(db, sf, 3, bms.id, { ...base, pages: [jpeg(2)], bolla: read }, NOW);
     const [row] = await db.select().from(storeReceipt).where(eq(storeReceipt.id, r.id));
@@ -117,14 +121,19 @@ describe.skipIf(!url)("shared dock (SAN FILIPPO + BMS), one booking for one truc
     expect(await receiptPhoto(db, r.id, 3, 3)).toBeNull();
     expect(await receiptPhoto(db, r.id, 2, 1)).toBeNull();
 
+    // the same unreadable note photographed on the site (no scanner reading) is taken: the office looks at it
     const own = v.open.find((o) => o.supplier === "ZAMBETTI")!;
-    const torn = await addReceipt(db, sf, 3, own.id, { ...base, key: "k-bolla-0002", bolla: { ...read, readable: false, damaged: true, tries: 3, lines: 2, ddtNo: null, supplierMatch: null } }, NOW);
+    const web = await addReceipt(db, sf, 3, own.id, { ...base, key: "k-bolla-0002" }, NOW);
     const back = (await receiptsAfter(db, 0)).receipts;
     expect(back.find((x) => x.id === r.id)!.bolla).toEqual({ readable: true, damaged: false, tries: 1, ddtNo: "4471", ddtDate: "19/12/2026", supplierMatch: true, pages: 2 });
-    expect(back.find((x) => x.id === torn.id)!.bolla).toMatchObject({ readable: false, damaged: true, tries: 3 });
+    expect(back.find((x) => x.id === web.id)!.bolla).toBeNull();
     expect(back.find((x) => x.id === r.id)).not.toHaveProperty("bolla.text");
-    // the store sees it on the order
-    const rec = (await scannerArrivals(db, { entityCode: 3 }, NOW)).recent.find((o) => o.id === own.id)!;
-    expect(rec.receipts[0].bolla).toMatchObject({ damaged: true });
+  });
+});
+
+describe("supplier names for the suggestions", () => {
+  it("one per name, case and spaces do not count, A→Z, empty dropped", async () => {
+    const { supplierList } = await import("@/lib/store/store-bookings");
+    expect(supplierList(["SAIS", "sais ", "COLZANI  S.P.A", "", null, "A", "Colzani S.P.A", "BIALETTI"])).toEqual(["BIALETTI", "COLZANI S.P.A", "SAIS"]);
   });
 });

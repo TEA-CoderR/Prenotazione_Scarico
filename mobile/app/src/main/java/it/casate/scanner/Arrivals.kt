@@ -50,7 +50,7 @@ data class ANotArrived(val id: Int, val supplier: String, val orderNo: String?, 
                        val lines: List<AGoodsLine>)
 
 data class ABooking(val date: String, val slot: String?, val time: String, val endTime: String, val status: String,
-                    val id: Int = 0, val code: String = "", val pallets: Int = 0)
+                    val id: Int = 0, val code: String = "", val pallets: Int = 0, val parcels: Int = 0)
 data class ALine(val ean: String, val name: String, val boxes: Double)
 data class CalSlot(val slot: String, val time: String, val endTime: String, val capacity: Int, val free: Int)
 data class CalDay(val date: String, val slots: List<CalSlot>)
@@ -84,7 +84,7 @@ object Arrivals {
             amount = if (o.isNull("amount")) null else o.optDouble("amount").takeIf { !it.isNaN() },
             booking = o.optJSONObject("booking")?.let { b ->
                 ABooking(b.optString("date"), str(b, "slot"), b.optString("time"), b.optString("endTime"), b.optString("status"),
-                    b.optInt("id"), b.optString("code"), b.optInt("pallets"))
+                    b.optInt("id"), b.optString("code"), b.optInt("pallets"), b.optInt("parcels"))
             },
             items = o.optJSONArray("lines")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map {
                 ALine(it.optString("ean").ifEmpty { it.optString("code") }, it.optString("name"), it.optDouble("boxes", 0.0))

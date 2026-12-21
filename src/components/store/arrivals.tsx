@@ -507,9 +507,16 @@ function Register({ o, receivers, onDone, onCancel }: { o: Order; receivers: str
                   value={receiver}
                   maxLength={60}
                   onChange={(e) => setReceiver(e.target.value)}
+                  list="arrivi-riceventi"
                   className={`${inputClass} mt-2`}
                 />
               )}
+              {/* typing «RONA» offers RONALDO… (2026-12-21) */}
+              <datalist id="arrivi-riceventi">
+                {receivers.map((n) => (
+                  <option key={n} value={n} />
+                ))}
+              </datalist>
             </div>
             {refused && (
               <Field label="Motivo">

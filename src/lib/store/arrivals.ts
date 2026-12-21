@@ -566,9 +566,10 @@ const receiptSchema = z
   .superRefine((v, ctx) => {
     if (v.result !== "refused" && !v.photo) ctx.addIssue({ code: "custom", message: "Fai la foto della bolla", path: ["photo"] });
     if (v.pages.length && !v.photo) ctx.addIssue({ code: "custom", message: "Manca la prima pagina della bolla", path: ["photo"] });
-    // the scanner lets a delivery go on only with a readable note, or one marked «Bolla rovinata» after three photos
-    if (v.bolla && !v.bolla.readable && !(v.bolla.damaged && v.bolla.tries >= 3))
-      ctx.addIssue({ code: "custom", message: "La bolla non si legge: rifai la foto", path: ["bolla"] });
+    // the scanner lets a delivery go on only with a readable note (2026-12-21: no «Bolla rovinata» any more —
+    // after three bad photos the store registers it on the site, where the office looks at the photo)
+    if (v.bolla && !v.bolla.readable)
+      ctx.addIssue({ code: "custom", message: "La bolla non si legge: rifai la foto o registra l'arrivo dal sito", path: ["bolla"] });
     if (v.result !== "refused" && v.pallets + v.colli === 0) ctx.addIssue({ code: "custom", message: "Quanti bancali o colli sono arrivati?", path: ["colli"] });
     if (v.result === "refused" && !v.reason) ctx.addIssue({ code: "custom", message: "Scegli il motivo del rifiuto", path: ["reason"] });
     if (v.result === "refused" && v.reason === "other" && !v.note) ctx.addIssue({ code: "custom", message: "Scrivi il motivo del rifiuto", path: ["note"] });

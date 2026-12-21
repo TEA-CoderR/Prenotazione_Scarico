@@ -30,7 +30,7 @@ import java.util.UUID
  *                    morning / afternoon with the places left, one tap → «Prenotato»: the day, the time and the code in big
  *                    letters to read to the supplier. Orders of one supplier come on one truck: booked together.
  *   Merce arrivata:  who arrived (booked for today first) → the camera opens → the scanner reads the note: not readable
- *                    = take it again (no skip; after 3 photos «Bolla rovinata» lets it go on, marked for the office);
+ *                    = take it again (no skip; after 3 photos: register it on the site with a photo or a scan of the note);
  *                    readable = the DDT number and date filled in, the supplier's name checked → Tutto / Manca / Respinto,
  *                    who received (this scanner's last one already chosen) → Conferma.
  * SAN FILIPPO also handles the BMS orders (same dock): they carry a «BMS» chip.
@@ -49,6 +49,36 @@ private fun MainActivity.dockField(hint: String, value: String = "", type: Int =
         background = ui.bg(C.CARD, 14, C.LINE2)
         setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
     }
+
+/**
+ * The names that fit what is typed in [field], as chips right under it (2026-12-21: «SAI» → SAIS…, «RONA» →
+ * RONALDO…). Tap = the name goes in the field. Nothing typed: the first names ([showEmpty]) or none. The chips
+ * hide when the field already holds one of the names.
+ */
+internal fun MainActivity.suggestions(field: EditText, all: List<String>, tone: Int, minChars: Int = 1, max: Int = 6,
+                                     showEmpty: Boolean = false, onPick: (String) -> Unit = {}): View {
+    val flow = FlowLayout(this, ui.dp(8), ui.dp(8))
+    fun paint(q: String) {
+        flow.removeAllViews()
+        val k = Dock.norm(q)
+        val list = when {
+            k.isEmpty() && !showEmpty -> emptyList()
+            k.isNotEmpty() && k.length < minChars -> emptyList()
+            k.isNotEmpty() && Dock.isExact(all, q) -> emptyList()
+            else -> Dock.suggest(all, q, max)
+        }
+        for (n in list) flow.addView(ui.choice(n, false, tone) {
+            field.setText(n); field.setSelection(n.length); onPick(n)
+        })
+        flow.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
+    }
+    onText(field) { paint(it) }
+    paint(field.text.toString())
+    return flow
+}
+
+/** The site's page where a delivery is registered with a photo or a scan of the note (after three unreadable photos). */
+private fun MainActivity.sitePage(): String = api.baseUrl.removePrefix("https://").removePrefix("http://").trimEnd('/') + "/negozio/arrivi"
 
 private fun MainActivity.dockFail(e: Throwable?): String =
     if (e is ApiError) (e.message ?: e.code) else "Serve la connessione: riprova con il Wi-Fi."
@@ -271,6 +301,11 @@ internal fun MainActivity.showBookDay(supplier: String, orders: List<AOrder>) {
     var forStore = home                                // a supplier without an order: for this store, or BMS at SAN FILIPPO
     var pick: Pair<CalDay, CalSlot>? = null
     var pallets = orders.mapNotNull { it.booking?.pallets }.maxOrNull() ?: 0
+    // colli (2026-12-21): what was booked, else the ordered boxes of the ticked orders until someone changes it
+    fun orderedColli() = orders.filter { it.id in ticked }.sumOf { it.boxes }.coerceIn(0, 999)
+    var colliTouched = orders.any { (it.booking?.parcels ?: 0) > 0 }
+    var colli = orders.mapNotNull { it.booking?.parcels }.maxOrNull()?.takeIf { it > 0 } ?: orderedColli()
+    var colliStep: Stepper? = null
     var days: List<CalDay> = emptyList()
     val moving = orders.any { it.booking != null }
 
@@ -299,7 +334,11 @@ internal fun MainActivity.showBookDay(supplier: String, orders: List<AOrder>) {
                 t.addView(ui.text(listOfNotNull(o.boxes.takeIf { it > 0 }?.let { "$it ${colli(it)}" }, o.orderedOn?.let { "ordinato " + Arrivals.day(it) },
                     o.booking?.let { "ora " + Arrivals.bookingText(it) }).joinToString(" · "), 12f, C.MUTED).oneLine(), ui.lp(top = 1))
                 r.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
-                ui.tap(r, 10) { if (o.id in ticked) { if (ticked.size > 1) ticked -= o.id } else ticked += o.id; paintOrders() }
+                ui.tap(r, 10) {
+                    if (o.id in ticked) { if (ticked.size > 1) ticked -= o.id } else ticked += o.id
+                    if (!colliTouched) { colli = orderedColli(); colliStep?.refresh() }
+                    paintOrders()
+                }
                 card.addView(r)
             }
         }
@@ -330,18 +369,55 @@ internal fun MainActivity.showBookDay(supplier: String, orders: List<AOrder>) {
     other.addView(otherText, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
     body.addView(other, ui.lp(top = 6))
 
-    // pallets (optional)
+    // colli and pallets (what the supplier says on the phone; colli start from the order)
     val pc = ui.card(18)
     pc.setPadding(ui.dp(14), ui.dp(4), ui.dp(10), ui.dp(4))
-    val pr = ui.row()
-    pr.minimumHeight = ui.dp(60)
-    val pw = ui.col()
-    pw.addView(ui.text("Bancali", 15f, C.INK, ui.bold).oneLine())
-    pw.addView(ui.text("Se il fornitore lo dice", 12f, C.MUTED).oneLine(), ui.lp(top = 1))
-    pr.addView(pw, ui.lp(w = 0, weight = 1f))
-    pr.addView(Stepper(ui, { pallets }, { pallets = it }, 0, 40, 22f, "Quanti bancali?", onChange = {}, onDone = {}, pill = true).view, ui.lp(w = ui.dp(150)))
-    pc.addView(pr)
+    fun amount(label: String, sub: String, step: Stepper): View {
+        val r = ui.row()
+        r.minimumHeight = ui.dp(58)
+        val w = ui.col()
+        w.addView(ui.text(label, 15f, C.INK, ui.bold).oneLine())
+        w.addView(ui.text(sub, 12f, C.MUTED).oneLine(), ui.lp(top = 1))
+        r.addView(w, ui.lp(w = 0, weight = 1f))
+        r.addView(step.view, ui.lp(w = ui.dp(150)))
+        return r
+    }
+    val cs = Stepper(ui, { colli }, { colli = it.coerceAtMost(999); colliTouched = true }, 0, 40, 22f, "Quanti colli?", onChange = {}, onDone = {}, pill = true)
+    colliStep = cs
+    pc.addView(amount("Colli", if (orders.any { it.boxes > 0 }) "Dall'ordine · cambia se serve" else "Se il fornitore lo dice", cs))
+    pc.addView(ui.divider())
+    pc.addView(amount("Bancali", "Se il fornitore lo dice", Stepper(ui, { pallets }, { pallets = it.coerceAtMost(33) }, 0, 40, 22f, "Quanti bancali?", onChange = {}, onDone = {}, pill = true)))
     body.addView(pc, ui.lp(top = 8))
+
+    // already booked: cancel it here too (2026-12-21: before, only from «Ordini»)
+    val wasBooked = orders.firstOrNull { it.booking != null }
+    if (wasBooked != null) {
+        val cancel = ui.row(Gravity.CENTER)
+        cancel.minimumHeight = ui.dp(48)
+        cancel.addView(ui.icon(Icons.BAN, C.RED_INK, 18, 2.2f), ui.fixed(18, 18))
+        cancel.addView(ui.text("Annulla prenotazione", 15f, C.RED_INK, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
+        cancel.contentDescription = "Annulla prenotazione"
+        ui.tap(cancel, 12) {
+            val b = wasBooked.booking!!
+            ui.ask("Annullare la prenotazione?", "$supplier · " + Arrivals.bookingText(b) + "\nIl posto torna libero" +
+                (if (orders.count { it.booking != null } > 1) " (vale per tutti gli ordini dello stesso camion)." else ".") + " Gli ordini restano in elenco.",
+                "Annulla prenotazione", C.RED, Icons.BAN, "Indietro") {
+                val wait = ui.busy("Annullamento…")
+                io.execute {
+                    val r = runCatching { api.cancelArrivalBooking(wasBooked.id) }
+                    main.post {
+                        wait.close()
+                        if (r.isFailure) { ui.notice("Non annullato", dockFail(r.exceptionOrNull())); return@post }
+                        toast("Prenotazione annullata: $supplier")
+                        arrivalsAt = 0
+                        loadArrivals(force = true)
+                        render()
+                    }
+                }
+            }
+        }
+        body.addView(cancel, ui.lp(top = 14))
+    }
 
     root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
     val dockBar = whiteDock()
@@ -356,7 +432,7 @@ internal fun MainActivity.showBookDay(supplier: String, orders: List<AOrder>) {
             val r = runCatching {
                 val ids = if (orders.isEmpty()) listOf(api.addManualOrder(supplier, "", "Prenotato al telefono", forStore.takeIf { it != home && it >= 0 }))
                 else orders.filter { it.id in ticked }.map { it.id }
-                val code = api.bookArrival(ids.first(), d.date, s.slot, pallets, ids.drop(1))
+                val code = api.bookArrival(ids.first(), d.date, s.slot, pallets, ids.drop(1), colli)
                 code to ids
             }
             main.post {
@@ -515,7 +591,14 @@ internal fun MainActivity.showReceivePick() {
                 section("Prenotati per oggi", today, "") { g -> g.booking?.let { Dock.sayHalf(it.slot, it.time, it.endTime).substringBefore(" ·") + " · " } .orEmpty() + ordersSub(g) }
                 val rest = groups.filter { g -> today.none { it.supplier == g.supplier } }
                 section("Altri ordini in arrivo", rest, "") { g -> g.orders.first().let { o -> o.booking?.let { "Prenotato " + Arrivals.day(it.date) } ?: o.expected?.let { "Previsto " + Arrivals.day(it) } ?: "Senza data" } + " · " + ordersSub(g) }
-            } else section("Ordini aperti", Dock.find(groups, q), q) { ordersSub(it) }
+            } else {
+                section("Ordini aperti", Dock.find(groups, q), q) { ordersSub(it) }
+                // a supplier with no order in the list (2026-12-21): the name comes from the full list
+                for (s in Dock.otherSuppliers(av.suppliers, groups, q)) body.addView(ui.listRow(ui.iconBadge(Icons.PLUS, C.GREEN_SOFT, C.GREEN_INK, 40, 20, 2.4f),
+                    marked(s, q), "Nessun ordine aperto: registra lo stesso", C.MUTED, null) { hideKeyboard(field); receiveUnknown(s) }.also {
+                    it.background = ui.bg(C.CARD, 18, C.LINE); it.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
+                }, ui.lp(top = 8))
+            }
             val add = ui.listRow(ui.iconBadge(Icons.PLUS, C.GREEN_SOFT, C.GREEN_INK, 40, 20, 2.4f), "Altro fornitore", "Consegna senza ordine in elenco", C.MUTED, null) {
                 hideKeyboard(field); receiveUnknown(q.trim().uppercase())
             }
@@ -545,20 +628,9 @@ private fun MainActivity.receiveGroup(g: DockGroup) {
 private fun MainActivity.receiveUnknown(typed: String) {
     val av = arrivals
     val c = ui.col()
-    val sup = android.widget.AutoCompleteTextView(this).apply {
-        setText(typed)
-        hint = "Fornitore"
-        setSingleLine()
-        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
-        textSize = 16f
-        setTextColor(C.INK)
-        setHintTextColor(C.FAINT)
-        background = ui.bg(C.CARD, 14, C.LINE2)
-        setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
-        threshold = 1
-        setAdapter(android.widget.ArrayAdapter(this@receiveUnknown, android.R.layout.simple_dropdown_item_1line, av?.suppliers.orEmpty()))
-    }
+    val sup = dockField("Fornitore", typed)
     c.addView(sup)
+    c.addView(suggestions(sup, av?.suppliers.orEmpty(), C.GREEN, minChars = 2), ui.lp(top = 8))
     val dock = av?.dock.orEmpty()
     var forStore = av?.home ?: -1
     if (dock.size > 1) c.addView(ui.seg(dock.map { it.second to null }, 0, C.GREEN) { k -> forStore = dock[k].first }, ui.lp(top = 10))
@@ -590,7 +662,7 @@ private class Page(val jpeg: ByteArray, val read: BollaRead)
 
 /**
  * Registers a delivery. The camera opens at once; the note must be read (Dock.read) before Conferma, or be marked
- * «Bolla rovinata» after [Dock.TRIES_FOR_DAMAGED] photos. Then Tutto / Manca / Respinto, colli and bancali, who received.
+ * registered on the site after [Dock.TRIES_FOR_SITE] photos. Then Tutto / Manca / Respinto, colli and bancali, who received.
  */
 internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, test: Boolean? = null) {
     val key = UUID.randomUUID().toString()
@@ -599,15 +671,13 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
     val pages = mutableListOf<Page>()
     var failed: Page? = null                          // the last photo that could not be read
     var tries = 0
-    var damaged = false
     var checking = false
     var result = "full"
     var reason = ""
     var pallets = 0
     var colli = if (o.boxes in 1..500) o.boxes else 0
     val names = av?.receivers.orEmpty()
-    var receiver = Dock.receiver(api.lastReceiver, names) ?: names.firstOrNull().orEmpty()
-    var typingName = names.isEmpty()
+    val receiver = Dock.receiver(api.lastReceiver, names) ?: names.firstOrNull().orEmpty()
 
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
@@ -677,21 +747,10 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
 
     // 3 · who received
     rest.addView(ui.caption("Ricevuto da"), ui.lp(top = 16))
-    val other = dockField("Nome e cognome", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
-    other.visibility = if (typingName) View.VISIBLE else View.GONE
-    val who = FlowLayout(this, ui.dp(8), ui.dp(8))
-    fun paintWho() {
-        who.removeAllViews()
-        for (n in names) who.addView(ui.choice((if (!typingName && receiver == n) "✓ " else "") + n, !typingName && receiver == n, C.TEAL) {
-            typingName = false; receiver = n; other.visibility = View.GONE; paintWho()
-        })
-        if (names.isNotEmpty()) who.addView(ui.choice("+ Altro", typingName, C.TEAL) {
-            typingName = true; receiver = ""; other.visibility = View.VISIBLE; other.requestFocus(); showKeyboard(other); paintWho()
-        })
-    }
-    paintWho()
-    if (names.isNotEmpty()) rest.addView(who, ui.lp(top = 8))
+    // the name typed with the names of the store under it (2026-12-21: «RONA» → RONALDO); the last one is filled in
+    val other = dockField("Nome di chi riceve", receiver, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS).apply { setSelectAllOnFocus(true) }
     rest.addView(other, ui.lp(top = 8))
+    rest.addView(suggestions(other, names, C.TEAL, showEmpty = true, max = 8) { hideKeyboard(other) }, ui.lp(top = 8))
     rest.addView(note, ui.lp(top = 12))
     body.addView(rest)
 
@@ -700,7 +759,7 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
     val bar = whiteDock()
     root.addView(bar)
 
-    fun ok() = pages.isNotEmpty() || damaged
+    fun ok() = pages.isNotEmpty()
     lateinit var paintShots: () -> Unit
     fun accept(p: Page) {
         pages += p
@@ -765,7 +824,7 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
             c.addView(ui.text("Obbligatoria · tutta la pagina, ben ferma", 12f, C.MUTED), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 2))
             ui.tap(c, 18) { takePhoto() }
             shots.addView(c, LinearLayout.LayoutParams(resources.displayMetrics.widthPixels - ui.dp(32), ui.dp(160)))
-        } else if (failed == null && pages.size < Dock.MAX_PAGES && !damaged) {
+        } else if (failed == null && pages.size < Dock.MAX_PAGES) {
             val c = ui.col()
             c.gravity = Gravity.CENTER
             c.background = ui.dashed(C.LINE2, C.CARD, 16)
@@ -781,19 +840,18 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
         val bad = failed
         when {
             checking -> {}
-            damaged -> {
-                val v = ui.card(16, 0xFFFFF4DB.toInt(), C.AMBER_LINE)
-                v.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
-                v.addView(ui.text("Bolla rovinata", 16f, C.AMBER_INK, ui.bold))
-                v.addView(ui.text("Registrata con la foto com'è: l'ufficio acquisti la vede segnata e la controlla.", 13f, C.INK), ui.lp(top = 4))
-                verdict.addView(v)
-            }
             bad != null -> {
                 val v = ui.card(16, C.RED_BG, 0xFFF3B8B2.toInt())
                 v.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
                 v.addView(ui.text(if (bad === failed && pages.isNotEmpty()) "Pagina ${pages.size + 1} non leggibile" else "Bolla non leggibile", 17f, C.RED_INK, ui.bold))
                 for (why in bad.read.reasons.take(3)) v.addView(ui.text("• $why", 14f, C.INK), ui.lp(top = 6))
                 v.addView(ui.text("Appoggia la bolla sul piano, tieni lo scanner fermo con due mani, tutta la pagina nella foto.", 12f, C.MUTED), ui.lp(top = 8))
+                if (pages.isEmpty() && tries >= Dock.TRIES_FOR_SITE) {
+                    v.addView(ui.divider(), ui.lp(top = 10))
+                    v.addView(ui.text("Non si legge dopo $tries foto", 15f, C.INK, ui.bold), ui.lp(top = 10))
+                    v.addView(ui.text("Non si può confermare senza una bolla leggibile. Registra l'arrivo dal sito con la foto o la scansione della bolla:", 13f, C.INK), ui.lp(top = 4))
+                    v.addView(ui.text(sitePage(), 14f, C.NAVY, ui.bold), ui.lp(top = 4))
+                }
                 verdict.addView(v)
             }
             first != null -> {
@@ -825,17 +883,15 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
             checking -> bar.addView(ui.primary("Leggo la bolla…", C.GREEN, false, null) {})
             !ok() && pages.isEmpty() && bad == null && !(result == "refused" && reason == "no_ddt") ->
                 bar.addView(ui.primary("Fotografa la bolla", C.GREEN, true, Icons.CAMERA) { takePhoto() })
-            bad != null && !damaged -> {
+            bad != null -> {
                 bar.addView(ui.primary("Rifai la foto", C.RED, true, Icons.CAMERA) {
                     if (pages.isEmpty()) { failed = null }
                     takePhoto()
                 })
                 val n = tries
-                if (pages.isEmpty() && n >= Dock.TRIES_FOR_DAMAGED) bar.addView(ui.ghost("Bolla rovinata o sbiadita", C.AMBER_INK) {
-                    ui.ask("Bolla rovinata?", "Solo se la bolla è strappata, bagnata o sbiadita e non si legge in nessun modo.\n" +
-                        "La registro con l'ultima foto, segnata per l'ufficio acquisti.", "Sì, è rovinata", C.AMBER_INK, Icons.ALERT, "Rifaccio la foto") {
-                        damaged = true; paintShots(); paintDock()
-                    }
+                if (pages.isEmpty() && n >= Dock.TRIES_FOR_SITE) bar.addView(ui.ghost("Registra dal sito", C.NAVY) {
+                    ui.notice("Registra dal sito", "Dal computer apri ${sitePage()}, cerca ${o.supplier} e tocca «Merce arrivata»: " +
+                        "carica la foto o la scansione della bolla.\nL'ufficio acquisti la controlla.")
                 })
                 else if (pages.isNotEmpty()) bar.addView(ui.ghost("Lascia stare questa pagina", C.MUTED) { failed = null; paintShots(); paintDock() })
                 else bar.addView(ui.text("Tentativo $n · la bolla è obbligatoria", 12f, C.FAINT).apply { gravity = Gravity.CENTER }, ui.lp(top = 8))
@@ -853,15 +909,15 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
 
     // ---- send
     fun send() {
-        val name = (if (typingName) other.text.toString() else receiver).trim()
+        val name = other.text.toString().trim()
         val b = JSONObject().put("key", key).put("result", result).put("receiver", name).put("docType", docType)
             .put("pallets", if (result == "refused") 0 else pallets).put("colli", if (result == "refused") 0 else colli)
         if (num.text.isNotBlank()) b.put("ddt", num.text.toString().trim())
         if (result == "refused") b.put("reason", reason)
         note.text.toString().trim().takeIf { it.isNotEmpty() }?.let { b.put("note", it) }
         val first = pages.firstOrNull()?.read ?: failed?.read
-        val photo = pages.firstOrNull()?.jpeg ?: failed?.jpeg?.takeIf { damaged }
-        if (first != null) b.put("bolla", JSONObject().put("readable", pages.isNotEmpty()).put("damaged", damaged && pages.isEmpty()).put("tries", tries.coerceAtLeast(1))
+        val photo = pages.firstOrNull()?.jpeg
+        if (first != null && pages.isNotEmpty()) b.put("bolla", JSONObject().put("readable", true).put("damaged", false).put("tries", tries.coerceAtLeast(1))
             .put("lines", first.lines).put("chars", first.chars).put("ddtNo", first.ddtNo ?: JSONObject.NULL).put("ddtDate", first.ddtDate ?: JSONObject.NULL)
             .put("supplierMatch", first.supplierMatch ?: JSONObject.NULL).put("text", pages.joinToString("\n\n") { it.read.text }.ifEmpty { first.text }.take(8000)))
         val wait = ui.busy("Registrazione…")
@@ -893,7 +949,7 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
         }
     }
     confirmReceive = fun() {
-        val name = (if (typingName) other.text.toString() else receiver).trim()
+        val name = other.text.toString().trim()
         val noteText = note.text.toString().trim()
         val miss = when {
             !ok() && !(result == "refused" && reason == "no_ddt") -> "Prima fotografa la bolla"
@@ -919,15 +975,19 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
     paintShots(); paintDock()
     showFull(root, dark = false) { leave() }
     testRetake = { if (fullScreen) runCheck(Ocr.testNote(false), 1) }
+    testReceiver = { t -> if (fullScreen) { scroll.post { scroll.smoothScrollTo(0, rest.bottom) }; other.requestFocus(); other.setText(t); other.setSelection(t.length) } }
     if (test != null) runCheck(Ocr.testNote(test), 1)
     else if (autoCamera) main.postDelayed({ if (fullScreen) takePhoto() }, 250)
 }
 
 /** The Conferma of the page on screen (set by showReceive). */
 private var confirmReceive: () -> Unit = {}
-/** TEST app: another unreadable photo on the page on screen (screenshots of «Bolla rovinata»). */
+/** TEST app: another unreadable photo on the page on screen (screenshots of «Registra dal sito»). */
 private var testRetake: () -> Unit = {}
 internal fun testRetakeBad() = testRetake()
+/** TEST app: letters typed in «Ricevuto da» (screenshot of the names offered). */
+private var testReceiver: (String) -> Unit = {}
+internal fun testTypeReceiver(t: String) = testReceiver(t)
 
 /** A photo of the note, full screen (pinch is the system viewer's: here a simple large view). */
 private fun MainActivity.showNote(jpeg: ByteArray) {
