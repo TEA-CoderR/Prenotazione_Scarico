@@ -97,4 +97,18 @@ class NewTransferTest {
         assertNull(NewTransfer.wholePack(2.5))
         assertNull(NewTransfer.wholePack(null))
     }
+
+    @Test
+    fun aCodeTypedByHandOpensOnlyWhatIsCertain() {
+        val a = "8001090213465"; val b = "8001090000011"
+        assertEquals(a, NewTransfer.typedCode("3465", listOf(a)))           // the only one with those digits
+        assertNull(NewTransfer.typedCode("8001090", listOf(a, b)))          // more than one: choose from the list
+        assertNull(NewTransfer.typedCode("3465", emptyList()))              // not a barcode: nothing to open
+        assertEquals(b, NewTransfer.typedCode(b, listOf(a, b)))             // the whole code, exactly
+        assertEquals("80012345", NewTransfer.typedCode("0080012345", listOf("80012345", a)))
+        assertEquals("8000187083638", NewTransfer.typedCode("8000187083638", emptyList()))  // no answer yet / other barcode: the server decides
+        assertEquals("8052464020225", NewTransfer.typedCode("8000187083638", listOf("8052464020225")))  // another barcode of that product
+        assertNull(NewTransfer.typedCode("DASH", listOf(a)))                // a name: the list
+        assertNull(NewTransfer.typedCode("346", listOf(a)))
+    }
 }
