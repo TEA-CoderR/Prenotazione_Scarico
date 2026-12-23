@@ -47,6 +47,29 @@ for S in grande tc22 piccolo; do
   start --es page mhome --es pairCode GESTIONE --es scan 8000000000017; shot $S-dopo-8-scheda-gestione 8
   start --es page mhome --es pairCode GESTIONE --es scan 8000000000017 --es fit 0; shot $S-prima-8-scheda-gestione 8
 done
+# «Nuovo trasferimento»: the search button, by the last digits, by name, the product opened, an unknown code (2026-12-23)
+tap_desc() {    # tap the middle of the first view with content-desc = $1
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+  set -- $(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep "content-desc=\"$1\"" | head -1 \
+    | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/')
+  [ -n "${4:-}" ] && adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
+}
+find_in_newtr() { start --es page newtr --es pairCode "$1"; sleep 6; tap_desc "Cerca un articolo da trasferire"; sleep 2; }
+start --es page home --es pairCode TEST; sleep 8
+for S in grande tc22 piccolo; do
+  size $S
+  start --es page newtr; shot $S-9a-trasferimento-lente 6
+  find_in_newtr TEST; shot $S-9b-cerca-vuoto 2
+  adb shell input text 3465; shot $S-9c-ultime-cifre 4
+  adb shell input keyevent KEYCODE_ENTER; shot $S-9d-aperto 5
+  adb shell input keyevent KEYCODE_BACK; shot $S-9e-indietro 4
+done
+size tc22
+find_in_newtr TEST; adb shell input text SVELTO; shot tc22-9f-per-nome 4
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; shot tc22-9g-indietro-dalla-ricerca 4
+start --es page home --es pairCode BMS; sleep 8
+find_in_newtr BMS; adb shell input text 3465; shot tc22-9h-bms 4
+adb shell input keyevent KEYCODE_ENTER; shot tc22-9i-bms-aperto 5
 size grande
 adb logcat -d -t 400 '*:E' > "$OUT/logcat-errors.txt" || true
 ls -la "$OUT"

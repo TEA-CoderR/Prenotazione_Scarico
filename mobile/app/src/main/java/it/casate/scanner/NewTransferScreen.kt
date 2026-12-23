@@ -251,8 +251,15 @@ internal fun MainActivity.showNewTransfer() {
     root.addView(head)
     root.addView(View(this).apply { setBackgroundColor(C.LINE) }, ui.lp(h = 1))
     val body = ui.col()
-    body.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(24))
-    root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
+    // a label that does not read (2026-12-23, the store): the round search button of the other pages, by name or code
+    body.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(16 + 64))
+    val stage = FrameLayout(this)
+    stage.addView(ScrollView(this).apply { addView(body) }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+    stage.addView(searchButton("Cerca un articolo da trasferire") { newTransferSearch() },
+        FrameLayout.LayoutParams(ui.dp(Finder.SIZE), ui.dp(Finder.SIZE), Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(0, 0, ui.dp(Finder.MARGIN), ui.dp(Finder.MARGIN))
+        })
+    root.addView(stage, ui.lp(h = 0, weight = 1f))
     val bottom = dock()
     val bar = ui.row()
     bottom.addView(bar)
@@ -373,6 +380,9 @@ internal fun MainActivity.showNewTransfer() {
     scanHook = { raw -> newTransferScan(raw); true }
 }
 
+/** The search page for this transfer: the product chosen opens like a scan (what each store gets). */
+internal fun MainActivity.newTransferSearch() = showSearchPage(back = { showNewTransfer() }) { ean, failed -> newTransferScan(ean, failed) }
+
 internal object NtPage {
     var reload: (() -> Unit)? = null
 }
@@ -414,11 +424,11 @@ private fun fmt(d: Double) = if (d == Math.floor(d)) d.toLong().toString() else 
  * A scan in «Nuovo trasferimento»: the product page (like «Scheda prodotto» of Oggi) with a stepper per store.
  * It is a page, not a window: every scan (also the second, third…) goes to the page and opens the next product,
  * whatever way the scanner sends the code. Scans that arrive while a product is still loading are not lost: the
- * last one wins.
+ * last one wins. failed = nothing was opened (unknown, no connection).
  */
-internal fun MainActivity.newTransferScan(raw: String) {
+internal fun MainActivity.newTransferScan(raw: String, failed: () -> Unit = {}) {
     val ean = Catalog.keys(raw).firstOrNull() ?: raw.trim()
-    if (ean.isEmpty()) return
+    if (ean.isEmpty()) return failed()
     NtState.leave?.invoke()          // what the page on screen has not saved yet goes first (same queue)
     NtState.want = ean
     io.execute {
@@ -429,12 +439,13 @@ internal fun MainActivity.newTransferScan(raw: String) {
             if (NtState.want != ean) return@post       // a newer scan is on its way
             val e = card.exceptionOrNull() ?: draft.exceptionOrNull()
             if (e is ApiError && e.status == 401) return@post unpaired()
-            if (e != null) { beep(Kind.UNKNOWN); return@post ui.notice("Serve la connessione", "Per vedere le giacenze dei negozi serve il Wi-Fi.").let { } }
+            if (e != null) { failed(); beep(Kind.UNKNOWN); return@post ui.notice("Serve la connessione", "Per vedere le giacenze dei negozi serve il Wi-Fi.").let { } }
             val d = draft.getOrThrow()
             NtState.draft = d
             val c = card.getOrNull()
             val old = d.find(ean)
             if (c == null && old == null) {
+                failed()
                 beep(Kind.UNKNOWN)
                 ui.notice("Articolo sconosciuto", "$ean non è nel catalogo pubblicato dall'ufficio: non si può trasferire da qui.")
                 return@post

@@ -848,6 +848,24 @@ SCREENS["guide_bms_search"] = (
 )
 
 
+# 2026-12-23 · «Nuovo trasferimento»: the search button (a label that does not read) and its page
+SCREENS["guide_newtr_search"] = (
+    '<div style="background:#fff;padding:12px 14px;border-bottom:1px solid #E1E6EF;display:flex;gap:10px;align-items:center">'
+    '<div class="back" style="background:#F3F5F9;color:#0B1220">‹</div><div><div class="t">Nuovo trasferimento</div><div class="sb">Da S.FILIPPO · 2 articoli · 32 pz</div></div></div>'
+    + _tcap("ARTICOLI", "2")
+    + _TBOX + ln("VI", "", "VIT BOBINA DOPPIA CASA LAVORO", _ntchip(2, 10) + " " + _ntchip(4, 10), "", '<div class="mono" style="font-weight:700">16 pz</div>')
+    + ln("DO", "", "DOTS C/6 BICCH.ACQUA 25 CL", _ntchip(2, 12), "", '<div class="mono" style="font-weight:700">4 pz</div>') + '</div>'
+    '<div style="display:flex;justify-content:flex-end;padding:14px 16px 12px"><div data-mk="1" style="width:48px;height:48px;border-radius:50%;background:#fff;border:1px solid #D5DBE6;'
+    'box-shadow:0 3px 8px rgba(11,18,32,.18);display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0B1220" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></div></div>'
+    '<div style="background:#fff;border-top:1px solid #E1E6EF;border-bottom:1px solid #E1E6EF;padding:10px 14px"><div class="btn" style="background:#6D3FD1">Registra · 2 negozi</div></div>'
+    '<div style="padding:22px 14px 0;display:flex;gap:10px;align-items:center"><div class="back" style="background:#fff;color:#0B1220">‹</div>'
+    '<div data-mk="2" class="grow" style="height:46px;background:#fff;border:2px solid #2F6BFF;border-radius:14px;display:flex;align-items:center;padding:0 12px"><b class="mono grow" style="font-size:16px">3465</b><span style="color:#5B6478">✕</span></div></div>'
+    '<div class="sec" style="padding-top:14px">1 ARTICOLO</div>'
+    '<div data-mk="3" style="margin:0 14px;border:1px solid #E1E6EF;border-radius:16px;overflow:hidden">'
+    + ln("DA", "", "DASH LIQUIDO 23 LAV", "8001090213465 · Detersivi", "", '<div style="color:#8A93A6;font-size:20px">›</div>') + '</div>'
+)
+
+
 def render(names=None):
     from playwright.sync_api import sync_playwright
     os.makedirs(OUT, exist_ok=True)

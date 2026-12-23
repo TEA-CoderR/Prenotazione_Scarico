@@ -48,6 +48,20 @@ data class NMade(val key: String, val name: String, val by: String?, val at: Lon
 data class NMadeView(val store: Int, val drafts: List<NDraftSum>, val made: List<NMade>, val deleted: List<NDraftSum>)
 
 object NewTransfer {
+    /** A whole barcode typed by hand (EAN-8, UPC, EAN-13, ITF-14), not only some of its digits. */
+    fun fullCode(q: String): Boolean = q.length in setOf(8, 12, 13, 14) && q.all { it.isDigit() }
+
+    /**
+     * «Cerca» pressed with a code typed because the label does not read (2026-12-23): the product to open, null = keep
+     * the list. [found] = the barcodes the search answered: the one typed, or the only one with those digits; a whole
+     * barcode is opened also without an answer (the server knows the other barcodes of a product, or says it is unknown).
+     */
+    fun typedCode(q: String, found: List<String>): String? {
+        if (q.length < 4 || !q.all { it.isDigit() }) return null
+        found.firstOrNull { it.trimStart('0') == q.trimStart('0') }?.let { return it }
+        return found.singleOrNull() ?: q.takeIf { fullCode(it) }
+    }
+
     val SHOPS = listOf(1, 2, 3, 4, 5)
     /** Most pieces on one line (as the server: MAX_LINE_QTY). */
     const val MAX = 5000

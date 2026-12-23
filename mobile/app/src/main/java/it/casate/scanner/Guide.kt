@@ -38,7 +38,16 @@ object Guide {
         "Il FORNITORE ora è in blu accanto al reparto, sopra il nome, senza «S.R.L.», «S.P.A.»…: si legge tutto.",
         "Sugli scanner con lo schermo più piccolo la scheda di un articolo (DETERSIVI, Scheda prodotto, Nuovo trasferimento) si rimpicciolisce un po' per stare tutta nello schermo: non serve più scorrere."))
 
+    // 2026-12-23: a label that does not read — for stores, BMS and manager scanners
+    private val NEWTR_SEARCH = Page("guide_newtr_search", "Cerca senza scansionare", listOf(
+        "Il codice a barre non si legge? In «Nuovo trasferimento» tocca la lente in basso a destra.",
+        "Scrivi il nome o le ultime cifre del codice, poi tocca l'articolo.",
+        "Si apre come dopo una lettura: scegli quanti pezzi dare a ogni negozio. Il tasto giallo funziona sempre."))
+
     val RELEASES = listOf(
+        Release("2026-12-23-cerca-trasf", "Trasferimenti: cerca un articolo", listOf(NEWTR_SEARCH)),
+        Release("2026-12-23-bms-cerca-trasf", "Trasferimenti: cerca un articolo", listOf(NEWTR_SEARCH), bms = true),
+        Release("2026-12-23-gestione-cerca-trasf", "Trasferimenti: cerca un articolo", listOf(NEWTR_SEARCH), manager = true),
         // «a colli» went out first (#87): this one only says what is new now (2026-12-19)
         Release("2026-12-19-schermo", "Tutto in una schermata", listOf(SCREEN)),
         Release("2026-12-19-gestione-schermo", "Tutto in una schermata", listOf(SCREEN), manager = true),
