@@ -178,7 +178,7 @@ internal fun MainActivity.testHook(i: Intent?) {
                             "dockbook" -> showBookSearch(find)
                             "dockday" -> two?.let { showBookDay(it.supplier, it.orders) }
                             "dockbooked" -> two?.let { showBooked(it.supplier, v?.today ?: "2026-12-22",
-                                CalSlot("am", "09:00", "13:00", 5, 3), "P-4821", 2, "1612 (BMS) e 1712") }
+                                CalSlot("day", "09:00", "18:00", 5, 3), "P-4821", 2, "1612 (BMS) e 1712") }
                             "dockreceive" -> showReceivePick()
                             "dockbolla" -> two?.orders?.firstOrNull()?.let { o ->
                                 when (TestHook.open) {

@@ -260,7 +260,7 @@ def arrivals():
         ls = [dict(x, missing=x["ordered"] - x["got"]) for x in gi["lines"] if x["got"] < x["ordered"]]
         return {"id": oid, "supplier": sup, "orderedOn": day(-8), "orderNo": no, "on": gi["on"], "invoices": gi["invoices"], "lines": ls}
     bk = {"date": day(0), "slot": "day", "time": "09:00", "endTime": "18:00", "status": "confirmed", "id": 41, "code": "P-4790", "pallets": 2}
-    bk2 = {"date": day(0), "slot": "pm", "time": "13:00", "endTime": "18:00", "status": "confirmed", "id": 42, "code": "P-4801", "pallets": 0}
+    bk2 = {"date": day(0), "slot": "day", "time": "09:00", "endTime": "18:00", "status": "confirmed", "id": 42, "code": "P-4801", "pallets": 0}
     return {"today": TODAY.isoformat(), "receivers": ["Ronaldo", "Lucas", "Barbara", "Dimitra", "Rosanna", "Marco Ronaldi"],
             "suppliers": ["COLOMBO SRL", "COLZANI BIS", "DOPLA", "FACCO", "MELONI", "NEW GREEN", "ZAMBETTI", "SAIS", "SAI ENERGIA SRL", "CASA SAINT", "MASAI"],
             "dock": [{"code": 3, "name": "SAN FILIPPO"}, {"code": 0, "name": "BMS"}],
