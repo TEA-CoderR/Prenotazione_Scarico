@@ -71,6 +71,12 @@ object Dock {
             .sortedWith(compareBy<DockGroup>({ it.toBook == 0 }, { it.orders.minOf { o -> o.expected ?: "9999" } }, { it.supplier }))
 
     /**
+     * One line per open order (2026-12-26: «把几个订单都放一块去选择预约时间这个设计太sb了，很容易选错！»): a booking is
+     * always for one order; the same order as [groups].
+     */
+    fun singles(open: List<AOrder>): List<DockGroup> = groups(open).flatMap { g -> g.orders.map { DockGroup(g.supplier, listOf(it)) } }
+
+    /**
      * The groups matching what the cashier typed: a name that starts with it first, then a word that starts with it,
      * then anywhere in the name or in an order number. Empty query = all.
      */
