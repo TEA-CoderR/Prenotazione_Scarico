@@ -887,10 +887,18 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
     body.addView(label("1 · Bolla"), ui.lp(top = 4))
     val bolla = ui.col()
     body.addView(bolla, ui.lp(top = 8))
+    // the number is typed by hand, always (2026-12-26: «BOLLA的号码…一定要手动输，现在没法自动识别…全是错的»)
     val num = EditText(this).apply {
-        hint = "scrivilo"; setSingleLine(); textSize = 14f; setTextColor(C.INK); setHintTextColor(C.AMBER_INK); background = null
-        setPadding(0, 0, 0, 0); typeface = Typeface.DEFAULT_BOLD; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+        hint = "Numero della bolla (obbligatorio)"; setSingleLine(); textSize = 17f; setTextColor(C.INK); setHintTextColor(C.FAINT)
+        typeface = Typeface.DEFAULT_BOLD
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        imeOptions = EditorInfo.IME_ACTION_DONE
+        background = ui.bg(C.CARD, 14, C.LINE2)
+        setPadding(ui.dp(16), 0, ui.dp(16), 0)
+        setOnFocusChangeListener { _, on -> background = ui.bg(C.CARD, 14, if (on) C.TEAL else C.LINE2, if (on) 2 else 1) }
     }
+    body.addView(num, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(52)).apply { topMargin = ui.dp(10) })
     var docType = "ddt"
 
     // 2 · how it came
@@ -900,7 +908,7 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
     val refusedBox = ui.col()
     // the note is always there (2026-12-26: «备注呢？被你删掉了？»); «3» → «3 EPAL» in the drop-down
     val note = EditText(this).apply {
-        hint = "Nota (es. 3 EPAL)"
+        hint = "Nota (facoltativa)"
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
     }
     lateinit var paintDock: () -> Unit
@@ -908,7 +916,7 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
         result = listOf("full", "partial", "refused")[k]
         goods.visibility = if (result == "refused") View.GONE else View.VISIBLE
         refusedBox.visibility = if (result == "refused") View.VISIBLE else View.GONE
-        note.hint = when (result) { "partial" -> "Cosa manca? (obbligatorio)"; "refused" -> "Nota"; else -> "Nota (es. 3 EPAL)" }
+        note.hint = if (result == "partial") "Cosa manca? (obbligatorio)" else "Nota (facoltativa)"
         paintDock()
     }, ui.lp(top = 8))
     goods.addView(colliBancali({ colli }, { colli = it }, { pallets }, { pallets = it }), ui.lp(top = 10))
@@ -949,7 +957,6 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
         pages += p
         failed = null
         if (pages.size == 1) {
-            p.read.ddtNo?.let { if (num.text.isBlank()) num.setText(it) }
             docType = p.read.docType
         }
     }
@@ -1058,8 +1065,6 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
                     row.addView(v, ui.lp(w = 0, weight = 1f))
                     t.addView(row, ui.lp(top = 6))
                 }
-                (num.parent as? android.view.ViewGroup)?.removeView(num)
-                kv(if (first.read.docType == "fattura") "Fattura n." else "DDT n.", num)
                 first.read.ddtDate?.let { kv("Data", ui.text(it, 14f, C.INK, ui.bold).oneLine()) }
                 when (first.read.supplierMatch) {
                     true -> kv("Fornitore", ui.text(o.supplier + " ✓", 14f, C.GREEN_INK, ui.bold).oneLine())
@@ -1168,6 +1173,7 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
         val noteText = note.text.toString().trim()
         val miss = when {
             !ok() && !(result == "refused" && reason == "no_ddt") -> "Prima fotografa la bolla"
+            num.text.isBlank() && !(result == "refused" && reason == "no_ddt") -> "Scrivi il numero della bolla"
             result == "partial" && noteText.isEmpty() -> "Scrivi cosa manca"
             result == "refused" && reason.isEmpty() -> "Scegli perché è respinto"
             result == "refused" && reason == "other" && noteText.isEmpty() -> "Scrivi il motivo"
@@ -1176,7 +1182,8 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
         }
         if (miss != null) {
             toast(miss)
-            if (result != "full" && noteText.isEmpty() && (result == "partial" || reason == "other")) { note.requestFocus(); showKeyboard(note) }
+            if (num.text.isBlank() && miss.contains("numero")) { num.requestFocus(); showKeyboard(num) }
+            else if (result != "full" && noteText.isEmpty() && (result == "partial" || reason == "other")) { note.requestFocus(); showKeyboard(note) }
             else if (name.length < 2) { other.requestFocus(); showKeyboard(other) }
             return
         }
