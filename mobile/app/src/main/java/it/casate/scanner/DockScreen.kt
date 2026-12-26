@@ -918,8 +918,9 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
 
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
+    var filled: () -> Boolean = { false }
     fun leave() {
-        if (pages.isEmpty() && failed == null) return render()
+        if (pages.isEmpty() && failed == null && !filled()) return render()
         ui.ask("Uscire senza registrare?", "La foto della bolla e quello che hai inserito si perdono.", "Esci", C.RED, cancel = "Resta") { render() }
     }
     val sub = listOfNotNull(o.orderNo?.let { "Ordine $it" }, if (o.entityCode != home && o.entityCode >= 0) o.store else null,
@@ -934,7 +935,7 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
     body.addView(bolla, ui.lp(top = 8))
     // the number is typed by hand, always (2026-12-26: «BOLLA的号码…一定要手动输，现在没法自动识别…全是错的»)
     val num = EditText(this).apply {
-        hint = "Numero della bolla (obbligatorio)"; setSingleLine(); textSize = 17f; setTextColor(C.INK); setHintTextColor(C.FAINT)
+        hint = "Numero (obbligatorio)"; setSingleLine(); textSize = 17f; setTextColor(C.INK); setHintTextColor(C.FAINT)
         typeface = Typeface.DEFAULT_BOLD
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
@@ -943,8 +944,12 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
         setPadding(ui.dp(16), 0, ui.dp(16), 0)
         setOnFocusChangeListener { _, on -> background = ui.bg(C.CARD, 14, if (on) C.TEAL else C.LINE2, if (on) 2 else 1) }
     }
-    body.addView(num, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(52)).apply { topMargin = ui.dp(10) })
+    // DDT or Fattura chosen by hand too (the reading of the photo gets it wrong), as on the page before 2026-12-20
     var docType = "ddt"
+    val docRow = ui.row()
+    docRow.addView(segPill(listOf("DDT", "Fattura"), 0, listOf(C.SLATE, C.SLATE)) { k -> docType = if (k == 0) "ddt" else "fattura" }, ui.lp(w = ui.dp(170)))
+    docRow.addView(num, LinearLayout.LayoutParams(0, ui.dp(52), 1f).apply { marginStart = ui.dp(10) })
+    body.addView(docRow, ui.lp(top = 10))
 
     // 2 · how it came
     val rest = ui.col()
@@ -965,6 +970,18 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
         paintDock()
     }, ui.lp(top = 8))
     goods.addView(colliBancali({ colli }, { colli = it }, { pallets }, { pallets = it }), ui.lp(top = 10))
+    if (o.boxes > 0) goods.addView(ui.text("Ordinati ${o.boxes} " + (if (o.boxes == 1) "collo" else "colli"), 12.5f, C.MUTED).apply { setPadding(ui.dp(4), 0, 0, 0) }, ui.lp(top = 6))
+    // the amount of the bolla, optional (it was on the page before 2026-12-20: «还少了一个importo»)
+    val amount = EditText(this).apply {
+        hint = "Importo € (facoltativo)"; setSingleLine(); textSize = 16f; setTextColor(C.INK); setHintTextColor(C.FAINT)
+        inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        background = ui.bg(C.CARD, 14, C.LINE2)
+        setPadding(ui.dp(16), 0, ui.dp(16), 0)
+        setOnFocusChangeListener { _, on -> background = ui.bg(C.CARD, 14, if (on) C.TEAL else C.LINE2, if (on) 2 else 1) }
+    }
+    goods.addView(amount, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(52)).apply { topMargin = ui.dp(10) })
+    fun amountValue() = amount.text.toString().replace(",", ".").trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
     rest.addView(goods)
     refusedBox.visibility = View.GONE
     val why = FlowLayout(this, ui.dp(8), ui.dp(8))
@@ -1001,9 +1018,6 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
     fun accept(p: Page) {
         pages += p
         failed = null
-        if (pages.size == 1) {
-            docType = p.read.docType
-        }
     }
     // the check (Ocr + Dock.read) runs on its own thread: the recognition takes a second or two
     fun runCheck(jpeg: ByteArray, page: Int) {
@@ -1172,6 +1186,8 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
         }
     }
 
+    filled = { result != "full" || pallets > 0 || colli > 0 || reason.isNotEmpty() || listOf(num, note, amount).any { it.text.isNotBlank() } }
+
     // ---- send
     fun send() {
         val name = other.text.toString().trim()
@@ -1179,6 +1195,7 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
             .put("pallets", if (result == "refused") 0 else pallets).put("colli", if (result == "refused") 0 else colli)
         if (num.text.isNotBlank()) b.put("ddt", num.text.toString().trim())
         if (result == "refused") b.put("reason", reason)
+        amountValue()?.let { if (result != "refused") b.put("amount", it) }
         note.text.toString().trim().takeIf { it.isNotEmpty() }?.let { b.put("note", it) }
         val first = pages.firstOrNull()?.read
         val photo = pages.firstOrNull()?.jpeg
@@ -1219,6 +1236,7 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
         val miss = when {
             !ok() && !(result == "refused" && reason == "no_ddt") -> "Prima fotografa la bolla"
             num.text.isBlank() && !(result == "refused" && reason == "no_ddt") -> "Scrivi il numero della bolla"
+            result != "refused" && amount.text.isNotBlank() && amountValue() == null -> "Controlla l'importo"
             result == "partial" && noteText.isEmpty() -> "Scrivi cosa manca"
             result == "refused" && reason.isEmpty() -> "Scegli perché è respinto"
             result == "refused" && reason == "other" && noteText.isEmpty() -> "Scrivi il motivo"
@@ -1232,11 +1250,13 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
             else if (name.length < 2) { other.requestFocus(); showKeyboard(other) }
             return
         }
-        // «Tutto» needs no second question (quick); a missing part or a refusal is said once more
-        if (result == "full") return send()
-        val text = if (result == "partial") "Arrivato in parte. Manca: $noteText"
+        // said once more before it is saved, «Tutto» too (as on the page before 2026-12-20)
+        val what = listOfNotNull(pallets.takeIf { it > 0 }?.let { "$it " + if (it == 1) "bancale" else "bancali" }, colli.takeIf { it > 0 }?.let { "$it " + (if (it == 1) "collo" else "colli") }).joinToString(" e ")
+        val doc = (if (docType == "fattura") "Fattura " else "DDT ") + num.text.toString().trim()
+        val text = if (result == "full") "Arrivato tutto" + (if (what.isNotEmpty()) ": $what" else "") + ". $doc, ricevuto da $name."
+        else if (result == "partial") "Arrivato in parte. Manca: $noteText"
         else "Respinto: " + (REFUSE_WHY.firstOrNull { it.first == reason }?.second ?: "") + ". L'ufficio acquisti chiederà una nuova consegna."
-        ui.ask("Confermi?", "$text\nDopo la conferma non si modifica.", "Conferma", if (result == "refused") C.RED else C.AMBER_INK, Icons.CHECK, "Indietro") { send() }
+        ui.ask("Confermi?", "$text\nDopo la conferma non si modifica.", "Conferma", when (result) { "refused" -> C.RED; "partial" -> C.AMBER_INK; else -> C.GREEN }, Icons.CHECK, "Indietro") { send() }
     }
 
     paintBolla(); paintDock()
