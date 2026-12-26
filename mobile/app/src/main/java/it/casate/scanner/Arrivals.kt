@@ -20,6 +20,10 @@ data class AOrder(
     val items: List<ALine> = emptyList(),
     /** What the ERP goods-in says arrived (the office reads it from the gestionale, 2026-12-19); null = not loaded yet. */
     val goodsIn: AGoods? = null,
+    /** The store the order is for (SAN FILIPPO also sees the BMS orders: same dock, 2026-12-20) and its name. */
+    val entityCode: Int = -1, val store: String = "",
+    /** The last receipt's bolla check: «Bolla rovinata» (torn / faded note) is shown to the office. */
+    val bollaDamaged: Boolean = false,
 ) {
     /** Lines loaded with fewer boxes than ordered (empty while the goods-in is still waiting). */
     val missing get() = goodsIn?.missing.orEmpty()
@@ -45,14 +49,21 @@ data class AGoods(val on: String?, val invoices: List<String>, val state: String
 data class ANotArrived(val id: Int, val supplier: String, val orderNo: String?, val on: String?, val invoices: List<String>,
                        val lines: List<AGoodsLine>)
 
-data class ABooking(val date: String, val slot: String?, val time: String, val endTime: String, val status: String)
+data class ABooking(val date: String, val slot: String?, val time: String, val endTime: String, val status: String,
+                    val id: Int = 0, val code: String = "", val pallets: Int = 0, val parcels: Int = 0)
 data class ALine(val ean: String, val name: String, val boxes: Double)
 data class CalSlot(val slot: String, val time: String, val endTime: String, val capacity: Int, val free: Int)
 data class CalDay(val date: String, val slots: List<CalSlot>)
 
 data class ArrivalsView(val today: String, val open: List<AOrder>, val recent: List<AOrder>,
                         val receivers: List<String> = emptyList(), val suppliers: List<String> = emptyList(),
-                        val notArrived: List<ANotArrived> = emptyList()) {
+                        val notArrived: List<ANotArrived> = emptyList(),
+                        /** The stores of this dock (code to name): more than one at SAN FILIPPO (3 + BMS 0). */
+                        val dock: List<Pair<Int, String>> = emptyList()) {
+    /** The store's own code (the first of the dock). */
+    val home get() = dock.firstOrNull()?.first ?: -1
+    /** Orders arriving today: booked for today, or expected today without a booking. */
+    val arrivingToday get() = open.filter { o -> o.booking?.date == today || (o.booking == null && o.expected == today) }
     val todayCount get() = open.count { it.expected == today }
     val lateCount get() = open.count { it.late }
 }
@@ -72,12 +83,15 @@ object Arrivals {
             orderNo = str(o, "orderNo"), manual = o.optBoolean("manual"),
             amount = if (o.isNull("amount")) null else o.optDouble("amount").takeIf { !it.isNaN() },
             booking = o.optJSONObject("booking")?.let { b ->
-                ABooking(b.optString("date"), str(b, "slot"), b.optString("time"), b.optString("endTime"), b.optString("status"))
+                ABooking(b.optString("date"), str(b, "slot"), b.optString("time"), b.optString("endTime"), b.optString("status"),
+                    b.optInt("id"), b.optString("code"), b.optInt("pallets"), b.optInt("parcels"))
             },
             items = o.optJSONArray("lines")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map {
                 ALine(it.optString("ean").ifEmpty { it.optString("code") }, it.optString("name"), it.optDouble("boxes", 0.0))
             } }.orEmpty(),
             goodsIn = o.optJSONObject("goodsIn")?.let(::parseGoods),
+            entityCode = o.optInt("entityCode", -1), store = o.optString("store"),
+            bollaDamaged = rec?.optJSONObject("bolla")?.optBoolean("damaged") == true,
         )
     }
 
@@ -114,8 +128,8 @@ object Arrivals {
 
     val HALF = mapOf("am" to "Mattina", "pm" to "Pomeriggio")
 
-    /** «gio 10/12 · Mattina 09:00–13:00» */
-    fun bookingText(b: ABooking): String = day(b.date) + " · " + (HALF[b.slot]?.let { "$it ${b.time}–${b.endTime}" } ?: b.time)
+    /** «gio 10/12» (a booking holds the whole day since 2026-12-26; older ones: «gio 10/12 · Mattina 09:00–13:00») */
+    fun bookingText(b: ABooking): String = if (b.slot == "day") day(b.date) else day(b.date) + " · " + (HALF[b.slot]?.let { "$it ${b.time}–${b.endTime}" } ?: b.time)
 
     /** «giovedì 10 dicembre» */
     fun longDay(iso: String): String {
@@ -126,7 +140,8 @@ object Arrivals {
     private fun list(a: JSONArray?): List<AOrder> = (0 until (a?.length() ?: 0)).mapNotNull { a!!.optJSONObject(it)?.let(::parse) }
 
     fun parseView(o: JSONObject) = ArrivalsView(o.optString("today"), list(o.optJSONArray("open")), list(o.optJSONArray("recent")),
-        strings(o.optJSONArray("receivers")), strings(o.optJSONArray("suppliers")), notArrived(o.optJSONArray("notArrived")))
+        strings(o.optJSONArray("receivers")), strings(o.optJSONArray("suppliers")), notArrived(o.optJSONArray("notArrived")),
+        o.optJSONArray("dock")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { it.optInt("code") to it.optString("name") } }.orEmpty())
 
     /** «2026-12-09» → «mer 9/12». */
     fun day(iso: String?): String {

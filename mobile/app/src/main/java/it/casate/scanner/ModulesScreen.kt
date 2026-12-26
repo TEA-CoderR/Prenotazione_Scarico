@@ -231,6 +231,8 @@ internal fun MainActivity.homeTab(): View {
     ui.tap(who, 8) { if (isManager) switchSheet() else menu() }
     body.addView(top)
     updateBanner()?.let { body.addView(it, ui.lp(top = 14)) }
+    // «Prenota scarico» · «Merce arrivata» first: the cash desk finds them at once (2026-12-20, DockScreen.kt)
+    if (ORDERS_LIVE) { loadArrivals(); body.addView(dockButtons(), ui.lp(top = 14)) }
 
     // one tile per module
     val sv = list.server
@@ -281,6 +283,9 @@ internal fun MainActivity.homeTab(): View {
         body.addView(r, ui.lp(top = 10))
     }
 
+    // «Arrivano oggi»: the trucks booked for today (tap: register the delivery)
+    if (ORDERS_LIVE && av != null) arrivingToday(body, av) { t, n -> sectionTitle(t, n) }
+
     // «Da fare»: only what needs doing (the icon says the module)
     body.addView(sectionTitle("Da fare"), ui.lp(top = 24))
     val todo = ui.col()
@@ -298,8 +303,7 @@ internal fun MainActivity.homeTab(): View {
         todo.addView(r, ui.lp(top = 8))
     }
     if (ORDERS_LIVE && av != null) {
-        for (o in av.open.filter { it.expected == av.today }.take(3)) row(Module.ORD, "${o.supplier} arriva oggi",
-            listOfNotNull(o.lines.takeIf { it > 0 }?.let { "$it articoli" }, o.boxes.takeIf { it > 0 }?.let { "$it ${colli(it)}" }).joinToString(" · ")) { go(MainActivity.Tab.ORDERS) }
+        // today's deliveries are in «Arrivano oggi» above
         if (av.lateCount > 0) row(Module.ORD, if (av.lateCount == 1) "1 ordine in ritardo" else "${av.lateCount} ordini in ritardo",
             av.open.filter { it.late }.joinToString(" · ") { it.supplier }) { go(MainActivity.Tab.ORDERS) }
     }
@@ -343,6 +347,7 @@ internal fun MainActivity.ordersTab(): View {
         ui.tap(t, 10) { ordersSeg = i; render() }
         seg.addView(t, ui.lp(w = 0, weight = 1f))
     }
+    body.addView(dockButtons(), ui.lp(bottom = 14).apply { topMargin = 0 })
     body.addView(seg)
     if (av != null) {
         val add = ui.row()

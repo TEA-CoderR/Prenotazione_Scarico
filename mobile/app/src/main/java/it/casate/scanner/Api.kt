@@ -226,6 +226,11 @@ class Api(private val ctx: Context) {
         get() = prefs.getString(scoped("to_count"), "") ?: ""
         set(v) = prefs.edit().putString(scoped("to_count"), v).apply()
 
+    /** Who received the last delivery on this scanner (offered first next time, «Merce arrivata»). */
+    var lastReceiver: String
+        get() = prefs.getString(scoped("last_receiver"), "") ?: ""
+        set(v) = prefs.edit().putString(scoped("last_receiver"), v).apply()
+
     /** Id of the newest «Novità e guida» this scanner has seen (Guide.RELEASES). */
     /** The oldest app version still allowed (last minVersionCode seen): kept so a restart offline stays blocked. */
     var forcedMin: Long
@@ -287,19 +292,26 @@ class Api(private val ctx: Context) {
         }
     }
     fun fetchCalendar(): List<CalDay> = Arrivals.parseCalendar(JSONObject(request("GET", "/api/scanner/arrivals/calendar").second))
-    fun bookArrival(id: Int, date: String, slot: String, pallets: Int) {
-        request("POST", "/api/scanner/arrivals/$id/booking", JSONObject().put("date", date).put("slot", slot).put("pallets", pallets))
+    /** Books the unloading; `also` = other orders on the same truck (one booking). → the booking's code. */
+    fun bookArrival(id: Int, date: String, slot: String, pallets: Int, also: List<Int> = emptyList(), colli: Int = 0): String {
+        val b = JSONObject().put("date", date).put("slot", slot).put("pallets", pallets)
+        if (colli > 0) b.put("colli", colli)
+        if (also.isNotEmpty()) b.put("also", org.json.JSONArray(also))
+        return JSONObject(request("POST", "/api/scanner/arrivals/$id/booking", b).second).optString("code")
     }
     fun cancelArrivalBooking(id: Int) { request("DELETE", "/api/scanner/arrivals/$id/booking") }
-    fun addManualOrder(supplier: String, orderNo: String, note: String) {
+    /** An order the program does not know (entityCode: a store of the same dock, e.g. BMS at SAN FILIPPO). → its id. */
+    fun addManualOrder(supplier: String, orderNo: String, note: String, entityCode: Int? = null): Int {
         val b = JSONObject().put("supplier", supplier.trim())
         if (orderNo.isNotBlank()) b.put("orderNo", orderNo.trim())
         if (note.isNotBlank()) b.put("note", note.trim())
-        request("POST", "/api/scanner/arrivals/manual", b)
+        if (entityCode != null) b.put("entityCode", entityCode)
+        return JSONObject(request("POST", "/api/scanner/arrivals/manual", b).second).optInt("id")
     }
     /** Registers a delivery (body as /api/scanner/arrivals/:id; photo = JPEG of the delivery note). */
-    fun registerArrival(id: Int, body: JSONObject, photo: ByteArray?) {
+    fun registerArrival(id: Int, body: JSONObject, photo: ByteArray?, pages: List<ByteArray> = emptyList()) {
         if (photo != null) body.put("photo", android.util.Base64.encodeToString(photo, android.util.Base64.NO_WRAP))
+        if (pages.isNotEmpty()) body.put("pages", org.json.JSONArray(pages.map { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) }))
         request("POST", "/api/scanner/arrivals/$id", body)
     }
     fun fetchTransfers(): TransferView = Transfers.parseView(JSONObject(request("GET", "/api/scanner/transfers").second))
