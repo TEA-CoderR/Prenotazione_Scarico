@@ -7,6 +7,7 @@ import { seed } from "@/db/seed";
 import { BookingError } from "@/lib/booking/errors";
 import { putProductsPart } from "@/lib/products";
 import {
+  cancelTransfers,
   clearDraft,
   editRegistration,
   joinDraft,
@@ -33,6 +34,7 @@ const marlia = { name: "TC22 MARLIA", entityCode: 2 };
 const bms = { name: "TC22 BMS", entityCode: 0 };
 const ACE = "8000000000048";
 const DIXAN = "8000000000017";
+const ACE_PACK = "8001234567895"; // another barcode of ACE in the ERP (printed on the pack)
 
 /** Two scanners of S.FILIPPO (their own drafts). */
 async function devices(db: Db) {
@@ -63,7 +65,7 @@ describe.skipIf(!url)("store-made transfers (PostgreSQL)", () => {
       parts: 1,
       dataDate: "2026-12-11",
       rows: [
-        [ACE, "1001", "ACE CANDEGGINA 2 L", "BUCATO", "P&G", 1.99, null, null, { "3": 40, "2": 0, "0": 120 }, null, ["123", "ACE-2L"]],
+        [ACE, "1001", "ACE CANDEGGINA 2 L", "BUCATO", "P&G", 1.99, null, null, { "3": 40, "2": 0, "0": 120 }, null, ["123", "ACE-2L"], null, null, [ACE_PACK]],
         [DIXAN, "1002", "DIXAN LAV. 40 MISURINI", "BUCATO", "HENKEL", 5.49, null, null, { "3": 20 }],
       ],
     });
@@ -93,6 +95,13 @@ describe.skipIf(!url)("store-made transfers (PostgreSQL)", () => {
     expect((await transferDraft(db, marlia)).lines).toEqual([]); // another store's draft
     await clearDraft(db, filippo);
     expect((await transferDraft(db, filippo)).lines).toEqual([]);
+  });
+
+  it("a product read with one of its other barcodes goes on the line of its main barcode", async () => {
+    await setDraftLine(db, filippo, { ean: ACE_PACK, name: "ACE CANDEGGINA 2 L", alloc: { "1": 4 }, by: "Marco" }, NOW);
+    await setDraftLine(db, filippo, { ean: ACE, code: "1001", name: "ACE CANDEGGINA 2 L", alloc: { "1": 6 }, by: "Marco" }, NOW);
+    const d = await transferDraft(db, filippo);
+    expect(d.lines.map((l) => [l.ean, l.code, l.alloc, l.stock])).toEqual([[ACE, "1001", { "1": 6 }, 40]]);
   });
 
   it("registers one picked transfer per store with the DDT details; a retry writes nothing more", async () => {
@@ -352,6 +361,54 @@ describe.skipIf(!url)("store-made transfers (PostgreSQL)", () => {
     expect(asNew).toMatchObject({ repeated: false, updated: false });
     await expectCode(editRegistration(db, a, { key: made[0].key, by: "Marco" }, LATER), "CONFLICT");
     expect((await madeTransfers(db, a, LATER)).made.find((m) => m.key === made[0].key)!.locked).toContain("negozio 2");
+  });
+
+  it("«Annulla» on the web: before the DDT, one or all of a registration; the program hears it", async () => {
+    const [a] = await devices(db);
+    const LATER = new Date("2026-12-12T10:00:00Z");
+    const d = await newDraft(db, a, { by: "Marco", name: "" }, NOW);
+    await setDraftLine(db, a, { draft: d.id, ean: ACE, code: "1001", name: "ACE", alloc: { "1": 4, "2": 5, "4": 2 }, by: "Marco" }, NOW);
+    const r = await submitDraft(db, a, { draft: d.id, key: "k-cancel01", by: "Marco" }, NOW);
+    const idOf = (to: number) => r.transfers.find((t) => t.to === to)!.id;
+    const seen = (await transferEventsAfter(db, 0)).next;
+    const web = (await storeTransfers(db, 3, NOW)).out;
+    expect(web.every((t) => t.canCancel)).toBe(true);
+    expect(new Set(web.map((t) => t.group)).size).toBe(1);
+    expect((await storeTransfers(db, 2, NOW)).in[0].canCancel).toBe(false); // not the receiving store's to cancel
+
+    await expectCode(cancelTransfers(db, 2, { ids: [idOf(2)] }, "Lucia", LATER), "NOT_FOUND");
+    await expectCode(cancelTransfers(db, 3, { ids: [] }, "Marco", LATER), "VALIDATION");
+    // being changed on a scanner: refused, nothing happens
+    const key = (await madeTransfers(db, a, NOW)).made[0].key;
+    const e = await editRegistration(db, a, { key, by: "Marco" }, LATER);
+    await expectCode(cancelTransfers(db, 3, { ids: [idOf(2)] }, "Marco", LATER), "CONFLICT");
+    await clearDraft(db, a, e.id, LATER);
+
+    expect(await cancelTransfers(db, 3, { ids: [idOf(2)] }, "Marco", LATER)).toEqual({ cancelled: [idOf(2)] });
+    expect(await cancelTransfers(db, 3, { ids: [idOf(2)] }, "Marco", LATER)).toEqual({ cancelled: [] }); // again: nothing more
+    const ev = (await transferEventsAfter(db, seen)).events;
+    expect(ev).toHaveLength(1);
+    expect(ev[0]).toMatchObject({ kind: "picked", byName: "Marco", transfer: { to: 2, state: "cancelled" } });
+    expect((await storeTransfers(db, 2, LATER)).in).toEqual([]);
+
+    // one has its DDT: all or none
+    await publishTransfers(db, { seen: ev[0].id, transfers: [], allowEmpty: true, scannerDdts: [{ extId: key + "1", ddt: "2612/9", ddtOn: "2026-12-12" }] }, LATER);
+    await expectCode(cancelTransfers(db, 3, { ids: [idOf(1), idOf(4)] }, "Marco", LATER), "CONFLICT");
+    expect((await storeTransfers(db, 3, LATER)).out.map((t) => [t.to, t.canCancel]).sort()).toEqual([[1, false], [4, true]]);
+  });
+
+  it("a scanner transfer cancelled in the program is cancelled here too, not one with the DDT or changed since", async () => {
+    const [a] = await devices(db);
+    const d = await newDraft(db, a, { by: "Marco", name: "" }, NOW);
+    await setDraftLine(db, a, { draft: d.id, ean: ACE, code: "1001", name: "ACE", alloc: { "1": 4, "2": 5 }, by: "Marco" }, NOW);
+    await submitDraft(db, a, { draft: d.id, key: "k-office01", by: "Marco" }, NOW);
+    const seen = (await transferEventsAfter(db, 0)).next;
+    const key = (await madeTransfers(db, a, NOW)).made[0].key;
+    const body = { transfers: [], allowEmpty: true, scannerCancelled: [key + "1", key + "2"], scannerDdts: [{ extId: key + "1", ddt: "2612/9", ddtOn: "2026-12-12" }] };
+    await publishTransfers(db, { ...body, seen: 0 }, NOW); // events not read yet: nothing cancelled
+    expect((await storeTransfers(db, 3, NOW)).out).toHaveLength(2);
+    await publishTransfers(db, { ...body, seen }, NOW);
+    expect((await storeTransfers(db, 3, NOW)).out.map((t) => t.to)).toEqual([1]);
   });
 
   it("the DDT list fills the supplier from the product table when the transfer was registered without it", async () => {

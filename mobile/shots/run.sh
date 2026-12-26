@@ -166,6 +166,9 @@ tap_at Aggiungi 0.5; sleep 1; tap_at Aggiungi 0.5; shot 13v-colli-piu-due 2
 tap_at "Scrivi il numero" 0.5; shot 13w-colli-scrivi 3
 adb shell input keyevent KEYCODE_BACK; sleep 1
 tap_at Pezzi 0.5; shot 13x-colli-torna-a-pezzi 2
+# a label that does not read (2026-12-23): the search button · the last digits · the product opened · back to the transfer
+start --es page newtr; sleep 5; tap_at "Cerca un articolo da trasferire" 0.5; sleep 2; adb shell input text 3465; shot 13y-nuovo-cerca 4
+adb shell input keyevent KEYCODE_ENTER; shot 13z-nuovo-cerca-aperto 4
 start --es page newtr --es open register; shot 13k-nuovo-registra 6
 start --es page transfers;  shot 13p-trasferimenti-in-corso 6
 start --es page made;       shot 13q-miei-trasferimenti 6

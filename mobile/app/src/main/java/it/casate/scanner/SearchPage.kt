@@ -21,8 +21,11 @@ import java.time.format.DateTimeFormatter
  * The yellow key still scans from here (same result as on the page underneath).
  *
  * detOnly = opened from the DETERSIVI pages: starts on «DETERSIVI».
+ * pick = opened from a page that wants the product itself («Nuovo trasferimento», 2026-12-23, a label that does not
+ * read): the product chosen — or read with the yellow key — goes to pick(ean, failed) instead of opening its card;
+ * failed() = it could not be opened, the page stays. back = the page underneath.
  */
-internal fun MainActivity.showSearchPage(detOnly: Boolean = false) {
+internal fun MainActivity.showSearchPage(detOnly: Boolean = false, back: () -> Unit = { render() }, pick: ((String, () -> Unit) -> Unit)? = null) {
     val recent = RecentSearches(api.recentSearches)
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
@@ -42,7 +45,7 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false) {
         importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
         setPadding(0, 0, 0, 0)
     }
-    fun leave() { hideKeyboard(field); render() }
+    fun leave() { hideKeyboard(field); back() }
     top.addView(roundBack { leave() }, ui.fixed(40, 40))
     val box = FrameLayout(this)
     box.background = ui.bg(C.CARD, 16, C.BLUE, 2)
@@ -65,6 +68,8 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false) {
     chips.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(4))
     val chipBox = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips); visibility = View.GONE }
     root.addView(chipBox)
+    val opening = ui.text("Apro l'articolo…", 13f, C.MUTED).apply { gravity = Gravity.CENTER; visibility = View.GONE }
+    root.addView(opening, ui.lp(top = 8))
 
     val body = ui.col()
     body.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(24))
@@ -75,10 +80,18 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false) {
     var other: List<ProductHit> = emptyList()
     var note: String? = null
     var asked = 0
+    var foundFor = ""                            // the words the products on screen answer to (all of them arrived)
+
+    fun choose(code: String) {
+        hideKeyboard(field)
+        opening.visibility = View.VISIBLE
+        pick?.invoke(code) { opening.visibility = View.GONE }
+    }
 
     fun open(ean: String, name: String, isDet: Boolean) {
         recent.add(ean, name, isDet, System.currentTimeMillis())
         api.recentSearches = recent.save()
+        if (pick != null) return choose(ean)
         hideKeyboard(field)
         if (isDet) { if (!inDetersivi()) tab = MainActivity.Tab.SCAN; render(); openItem(ean) } else showProduct(ean)
     }
@@ -114,7 +127,9 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false) {
             Kind.OUT -> Triple("Fuori assortimento", C.STONE_INK, C.STONE_SOFT)
             Kind.UNKNOWN -> Triple("", C.MUTED, 0)
         }
-        if (label.isNotEmpty()) r.addView(ui.text(label, 12f, fg, ui.bold).apply {
+        // for a transfer it does not matter whether it can be ordered
+        if (pick != null) r.addView(ui.icon(Icons.NEXT, C.FAINT, 18, 2.2f), LinearLayout.LayoutParams(ui.dp(18), ui.dp(18)).apply { marginStart = ui.dp(6) })
+        else if (label.isNotEmpty()) r.addView(ui.text(label, 12f, fg, ui.bold).apply {
             background = ui.bg(fill, 999); setPadding(ui.dp(10), ui.dp(5), ui.dp(10), ui.dp(5))
         }, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
         ui.tap(r, 0) { open(it.ean, it.name, true) }
@@ -187,7 +202,7 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false) {
         }
         if (rows.isNotEmpty()) body.addView(card(rows), ui.lp(top = 8))
         val tip = note ?: if (rows.isEmpty())
-            (if (q.all { it.isDigit() }) "Premi Cerca per aprire questo codice" else "Prova con un'altra parola o con il codice a barre") else null
+            (if (if (pick != null) NewTransfer.fullCode(q) else q.all { it.isDigit() }) "Premi Cerca per aprire questo codice" else "Prova con un'altra parola o con il codice a barre") else null
         if (tip != null) body.addView(ui.text(tip, 13f, C.MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 14))
     }
 
@@ -204,6 +219,7 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false) {
             main.post {
                 if (n != asked || !fullScreen) return@post
                 other = r.getOrNull().orEmpty().filter { h -> local.none { Catalog.keys(it.ean).contains(h.ean) || it.ean.trimStart('0') == h.ean } }
+                foundFor = if (r.isSuccess) q else ""
                 note = if (r.isFailure && local.isEmpty()) "Senza connessione: si cerca solo nel catalogo DETERSIVI" else null
                 paint()
             }
@@ -223,19 +239,29 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false) {
             (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
         if (!enter) return@setOnEditorActionListener false
         val q = field.text.toString().trim()
-        if (q.length >= 4 && q.all { it.isDigit() }) {
+        if (pick != null) {
+            // the last digits of a code are not a barcode: open only what is certain, else the list stays
+            val hits = if (foundFor == q) det.map { it.ean to it.name } + other.map { it.ean to it.name } else emptyList()
+            val code = NewTransfer.typedCode(q, hits.map { it.first })
+            val name = hits.firstOrNull { it.first == code }?.second
+            when {
+                code == null -> { hideKeyboard(field); main.removeCallbacks(lookup); main.post(lookup) }
+                name != null -> open(code, name, det.any { it.ean == code })
+                else -> choose(code)
+            }
+        } else if (q.length >= 4 && q.all { it.isDigit() }) {
             val item = catalog?.find(q)
             if (item != null) open(item.ean, item.name, true) else open(q, "", false)
         } else { main.removeCallbacks(lookup); main.post(lookup) }
         true
     }
 
-    showFull(root, dark = false) { hideKeyboard(field); render() }          // the back key: the page underneath
+    showFull(root, dark = false) { leave() }          // the back key: the page underneath
     paint()
     // the yellow key: the same result as on the page underneath (DETERSIVI card inside DETERSIVI, product card elsewhere)
     scanHook = { raw ->
         hideKeyboard(field)
-        if (inDetersivi()) { render(); onScan(raw) } else showProduct(raw)
+        if (pick != null) choose(raw) else if (inDetersivi()) { render(); onScan(raw) } else showProduct(raw)
         true
     }
     field.requestFocus()

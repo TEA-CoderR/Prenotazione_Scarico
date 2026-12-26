@@ -8,6 +8,7 @@ import json
 import sys
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 
 NOW = datetime.now(timezone.utc)
 TODAY = NOW.date()
@@ -379,9 +380,11 @@ class H(BaseHTTPRequestHandler):
                                         {"code": 1, "name": "FOIANO", "qty": 6, "mine": False}, {"code": 2, "name": "MARLIA", "qty": 0, "mine": False},
                                         {"code": 4, "name": "SAN MARCO", "qty": 22, "mine": False}, {"code": 5, "name": "SAN CONCORDIO", "qty": 3, "mine": False}]})
         if p == "/api/scanner/products":
-            return self.send({"items": [{"ean": "8001090213465", "code": "198486", "name": "DASH LIQUIDO 23 LAV", "dept": "DETERSIVI"},
-                                        {"ean": "8001090000011", "code": "198490", "name": "DASH POLVERE 50 MIS", "dept": "DETERSIVI"},
-                                        {"ean": "8001090000028", "code": "198491", "name": "DASH PODS 3IN1 30 PZ", "dept": "DETERSIVI"}]})
+            q = parse_qs(urlparse(self.path).query).get("q", [""])[0]
+            found = [{"ean": "8001090213465", "code": "198486", "name": "DASH LIQUIDO 23 LAV", "dept": "DETERSIVI"},
+                     {"ean": "8001090000011", "code": "198490", "name": "DASH POLVERE 50 MIS", "dept": "DETERSIVI"},
+                     {"ean": "8001090000028", "code": "198491", "name": "DASH PODS 3IN1 30 PZ", "dept": "DETERSIVI"}]
+            return self.send({"items": [x for x in found if q in x["ean"]] if q.isdigit() else found})
         if p == "/api/scanner/arrivals/calendar":
             return self.send(calendar())
         return self.send({"error": "NOT_FOUND"}, 404)

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Card, dateTime, Loading, PageTitle, useLoad, useStore } from "./store-app";
 import { Thumb } from "./thumb";
 
@@ -42,6 +42,9 @@ export interface Transfer {
   listedAt?: string | null;
   /** someone is changing it on the scanner («Modifica»): valid as it is until «Aggiorna» */
   editingBy?: string | null;
+  /** registered together on the scanner = same group */
+  group?: string | null;
+  canCancel?: boolean;
 }
 export interface Data {
   store: number;
@@ -134,12 +137,12 @@ const small = (variant: "primary" | "secondary") =>
   }`;
 
 /** Computer: one line with columns; phone: the same things stacked in a small card. */
-const GRID = "md:grid md:grid-cols-[1.25rem_6.5rem_minmax(9rem,13rem)_11rem_7.5rem_minmax(0,1fr)_auto] md:items-center md:gap-3";
+const GRID = "md:grid md:grid-cols-[1.25rem_6.5rem_10rem_11rem_7.5rem_minmax(0,1fr)_auto] md:items-center md:gap-3";
 
 /** At most this many lists in one merged file (the same limit as the server: MERGE_MAX). */
 const MERGE_MAX = 12;
 /** A list that can go into the ERP: sent from this store, prepared on the scanner, with pieces. */
-const canDdt = (t: Transfer, out: boolean) => out && !!t.picked && t.ddtRows > 0;
+const canDdt = (t: Transfer, out: boolean) => out && t.status !== "cancelled" && !!t.picked && t.ddtRows > 0;
 const BOX = "h-4 w-4 cursor-pointer accent-blue-700 disabled:cursor-not-allowed disabled:opacity-30";
 
 /** Pick: null = this row has no list for ITO (no box). */
@@ -149,7 +152,7 @@ interface Pick {
   toggle: () => void;
 }
 
-function Row({ t, out, storeCode, pick }: { t: Transfer; out: boolean; storeCode: number; pick: Pick | null }) {
+function Row({ t, out, storeCode, pick, onCancel }: { t: Transfer; out: boolean; storeCode: number; pick: Pick | null; onCancel: (() => void) | null }) {
   const [open, setOpen] = useState(false);
   const ddt = canDdt(t, out);
   const who = t.receivedBy ? `ricevuto da ${t.receivedBy}` : t.pickedBy ? t.pickedBy : day(t.due) ? `entro ${day(t.due)}` : "";
@@ -190,6 +193,19 @@ function Row({ t, out, storeCode, pick }: { t: Transfer; out: boolean; storeCode
           <button type="button" className={small("secondary")} onClick={() => setOpen(!open)} aria-expanded={open}>
             {open ? "Chiudi" : "Articoli"}
           </button>
+          {onCancel && (
+            <button
+              type="button"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-red-700 transition-colors hover:border-red-300 hover:bg-red-50 dark:border-slate-700 dark:bg-slate-900 dark:text-red-300 dark:hover:bg-red-950/50"
+              onClick={onCancel}
+              title="Annulla il trasferimento (registrato per errore)"
+              aria-label={`Annulla il trasferimento per ${t.toName}`}
+            >
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+              </svg>
+            </button>
+          )}
           {ddt && (
             <a
               className={small("primary")}
@@ -219,8 +235,97 @@ function Row({ t, out, storeCode, pick }: { t: Transfer; out: boolean; storeCode
   );
 }
 
+type CancelResult = { ok: true } | { ok: false; error: string; message?: string };
+
+/** «Annulla»: which ones (the others registered together can be ticked too), then the store confirms. */
+function CancelDialog({ t, group, onClose, onConfirm }: { t: Transfer; group: Transfer[]; onClose: () => void; onConfirm: (ids: number[]) => Promise<CancelResult> }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [ids, setIds] = useState<number[]>([t.id]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!ref.current?.open) ref.current?.showModal();
+  }, []);
+  const listed = group.some((x) => ids.includes(x.id) && x.listedAt);
+  const go = async () => {
+    setBusy(true);
+    setError(null);
+    const r = await onConfirm(ids);
+    if (r.ok) return;
+    setBusy(false);
+    setError(r.message ?? "Non annullato, riprova.");
+  };
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="cancel-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) onClose();
+      }}
+      className="m-auto w-[min(30rem,calc(100vw-2rem))] rounded-2xl bg-white p-6 text-slate-900 shadow-xl backdrop:bg-slate-900/40 dark:bg-slate-900 dark:text-white"
+    >
+      <h2 id="cancel-title" className="text-lg font-bold">
+        Annullare {group.length > 1 ? "questi trasferimenti" : "il trasferimento"}?
+      </h2>
+      <div className="mt-4 divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
+        {group.map((x) => (
+          <label key={x.id} className="flex cursor-pointer items-center gap-3 px-4 py-3 text-sm">
+            <input
+              type="checkbox"
+              className={BOX}
+              checked={ids.includes(x.id)}
+              disabled={busy}
+              onChange={() => setIds((s) => (s.includes(x.id) ? s.filter((i) => i !== x.id) : [...s, x.id]))}
+            />
+            <span className="flex-1 font-semibold">Per {x.toName}</span>
+            <span className="tabular-nums text-slate-600 dark:text-slate-300">
+              {pieces(x)} pz · {x.lines.length} art.
+            </span>
+          </label>
+        ))}
+      </div>
+      <p className="mt-4 text-sm text-slate-600 dark:text-slate-300">Non si può ripristinare. Rimetti la merce al suo posto.</p>
+      {listed && (
+        <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-800 dark:bg-red-950/50 dark:text-red-100">
+          La lista per ITO è già stata scaricata: se l&apos;hai importata, toglila anche da ITO.
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="mt-3 text-sm font-semibold text-red-700 dark:text-red-300">
+          {error}
+        </p>
+      )}
+      <div className="mt-6 flex justify-end gap-2">
+        <button type="button" className={small("secondary")} disabled={busy} onClick={onClose}>
+          Indietro
+        </button>
+        <button
+          type="button"
+          className="inline-flex min-h-9 items-center justify-center rounded-lg bg-red-700 px-3 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-40"
+          disabled={busy || !ids.length}
+          onClick={go}
+        >
+          {busy ? "Annullo…" : ids.length > 1 ? `Annulla ${ids.length} trasferimenti` : "Annulla trasferimento"}
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
 /** The list as it is shown (the page and the tests use the same function). */
-export function TransfersList({ data, storeCode, storeName }: { data: Data; storeCode: number; storeName: string }) {
+export function TransfersList({
+  data,
+  storeCode,
+  storeName,
+  onCancel,
+}: {
+  data: Data;
+  storeCode: number;
+  storeName: string;
+  onCancel?: (ids: number[]) => Promise<CancelResult>;
+}) {
+  const [cancelling, setCancelling] = useState<Transfer | null>(null);
   // sent with its DDT: done, nothing left to do here (own tab, «Da spedire» = only the work to do)
   const lists: Record<Tab, Transfer[]> = {
     out: newestFirst(data.out.filter((t) => t.status !== "shipped")),
@@ -364,17 +469,37 @@ export function TransfersList({ data, storeCode, storeName }: { data: Data; stor
             <div />
           </div>
           {list.map((t) => (
-            <Row key={t.id} t={t} out={isOut(t)} storeCode={storeCode} pick={pickOf(t)} />
+            <Row key={t.id} t={t} out={isOut(t)} storeCode={storeCode} pick={pickOf(t)} onCancel={onCancel && tab === "out" && t.canCancel ? () => setCancelling(t) : null} />
           ))}
         </div>
+      )}
+      {cancelling && onCancel && (
+        <CancelDialog
+          t={cancelling}
+          group={lists.out.filter((x) => x.id === cancelling.id || (x.canCancel && !!x.group && x.group === cancelling.group))}
+          onClose={() => setCancelling(null)}
+          onConfirm={async (ids) => {
+            const r = await onCancel(ids);
+            if (r.ok) {
+              setCancelling(null);
+              setSel((s) => s.filter((i) => !ids.includes(i)));
+            }
+            return r;
+          }}
+        />
       )}
     </>
   );
 }
 
 export function TransfersView() {
-  const { store, get } = useStore();
-  const { data, error } = useLoad<Data>(useCallback(() => get("transfers"), [get]));
+  const { store, get, post } = useStore();
+  const { data, error, reload } = useLoad<Data>(useCallback(() => get("transfers"), [get]));
   if (!data) return <Loading error={error} />;
-  return <TransfersList data={data} storeCode={store.code} storeName={store.name} />;
+  const cancel = async (ids: number[]): Promise<CancelResult> => {
+    const r = await post("transfers/cancel", { ids });
+    if (r.ok) await reload();
+    return r;
+  };
+  return <TransfersList data={data} storeCode={store.code} storeName={store.name} onCancel={cancel} />;
 }

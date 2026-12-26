@@ -15,6 +15,7 @@ import {
   type TransferStatus,
 } from "@/db/schema";
 import { BookingError, PG_UNIQUE_VIOLATION, pgErrorCode } from "@/lib/booking/errors";
+import { productByEan } from "@/lib/products";
 import { normEan } from "@/lib/store-lists";
 import { xlsx } from "@/lib/xlsx";
 
@@ -50,6 +51,7 @@ export const MAX_TRANSFERS = 1000;
 export const MAX_COLLI = 200;
 export const MAX_PALLETS = 50;
 export const RECENT_DAYS = 7;
+export const MERGE_MAX = 12;
 /** Days after the DDT the receiving store can still report a difference (the program's transfer_flow.REPORT_DAYS). */
 export const REPORT_DAYS = 7;
 /** Is the DDT of `t` older than REPORT_DAYS (no more reports)? */
@@ -116,6 +118,8 @@ const snapshotSchema = z.object({
     .array(z.object({ extId: z.string().min(1).max(80), ddt: z.string().trim().min(1).max(40), ddtOn: ymd.nullable().default(null) }))
     .max(MAX_TRANSFERS)
     .default([]),
+  /** Transfers made on a scanner that the office cancelled in the program (2026-12-24): cancelled here too. */
+  scannerCancelled: z.array(z.string().min(1).max(80)).max(MAX_TRANSFERS).default([]),
 });
 
 /**
@@ -128,7 +132,8 @@ const snapshotSchema = z.object({
 export async function publishTransfers(db: Db, raw: unknown, now = new Date()) {
   const parsed = snapshotSchema.safeParse(raw);
   if (!parsed.success) throw new BookingError("VALIDATION", z.prettifyError(parsed.error));
-  const { seen, transfers, allowEmpty, scannerDdts } = parsed.data;
+  const { seen, transfers, allowEmpty, scannerDdts, scannerCancelled } = parsed.data;
+  const officeCancelled = new Set(scannerCancelled);
   const ids = new Set<string>();
   for (const t of transfers) {
     if (ids.has(t.extId)) throw new BookingError("VALIDATION", `Transfer ${t.extId} is twice in the snapshot`);
@@ -202,6 +207,11 @@ export async function publishTransfers(db: Db, raw: unknown, now = new Date()) {
         // made on a scanner: not the program's; done once the DDT is older than REPORT_DAYS (nothing reported)
         const ddt = scannerDdts.find((d) => d.extId === o.extId);
         const cur = ddt ? { ddt: ddt.ddt, ddtOn: ddt.ddtOn } : o;
+        if (officeCancelled.has(o.extId) && !cur.ddt && !o.received) {
+          await tx.update(storeTransfer).set({ state: "cancelled", status: "cancelled", changedAt: now, updatedAt: now }).where(eq(storeTransfer.id, o.id));
+          closed++;
+          continue;
+        }
         if (!reportOver(cur, now)) continue;
         await tx.update(storeTransfer).set({ state: "closed", status: "closed", updatedAt: now }).where(eq(storeTransfer.id, o.id));
         closed++;
@@ -570,7 +580,11 @@ export async function storeTransfers(db: Db, store: number, now = new Date()) {
     toName: names.get(t.toCode) ?? `Negozio ${t.toCode}`,
     ddtRows: ddtRows(t).length,
     /** someone is changing it on the scanner («Modifica»): valid as it is until «Aggiorna» */
-    editingBy: t.origin === "scanner" && t.state === "open" ? (editing.get(t.extId.slice(0, -1)) ?? null) : null,
+    editingBy: t.origin === "scanner" && t.state === "open" ? (editing.get(groupOf(t.extId)) ?? null) : null,
+    /** the transfers registered together on the scanner have the same group */
+    group: t.origin === "scanner" ? groupOf(t.extId) : null,
+    /** «Annulla» on the web: made on a scanner of this store, no DDT yet (the program's own: the office cancels them) */
+    canCancel: t.fromCode === store && cancellable(t),
   });
   return {
     store,
@@ -581,6 +595,43 @@ export async function storeTransfers(db: Db, store: number, now = new Date()) {
       .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
       .map(card),
   };
+}
+
+const cancellable = (t: Row) => t.origin === "scanner" && t.state === "open" && !t.ddt && !t.received;
+const cancelSchema = z.object({ ids: z.array(z.number().int().positive()).min(1).max(MERGE_MAX) });
+
+/**
+ * «Annulla» on the web (2026-12-24): transfers registered by mistake on a scanner of this store, before the DDT.
+ * All or none. The program hears it as one more «picked» event with the transfer now cancelled (like «Modifica»
+ * taking a store out). Already cancelled ones are skipped (double click). Refused while someone is changing the
+ * registration on a scanner: their «Aggiorna» would bring it back.
+ */
+export async function cancelTransfers(db: Db, store: number, raw: unknown, by: string, now = new Date()) {
+  const parsed = cancelSchema.safeParse(raw);
+  if (!parsed.success) throw new BookingError("VALIDATION", "Scegli i trasferimenti da annullare");
+  const ids = [...new Set(parsed.data.ids)];
+  return db.transaction(async (tx) => {
+    const rows = await tx.select().from(storeTransfer).where(inArray(storeTransfer.id, ids)).orderBy(asc(storeTransfer.id)).for("update");
+    if (rows.length !== ids.length || rows.some((t) => t.fromCode !== store)) throw new BookingError("NOT_FOUND", "Trasferimento non trovato");
+    const todo = rows.filter((t) => t.state !== "cancelled");
+    for (const t of todo) {
+      if (t.origin !== "scanner") throw new BookingError("CONFLICT", "Questo trasferimento è dell'ufficio acquisti: lo annulla l'ufficio");
+      if (!cancellable(t)) throw new BookingError("CONFLICT", `Il negozio ${t.toCode} ha già il DDT o la merce: non si può più annullare`);
+    }
+    for (const g of new Set(todo.map((t) => groupOf(t.extId)))) {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"edit:" + g}))`);
+      const [busy] = await tx.select({ owner: storeTransferDraft.owner }).from(storeTransferDraft)
+        .where(and(eq(storeTransferDraft.edits, g), sql`${storeTransferDraft.deletedAt} is null`));
+      if (busy) throw new BookingError("CONFLICT", `${busy.owner || "Qualcuno"} lo sta modificando sullo scanner: prima tocca «Aggiorna» o «Lascia perdere la modifica»`);
+    }
+    for (const t of todo) {
+      await tx.update(storeTransfer).set({ state: "cancelled", status: "cancelled", changedAt: now, updatedAt: now }).where(eq(storeTransfer.id, t.id));
+      await tx.insert(storeTransferEvent).values({
+        transferId: t.id, kind: "picked", entityCode: store, lines: t.picked ?? [], byName: by.slice(0, 60), device: "web", idemKey: `web-cancel-${t.id}-${now.getTime()}`, createdAt: now,
+      });
+    }
+    return { cancelled: todo.map((t) => t.id) };
+  });
 }
 
 /** The columns of the ERP import (the same file the purchasing program exports: «导出 DDT»). */
@@ -668,7 +719,6 @@ export async function transferDdtFile(db: Db, store: number, id: number, now = n
  * At most this many lists in one merged file (2026-12-17): the purchasing program recognises a DDT made from several
  * transfers of the same route by trying their combinations, up to 12 (transfer_flow.GROUP_MAX).
  */
-export const MERGE_MAX = 12;
 
 /**
  * Several DDT lists as one (2026-12-17 user: «choose some or all of a store's lists and merge them into one, to import
@@ -977,8 +1027,14 @@ export async function setDraftLine(db: Db, device: ScannerDevice, raw: unknown, 
   const code = storeOf(device);
   const parsed = draftLineSchema.safeParse(raw);
   if (!parsed.success) throw new BookingError("VALIDATION", "Articolo o quantità non validi");
-  const l = parsed.data;
+  let l = parsed.data;
   if ((l.alloc[String(code)] ?? 0) > 0) throw new BookingError("VALIDATION", "Non si può trasferire allo stesso negozio");
+  // read from the pack with one of the product's other barcodes (2026-12-21): the line keeps the main one, so the
+  // stock, the DDT list and a second scan of either code all land on the same line
+  if (l.ean) {
+    const p = await productByEan(db, l.ean);
+    if (p && p.ean !== normEan(l.ean)) l = { ...l, ean: p.ean, code: l.code || p.code };
+  }
   const alloc = Object.fromEntries(Object.entries(l.alloc).filter(([s, n]) => n > 0 && s !== String(code)));
   return db.transaction(async (tx) => {
     let d = await draftFor(tx, device, l.draft, true);
