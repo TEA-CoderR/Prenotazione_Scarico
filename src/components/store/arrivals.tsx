@@ -315,19 +315,21 @@ function Register({ o, receivers, onDone, onCancel }: { o: Order; receivers: str
     ? null
     : !refused && !photo
       ? "Fai la foto della bolla"
-      : amt != null && !(Number.isFinite(amt) && amt >= 0)
-        ? "Controlla l'importo"
-        : receiver.trim().length < 2
-          ? "Scegli chi ha ricevuto la merce"
-          : refused && !reason
-            ? "Scegli il motivo del rifiuto"
-            : refused && reason === "other" && !note.trim()
-              ? "Scrivi il motivo del rifiuto"
-              : result === "partial" && o.lines.length > 0 && !short && !over && !note.trim()
-                ? "Indica i colli arrivati riga per riga, o scrivi cosa manca"
-                : result === "partial" && o.lines.length === 0 && !note.trim()
-                  ? "Scrivi nella nota cosa manca"
-                  : null;
+      : !(refused && reason === "no_ddt") && !ddt.trim()
+        ? "Scrivi il numero della bolla"
+        : amt != null && !(Number.isFinite(amt) && amt >= 0)
+          ? "Controlla l'importo"
+          : receiver.trim().length < 2
+            ? "Scegli chi ha ricevuto la merce"
+            : refused && !reason
+              ? "Scegli il motivo del rifiuto"
+              : refused && reason === "other" && !note.trim()
+                ? "Scrivi il motivo del rifiuto"
+                : result === "partial" && o.lines.length > 0 && !short && !over && !note.trim()
+                  ? "Indica i colli arrivati riga per riga, o scrivi cosa manca"
+                  : result === "partial" && o.lines.length === 0 && !note.trim()
+                    ? "Scrivi nella nota cosa manca"
+                    : null;
 
   const what = [pallets ? `${pallets} ${pallets === 1 ? "bancale" : "bancali"}` : null, colli ? `${colli} colli` : null].filter(Boolean).join(" e ");
   const summary =
@@ -483,7 +485,7 @@ function Register({ o, receivers, onDone, onCancel }: { o: Order; receivers: str
                   </button>
                 ))}
               </div>
-              <input aria-label="Numero documento" placeholder="Numero" value={ddt} maxLength={60} onChange={(e) => setDdt(e.target.value)} className={`${inputClass} min-w-0 flex-1`} />
+              <input aria-label="Numero documento" placeholder="Numero (obbligatorio)" value={ddt} maxLength={60} onChange={(e) => setDdt(e.target.value)} className={`${inputClass} min-w-0 flex-1`} />
             </div>
           </Section>
 
