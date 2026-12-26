@@ -124,4 +124,13 @@ class DockTest {
         assertEquals("Anna", Dock.receiver("anna", listOf("Marco", "Anna")))
         assertNull(Dock.receiver("Lucia", listOf("Marco")))
     }
+
+    /** Icons.parse reads only M L H V C A Z: an «s» / «q» in a new icon crashed the app at start (2026-12-26) */
+    @Test fun iconPathsUseOnlyTheCommandsTheReaderKnows() {
+        val src = listOf("src/main/java/it/casate/scanner/Icons.kt", "app/src/main/java/it/casate/scanner/Icons.kt")
+            .map { java.io.File(it) }.firstOrNull { it.exists() } ?: return
+        val paths = Regex("spec\\(\"([^\"]*)\"").findAll(src.readText()).map { it.groupValues[1] }.toList()
+        assertTrue(paths.size > 10)
+        for (d in paths) assertTrue("unsupported command in $d", d.none { it.isLetter() && it !in "MmLlHhVvCcAaZz" })
+    }
 }
