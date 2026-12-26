@@ -290,6 +290,7 @@ class MainActivity : Activity() {
             render()
         } else showPairing(null)
         showLastCrash()
+        if (!isTest && api.forcedMin > Updater.installed(this)) showForced(null)
         if (!isTest) AutoUpdate.schedule(this)
         testHook(intent)
     }
@@ -346,7 +347,8 @@ class MainActivity : Activity() {
             sync(quiet = true)
             askStillHere()
         }
-        if (System.currentTimeMillis() - updateAt > 3 * 3600_000L) checkUpdate(false)
+        // every 30 minutes (was 3 hours): a forced update must block the old scanners soon
+        if (System.currentTimeMillis() - updateAt > 30 * 60_000L) checkUpdate(false)
         main.removeCallbacks(tick)
         main.postDelayed(tick, 60_000)
     }
@@ -371,6 +373,8 @@ class MainActivity : Activity() {
     /** The back key: one fixed order, see Back.kt. */
     @Deprecated("Back key")
     override fun onBackPressed() {
+        // forced update on screen: back only closes its own windows, else the app goes to the background
+        if (forcedView != null) { if (sheet.isOpen) sheet.back() else moveTaskToBack(true); return }
         // the list's search closes itself when it is open (only asked when nothing above it comes first)
         val finderOpen = !sheet.isOpen && pageBack == null && api.paired && finder?.back() == true
         when (Back.resolve(tab, sheet.isOpen, pageBack != null, api.paired, finderOpen, searchExit != null)) {
@@ -550,6 +554,7 @@ class MainActivity : Activity() {
 
     // ================================================================== scanning
     internal fun onScan(raw: String) {
+        if (forcedView != null) return     // forced update: nothing works until the app is updated
         // a page that reads the scans itself (picking / receiving a transfer)
         scanHook?.let { if (it(raw)) return }
         if (fullScreen && Guide.open) { api.guideSeen = guideNow().id; render() }
@@ -803,6 +808,10 @@ class MainActivity : Activity() {
             main.post {
                 val had = update
                 update = if (AppUpdate.isNewer(u, mine)) u else null
+                if (u != null) api.forcedMin = u.minCode
+                if (AppUpdate.mustUpdate(u, mine)) showForced(u)
+                else if (u != null || api.forcedMin <= mine) showForced(null)
+                else if (forcedView != null) showForced(null, offline = true)
                 if (had?.versionCode != update?.versionCode && api.paired && !fullScreen && !sheet.isOpen) render()
                 if (manual) {
                     val nu = update
@@ -811,6 +820,37 @@ class MainActivity : Activity() {
                 }
             }
         }.start()
+    }
+
+    // ---- forced update (2026-12-26, user: «a version all scanners must install before they can be used»)
+    internal var forcedView: View? = null
+        private set
+
+    /** Covers the whole app (under its own windows) until it is updated; u = null and !offline takes it away. */
+    internal fun showForced(u: AppUpdate?, offline: Boolean = false) {
+        forcedView?.let { root.removeView(it) }
+        forcedView = null
+        if (u == null && !offline && api.forcedMin <= Updater.installed(this)) return
+        if (sheet.isOpen) sheet.close()
+        val c = ui.col(24)
+        c.gravity = Gravity.CENTER
+        c.setBackgroundColor(C.CANVAS)
+        c.isClickable = true                      // nothing under it can be touched
+        c.addView(ui.iconBadge(Icons.DOWN, C.AMBER_SOFT, C.AMBER_INK, 72, 36), LinearLayout.LayoutParams(ui.dp(72), ui.dp(72)))
+        c.addView(ui.text("Aggiornamento obbligatorio", 22f, C.INK, ui.bold).apply { gravity = Gravity.CENTER }, ui.lp(top = 18))
+        c.addView(ui.text("L'ufficio ha pubblicato una versione che serve a tutti gli scanner. " +
+            "Aggiorna per continuare: ci vuole un minuto, la lista e il collegamento restano.", 15f, C.MUTED)
+            .apply { gravity = Gravity.CENTER }, ui.lp(top = 10))
+        val to = u?.versionName ?: "1.0.${api.forcedMin}"
+        c.addView(ui.text("Versione ${Updater.installedName(this)} → $to", 14f, C.INK, ui.medium).apply { gravity = Gravity.CENTER }, ui.lp(top = 16))
+        if (offline) c.addView(ui.text("Nessuna connessione: collega lo scanner al Wi-Fi.", 13f, C.RED_INK).apply { gravity = Gravity.CENTER }, ui.lp(top = 8))
+        c.addView(ui.iconButton("Aggiorna ora", Icons.DOWN, C.BLUE) { if (u != null) startUpdate(u) else checkUpdate(true) },
+            ui.lp(h = ui.dp(52), top = 24))
+        // under the windows (permission, progress) so they stay usable
+        root.addView(c, root.indexOfChild(sheet.layer).coerceAtLeast(0),
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        forcedView = c
+        statusBar(dark = false)
     }
 
     internal fun startUpdate(u: AppUpdate) {

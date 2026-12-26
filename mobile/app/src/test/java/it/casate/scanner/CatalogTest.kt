@@ -137,15 +137,28 @@ class CatalogTest {
     }
 
     @Test
+    fun forcedUpdate() {
+        val normal = AppUpdate.parse(org.json.JSONObject("""{"versionCode":182,"sha256":"AB"}"""))!!
+        assertEquals(0L, normal.minCode)
+        assertFalse(AppUpdate.mustUpdate(normal, 170))
+        val forced = AppUpdate.parse(org.json.JSONObject("""{"versionCode":184,"minVersionCode":182}"""))!!
+        assertTrue(AppUpdate.mustUpdate(forced, 181))
+        assertFalse(AppUpdate.mustUpdate(forced, 182))     // new enough: only the normal «Aggiorna»
+        assertFalse(AppUpdate.mustUpdate(forced, 184))
+        assertFalse(AppUpdate.mustUpdate(null, 1))
+    }
+
+    @Test
     fun nightUpdateOnlyWhenNobodyUsesTheScanner() {
         assertTrue(AutoUpdate.quietHour(23)); assertTrue(AutoUpdate.quietHour(2)); assertTrue(AutoUpdate.quietHour(21))
         assertFalse(AutoUpdate.quietHour(6)); assertFalse(AutoUpdate.quietHour(14)); assertFalse(AutoUpdate.quietHour(20))
-        assertTrue(AutoUpdate.canRunNow(night = true, screenOn = false, paired = true, mayInstall = true, itself = true))
-        assertFalse(AutoUpdate.canRunNow(night = false, screenOn = false, paired = true, mayInstall = true, itself = true))
-        assertFalse(AutoUpdate.canRunNow(night = true, screenOn = true, paired = true, mayInstall = true, itself = true))
-        assertFalse(AutoUpdate.canRunNow(night = true, screenOn = false, paired = true, mayInstall = true, itself = false))
-        assertFalse(AutoUpdate.canRunNow(night = true, screenOn = false, paired = true, mayInstall = false, itself = true))
-        assertFalse(AutoUpdate.canRunNow(night = true, screenOn = false, paired = false, mayInstall = true, itself = true))
+        // canRunNow(night, forced, screenOn, paired, mayInstall)
+        assertTrue(AutoUpdate.canRunNow(true, false, false, true, true))
+        assertTrue(AutoUpdate.canRunNow(false, true, false, true, true))   // forced: also by day, screen off
+        assertFalse(AutoUpdate.canRunNow(false, false, false, true, true))
+        assertFalse(AutoUpdate.canRunNow(true, true, true, true, true))    // somebody is using it
+        assertFalse(AutoUpdate.canRunNow(true, false, false, false, true))
+        assertFalse(AutoUpdate.canRunNow(true, false, false, true, false))
     }
 
     @Test

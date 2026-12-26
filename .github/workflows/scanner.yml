@@ -10,9 +10,15 @@ on:
     types: [opened, synchronize, reopened, labeled]
     paths: ["mobile/**", ".github/workflows/scanner.yml"]
   workflow_dispatch:
+    inputs:
+      force:
+        description: "强制更新: every scanner older than this version must update before it can be used"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+  pull-requests: read   # the labels of the merged pull request (强制更新)
 
 jobs:
   apk:
@@ -31,10 +37,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ID=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/scanner-latest" --jq '.assets[]|select(.name=="version.json")|.id' 2>/dev/null || true)
-          LAST=$([ -n "$ID" ] && gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$ID" 2>/dev/null | jq -r '.versionCode // empty' 2>/dev/null || true)
+          [ -n "$ID" ] && gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$ID" > last.json 2>/dev/null || true
+          LAST=$(jq -r '.versionCode // empty' last.json 2>/dev/null || true)
+          # the oldest version still allowed: kept from the published release (a normal release doesn't lower it)
+          MIN=$(jq -r '.minVersionCode // 0' last.json 2>/dev/null || echo 0)
+          [[ "$MIN" =~ ^[0-9]+$ ]] || MIN=0
           if [[ "$LAST" =~ ^[0-9]+$ ]]; then NEXT=$((LAST + 1)); else NEXT=${{ github.run_number }}; echo "::warning::published version not readable, using the run number $NEXT"; fi
           echo "BUILD_NUMBER=$NEXT" >> "$GITHUB_ENV"
-          echo "version 1.0.$NEXT (published: ${LAST:-?})"
+          # 强制更新 (forced, 2026-12-26): the merged pull request has the label «强制更新» or «强制更新» in its title
+          # (the merge commit message), or the run was started by hand with force → this version becomes the oldest
+          # one allowed: older scanners show «Aggiornamento obbligatorio» and can't be used until they update.
+          FORCE=false
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force }}" = "true" ]; then FORCE=true; fi
+          if [ "${{ github.event_name }}" = "push" ]; then
+            git log -1 --pretty=%B | grep -q "强制更新" && FORCE=true
+            LABELS=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '[.[].labels[].name]|join(",")' 2>/dev/null || true)
+            echo "$LABELS" | grep -q "强制更新" && FORCE=true
+          fi
+          if [ "$FORCE" = true ]; then MIN=$NEXT; echo "::notice::强制更新: scanners older than 1.0.$NEXT must update"; fi
+          echo "MIN_VERSION=$MIN" >> "$GITHUB_ENV"
+          echo "version 1.0.$NEXT (published: ${LAST:-?}) · oldest allowed: $MIN"
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -68,9 +90,9 @@ jobs:
           SHA=$(sha256sum casate-scanner.apk | cut -d' ' -f1)
           SIZE=$(stat -c%s casate-scanner.apk)
           SIGNED=$([ -n "${SCANNER_KEYSTORE:-}" ] && echo true || echo false)
-          jq -n --argjson code "$BUILD_NUMBER" --arg sha "$SHA" --argjson size "$SIZE" --argjson signed "$SIGNED" \
+          jq -n --argjson code "$BUILD_NUMBER" --argjson min "${MIN_VERSION:-0}" --arg sha "$SHA" --argjson size "$SIZE" --argjson signed "$SIGNED" \
             --arg notes "$(git log -1 --pretty=%s | head -c 200)" \
-            '{versionCode: $code, versionName: ("1.0." + ($code|tostring)), sha256: $sha, size: $size, notes: $notes, signed: $signed}' > version.json
+            '{versionCode: $code, versionName: ("1.0." + ($code|tostring)), sha256: $sha, size: $size, notes: $notes, signed: $signed, minVersionCode: $min}' > version.json
           cat version.json
       - uses: actions/upload-artifact@v4
         with:
