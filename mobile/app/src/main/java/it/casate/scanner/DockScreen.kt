@@ -935,7 +935,7 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
     body.addView(bolla, ui.lp(top = 8))
     // the number is typed by hand, always (2026-12-26: «BOLLA的号码…一定要手动输，现在没法自动识别…全是错的»)
     val num = EditText(this).apply {
-        hint = "Numero (obbligatorio)"; setSingleLine(); textSize = 17f; setTextColor(C.INK); setHintTextColor(C.FAINT)
+        hint = "Numero bolla"; setSingleLine(); textSize = 17f; setTextColor(C.INK); setHintTextColor(C.FAINT)
         typeface = Typeface.DEFAULT_BOLD
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
@@ -947,7 +947,7 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
     // DDT or Fattura chosen by hand too (the reading of the photo gets it wrong), as on the page before 2026-12-20
     var docType = "ddt"
     val docRow = ui.row()
-    docRow.addView(segPill(listOf("DDT", "Fattura"), 0, listOf(C.SLATE, C.SLATE)) { k -> docType = if (k == 0) "ddt" else "fattura" }, ui.lp(w = ui.dp(170)))
+    docRow.addView(segPill(listOf("DDT", "Fattura"), 0, listOf(C.SLATE, C.SLATE)) { k -> docType = if (k == 0) "ddt" else "fattura" }, ui.lp(w = ui.dp(156)))
     docRow.addView(num, LinearLayout.LayoutParams(0, ui.dp(52), 1f).apply { marginStart = ui.dp(10) })
     body.addView(docRow, ui.lp(top = 10))
 

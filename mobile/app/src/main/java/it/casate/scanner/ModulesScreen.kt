@@ -98,7 +98,7 @@ internal fun MainActivity.bottomNav(): View {
     bg.background = android.graphics.drawable.GradientDrawable().apply {
         setColor(C.NAVY); val r = ui.dpf(22f); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
     }
-    bg.elevation = ui.dpf(12f)
+    // no elevation here: it would draw the bar over its own tabs (only the scan button is raised)
     bg.isClickable = true      // the bar itself takes the touches (not the page under it)
     wrap.addView(bg, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(NAV_BAR), Gravity.BOTTOM))
     val bar = ui.row(Gravity.TOP)
