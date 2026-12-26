@@ -46,7 +46,10 @@ class MainActivity : Activity() {
     internal lateinit var ui: Ui
     internal var catalog: Catalog? = null
     internal lateinit var list: StoreList
-    internal val io = Executors.newSingleThreadExecutor()
+    // one background thread; work handed to it after the page is gone (a redraw posted just before onDestroy) is dropped
+    // instead of closing the app (2026-12-26: RejectedExecutionException from loadArrivals on the screenshots)
+    internal val io = java.util.concurrent.ThreadPoolExecutor(1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+        java.util.concurrent.LinkedBlockingQueue(), java.util.concurrent.ThreadPoolExecutor.DiscardPolicy())
     internal val main = Handler(Looper.getMainLooper())
     private var tones: ToneGenerator? = null
 
