@@ -670,7 +670,7 @@ internal fun MainActivity.showBooked(supplier: String, date: String, slot: CalSl
     val body = ui.col()
     body.gravity = Gravity.CENTER_HORIZONTAL
     body.setPadding(ui.dp(20), ui.dp(44), ui.dp(20), ui.dp(20))
-    body.addView(ui.iconBadge(Icons.CHECK, C.GREEN_SOFT, C.GREEN, 76, 40, 3f), ui.fixed(76, 76))
+    body.addView(ui.iconBadge(Icons.CHECK, C.GREEN_SOFT, C.GREEN, 76, 40, 3f).also { Motion.pop(it, 180) }, ui.fixed(76, 76))
     body.addView(ui.text("PRENOTATO", 13f, C.GREEN_INK, ui.bold).apply { letterSpacing = 0.1f }, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 14))
     body.addView(ui.text(Dock.sayDay(date), 28f, C.INK, ui.bold).apply { gravity = Gravity.CENTER; letterSpacing = -0.01f }, ui.lp(top = 8))
     body.addView(ui.text("Scarico " + Dock.sayHours(slot.time, slot.endTime), 15f, C.MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 4))

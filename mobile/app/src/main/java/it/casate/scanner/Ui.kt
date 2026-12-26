@@ -147,6 +147,7 @@ class Ui(private val a: Activity) {
         v.isClickable = true
         v.isFocusable = true
         v.setOnClickListener { onClick() }
+        Motion.press(v)
         return v
     }
 
