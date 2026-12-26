@@ -363,7 +363,7 @@ internal fun MainActivity.showBookSearch(typed: String = "") = withArrivals { av
  * and the ones already booked (to move or cancel). A tap opens the booking page of that supplier.
  */
 private fun MainActivity.showBookList(av: ArrivalsView) {
-    val groups = Dock.groups(av.open)
+    val groups = Dock.singles(av.open)
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
     val field = EditText(this).apply { hint = "Cerca fornitore" }
@@ -403,7 +403,13 @@ private fun MainActivity.showBookList(av: ArrivalsView) {
 internal fun MainActivity.showBookDay(supplier: String, orders: List<AOrder>) = withArrivals { av ->
     // the orders as they are now (the list may have been loaded before a booking)
     val fresh = orders.map { o -> av.open.firstOrNull { it.id == o.id } ?: o }
-    showBook(av, supplier, fresh)
+    // one order per booking: several of the same supplier → which one first
+    if (fresh.size <= 1) return@withArrivals showBook(av, supplier, fresh)
+    ui.choose(supplier, "Quale ordine prenoti?", null, fresh.map { o ->
+        Opt(listOfNotNull(o.orderNo?.let { "Ordine $it" } ?: "Ordine", if (o.entityCode != av.home && o.entityCode >= 0) o.store else null).joinToString(" · "),
+            listOfNotNull(o.boxes.takeIf { it > 0 }?.let { "$it ${colli(it)}" }, o.booking?.let { "Prenotato " + Arrivals.bookingText(it) } ?: "Da prenotare").joinToString(" · "),
+            icon = Icons.CALENDAR, tone = C.TEAL, soft = 0xFFE3F1EF.toInt()) { showBook(av, supplier, listOf(o)) }
+    })
 }
 
 /**
@@ -413,7 +419,7 @@ internal fun MainActivity.showBookDay(supplier: String, orders: List<AOrder>) = 
 private fun MainActivity.showBook(av: ArrivalsView, supplier0: String?, orders0: List<AOrder>, typed: String = "") {
     val home = av.home
     val dock = av.dock
-    val groups = Dock.groups(av.open)
+    val groups = Dock.singles(av.open)
     var supplier = supplier0
     var orders = orders0
     val ticked = orders.map { it.id }.toMutableSet()
