@@ -227,6 +227,10 @@ class Api(private val ctx: Context) {
         set(v) = prefs.edit().putString(scoped("to_count"), v).apply()
 
     /** Id of the newest «Novità e guida» this scanner has seen (Guide.RELEASES). */
+    /** The oldest app version still allowed (last minVersionCode seen): kept so a restart offline stays blocked. */
+    var forcedMin: Long
+        get() = prefs.getLong("forced_min", 0)
+        set(v) = prefs.edit().putLong("forced_min", v).apply()
     var guideSeen: String
         get() = prefs.getString("guide_seen", "") ?: ""
         set(v) = prefs.edit().putString("guide_seen", v).apply()

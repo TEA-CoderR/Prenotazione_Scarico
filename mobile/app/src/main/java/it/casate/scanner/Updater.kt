@@ -22,17 +22,25 @@ import java.net.URL
 import java.security.MessageDigest
 
 /** A newer app published by the CI (version.json next to the APK in the release "scanner-latest"). */
-data class AppUpdate(val versionCode: Long, val versionName: String, val sha256: String, val size: Long, val notes: String) {
+/**
+ * minCode = the oldest version that may still be used (minVersionCode in version.json, 2026-12-26): a release published
+ * as «强制更新» (forced) sets it to its own number, the normal ones after it keep it. Older scanners must update first.
+ */
+data class AppUpdate(val versionCode: Long, val versionName: String, val sha256: String, val size: Long, val notes: String,
+                     val minCode: Long = 0) {
     companion object {
         fun parse(o: JSONObject): AppUpdate? {
             val code = o.optLong("versionCode", 0)
             if (code <= 0) return null
             return AppUpdate(code, o.optString("versionName", "1.0.$code"), o.optString("sha256").lowercase(),
-                o.optLong("size", 0), o.optString("notes"))
+                o.optLong("size", 0), o.optString("notes"), o.optLong("minVersionCode", 0))
         }
 
         /** Newer than what is installed? */
         fun isNewer(u: AppUpdate?, installed: Long) = u != null && u.versionCode > installed
+
+        /** This scanner is older than the oldest allowed version (and there is something newer to install). */
+        fun mustUpdate(u: AppUpdate?, installed: Long) = u != null && u.minCode > installed && u.versionCode > installed
     }
 }
 
@@ -135,23 +143,14 @@ object Updater {
     }
 
     /**
-     * Android installs an update without asking only when this app is the one that installed itself last time.
-     * After a manual install (APK from the browser / file manager) the first update asks once; then never again.
-     */
-    fun installsItself(ctx: Context): Boolean = Build.VERSION.SDK_INT >= 31 && runCatching {
-        ctx.packageManager.getInstallSourceInfo(ctx.packageName).installingPackageName == ctx.packageName
-    }.getOrDefault(false)
-
-    /**
      * Can the night update install by itself on this scanner? Sent to the platform with every call (X-Auto-Update)
-     * so the office sees which scanners still need a tap. ok = yes; tap = the next update needs one tap on «Aggiorna»
-     * (first update after a manual install); perm = «install unknown apps» not allowed yet; old = Android < 12 always
+     * so the office sees which scanners still need a tap. ok = yes (tap = older versions: they asked once after a
+     * manual install, fixed 2026-12-26); perm = «install unknown apps» not allowed yet; old = Android < 12 always
      * asks; nojob = the night job is not scheduled.
      */
     fun autoState(ctx: Context): String = when {
         Build.VERSION.SDK_INT < 31 -> "old"
         !canInstall(ctx) -> "perm"
-        !installsItself(ctx) -> "tap"
         ctx.getSystemService(JobScheduler::class.java)?.getPendingJob(AutoUpdate.JOB_ID) == null -> "nojob"
         else -> "ok"
     }
@@ -202,6 +201,9 @@ class InstallReceiver : BroadcastReceiver() {
 }
 
 /**
+ * 2026-12-26: it never installed by itself because the app did not declare UPDATE_PACKAGES_WITHOUT_USER_ACTION —
+ * without it Android ignores USER_ACTION_NOT_REQUIRED and always asks. With it, an app updating itself needs no
+ * tap (being the "installer of record" is not needed for a self-update).
  * Night update (2026-12-12, user: «the scanners used to update by themselves at night»): about every hour Android
  * runs [AutoUpdateJob]; when it is night, the screen is off (nobody is using the scanner) and there is a newer
  * version, it downloads it, checks it and installs it without questions. The list is saved at every change, so
@@ -215,9 +217,9 @@ object AutoUpdate {
     /** 21:00–06:00: the stores are closed. */
     fun quietHour(hour: Int) = hour >= 21 || hour < 6
 
-    /** Can this update be installed now with nobody there? */
-    fun canRunNow(night: Boolean, screenOn: Boolean, paired: Boolean, mayInstall: Boolean, itself: Boolean) =
-        night && !screenOn && paired && mayInstall && itself
+    /** Can this update be installed now with nobody there? A forced update does not wait for the night. */
+    fun canRunNow(night: Boolean, forced: Boolean, screenOn: Boolean, paired: Boolean, mayInstall: Boolean) =
+        (night || forced) && !screenOn && paired && mayInstall
 
     fun schedule(ctx: Context) {
         val js = ctx.getSystemService(JobScheduler::class.java) ?: return
@@ -233,14 +235,17 @@ object AutoUpdate {
     /** One try (on a background thread). */
     fun run(ctx: Context) {
         val api = Api(ctx)
-        val pm = ctx.getSystemService(PowerManager::class.java)
-        val ok = canRunNow(quietHour(java.time.LocalTime.now().hour), pm?.isInteractive != false, api.paired,
-            Updater.canInstall(ctx), Updater.installsItself(ctx))
-        if (!ok) return
+        val pm = ctx.getSystemService(PowerManager::class.java) ?: return
+        if (pm.isInteractive || !api.paired || !Updater.canInstall(ctx) || Build.VERSION.SDK_INT < 31) return
         val u = Updater.latest(api.baseUrl) ?: return
-        if (!AppUpdate.isNewer(u, Updater.installed(ctx))) return
+        val mine = Updater.installed(ctx)
+        if (!AppUpdate.isNewer(u, mine)) return
+        api.forcedMin = u.minCode
+        val ok = canRunNow(quietHour(java.time.LocalTime.now().hour), AppUpdate.mustUpdate(u, mine), pm.isInteractive,
+            api.paired, Updater.canInstall(ctx))
+        if (!ok) return
         val f = Updater.download(ctx, api.baseUrl, u) {}
-        if (pm?.isInteractive == true) return   // someone picked it up during the download: next time
+        if (pm.isInteractive) return   // someone picked it up during the download: next time
         Updater.install(ctx, f, auto = true)
     }
 }
