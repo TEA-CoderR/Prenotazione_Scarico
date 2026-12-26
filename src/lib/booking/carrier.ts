@@ -4,7 +4,7 @@ import type { Db } from "@/db/client";
 import { booking, bookingPolicy, closure, entity, notificationLog, openingHours, site, slotRule, type BookingStatus } from "@/db/schema";
 import { renderBookingMail, type Lang, type MailKind } from "@/lib/mail/templates";
 import type { Mailer } from "@/lib/mail/mailer";
-import { bookableDateRange, halfDayOf, halfDayWindows } from "@/lib/scheduling/availability";
+import { bookableDateRange, dayWindows } from "@/lib/scheduling/availability";
 import { DEFAULT_SLOT_RULES, type SlotRule } from "@/lib/scheduling/duration";
 import { addDays, isoWeekday, localDate, localTime, zonedToUtc } from "@/lib/time";
 import { BookingError } from "./errors";
@@ -74,9 +74,9 @@ export async function getBookableDays(db: Db, entityCode: number, now: Date = ne
       ),
   ]);
   const closedDates = new Set(closed.map((c) => c.date));
-  const taken = new Map<string, number>(); // "YYYY-MM-DD:am" → places used
+  const taken = new Map<string, number>(); // "YYYY-MM-DD" → places used (one booking per day, whatever it holds)
   for (const b of held) {
-    const key = `${localDate(b.startAt, ctx.tz)}:${halfDayOf(localTime(b.startAt, ctx.tz))}`;
+    const key = localDate(b.startAt, ctx.tz);
     taken.set(key, (taken.get(key) ?? 0) + 1);
   }
   const days: BookableDay[] = [];
@@ -85,8 +85,8 @@ export async function getBookableDays(db: Db, entityCode: number, now: Date = ne
       .filter((h) => h.weekday === isoWeekday(d))
       .map((h) => ({ opens: h.opens.slice(0, 5), closes: h.closes.slice(0, 5) }));
     const open = opening.length > 0 && !closedDates.has(d);
-    const windows = open ? halfDayWindows(d, ctx.tz, opening) : [];
-    const full = windows.length > 0 && windows.every((w) => (taken.get(`${d}:${w.slot}`) ?? 0) >= ctx.policy.slotCapacity);
+    const windows = open ? dayWindows(d, ctx.tz, opening) : [];
+    const full = windows.length > 0 && (taken.get(d) ?? 0) >= ctx.policy.slotCapacity;
     days.push({ date: d, open, full });
   }
   return days;
@@ -101,7 +101,7 @@ export interface ManagedBooking {
   siteAddress: string | null;
   date: string;
   /** Half day booked; null = older booking at an exact time. */
-  slot: "am" | "pm" | null;
+  slot: "am" | "pm" | "day" | null;
   time: string;
   endTime: string;
   vehicleType: string;

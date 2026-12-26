@@ -17,7 +17,7 @@ export interface StaffBooking {
   status: BookingStatus;
   date: string;
   /** "am" | "pm" = booked for the whole half day time–endTime; null = older booking at an exact time. */
-  slot: "am" | "pm" | null;
+  slot: "am" | "pm" | "day" | null;
   time: string;
   endTime: string;
   start: string;

@@ -21,7 +21,7 @@ interface Day {
   full?: boolean;
 }
 interface Slot {
-  slot: "am" | "pm";
+  slot: "am" | "pm" | "day";
   time: string;
   endTime: string;
   start: string;
@@ -30,7 +30,7 @@ interface Slot {
 }
 interface Created {
   code: string;
-  slot: "am" | "pm" | null;
+  slot: "am" | "pm" | "day" | null;
   time: string;
   endTime: string;
   manageUrl: string;
@@ -82,7 +82,7 @@ export function BookingWizard() {
   const [date, setDate] = useState<string | null>(null);
   const [slots, setSlots] = useState<Slot[] | null>(null);
   /** Chosen half day */
-  const [time, setTime] = useState<"am" | "pm" | null>(null);
+  const [time, setTime] = useState<"am" | "pm" | "day" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const [details, setDetails] = useState<Details>(EMPTY_DETAILS);
@@ -164,7 +164,11 @@ export function BookingWizard() {
         parcels: String(parcels),
       });
       getJson<{ slots: Slot[] }>(`/api/availability?${q}`)
-        .then((r) => setSlots(r.slots))
+        .then((r) => {
+          setSlots(r.slots);
+          // one booking per day (2026-12-26): the day's only window is chosen with the date
+          if (r.slots.length === 1 && r.slots[0].free > 0) setTime(r.slots[0].slot);
+        })
         .catch(() => setSlots([]));
     },
     [entity, vehicle, pallets, parcels],
@@ -177,8 +181,8 @@ export function BookingWizard() {
     loadSlots(d);
   };
 
-  const slotLabel = (x: { slot: "am" | "pm" | null; time: string; endTime: string }) =>
-    `${x.slot ? `${x.slot === "am" ? t.morning : t.afternoon} ` : ""}${x.time}–${x.endTime}`;
+  const slotLabel = (x: { slot: "am" | "pm" | "day" | null; time: string; endTime: string }) =>
+    `${x.slot === "am" || x.slot === "pm" ? `${x.slot === "am" ? t.morning : t.afternoon} ` : ""}${x.time}–${x.endTime}`;
   const chosen = slots?.find((s) => s.slot === time) ?? null;
   const trimmed = (k: keyof Details) => details[k].trim();
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed("contactEmail"));
@@ -468,7 +472,7 @@ export function BookingWizard() {
                         }`}
                       >
                         <span className="flex flex-col">
-                          <span className="font-semibold">{s.slot === "am" ? t.morning : t.afternoon}</span>
+                          <span className="font-semibold">{s.slot === "am" ? t.morning : s.slot === "pm" ? t.afternoon : t.allDay}</span>
                           <span className="text-lg tabular-nums">
                             {s.time}–{s.endTime}
                           </span>

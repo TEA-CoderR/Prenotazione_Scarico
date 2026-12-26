@@ -81,8 +81,8 @@ describe.skipIf(!url)("carrier functions (PostgreSQL)", () => {
       lang: "en",
       entityName: "SAN FILIPPO",
       date: "2026-11-11",
-      slot: "pm",
-      time: "13:00",
+      slot: "day",
+      time: "09:00",
       endTime: "18:00",
       canCancel: true,
     });

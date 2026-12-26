@@ -104,20 +104,17 @@ describe.skipIf(!url)("administration (PostgreSQL)", () => {
       { weekday: 6, opens: "08:00", closes: "12:00" },
     ];
     const res = await updateSite(db, admin, s.id, { ...s, address: "Via Roma 1, Foiano della Chiana", hours, policy: { ...s.policy, maxDaysAhead: 30 } }, NOW);
-    // Booked for the afternoon 13:00–18:00, which now ends at 16:00.
-    expect(res.outside).toEqual([{ code: b.code, date: "2026-11-10", time: "13:00", carrierName: "Late Co" }]);
+    // Booked for the day 09:00–18:00, which now ends at 16:00.
+    expect(res.outside).toEqual([{ code: b.code, date: "2026-11-10", time: "09:00", carrierName: "Late Co" }]);
 
     const windows = (await getAvailability(db, { entityCode: 1, date: "2026-11-10", vehicleType: "van", pallets: 2, parcels: 0 }, NOW)).slots.map((x) => [
       x.slot,
       localTime(x.start, TZ),
       localTime(x.end, TZ),
     ]);
-    expect(windows).toEqual([
-      ["am", "08:00", "12:00"],
-      ["pm", "13:00", "16:00"],
-    ]);
+    expect(windows).toEqual([["day", "08:00", "16:00"]]);
     const saturday = await getAvailability(db, { entityCode: 1, date: "2026-11-14", vehicleType: "van", pallets: 2, parcels: 0 }, NOW);
-    expect(saturday.slots.map((x) => x.slot)).toEqual(["am"]); // open 08:00–12:00 only
+    expect(saturday.slots.map((x) => x.slot)).toEqual(["day"]); // open 08:00–12:00 only
     expect((await foianoSettings()).address).toBe("Via Roma 1, Foiano della Chiana");
     expect((await listAudit(db, admin))[0]).toMatchObject({ action: "site.update", userName: "Admin" });
   });

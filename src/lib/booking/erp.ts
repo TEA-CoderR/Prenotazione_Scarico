@@ -19,7 +19,7 @@ export interface ErpBooking {
   entityCode: number;
   date: string;
   /** "am" | "pm" = half-day booking (time–endTime is the window); null = older booking at an exact time */
-  slot: "am" | "pm" | null;
+  slot: "am" | "pm" | "day" | null;
   time: string;
   endTime: string;
   carrierName: string;

@@ -47,7 +47,7 @@ export interface ReportRow {
   startAt: Date;
   endAt: Date;
   /** Half-day booking (arrive any time in startAt..endAt); null/absent = older booking at an exact time. */
-  slot?: "am" | "pm" | null;
+  slot?: "am" | "pm" | "day" | null;
   /** Expected unloading minutes for this vehicle (the «Durate» rule); absent = endAt − startAt. */
   plannedMin?: number | null;
   createdAt: Date;
@@ -131,7 +131,7 @@ export async function loadReportRows(db: Db, user: SessionUser, raw: z.input<typ
     status: r.status as BookingStatus,
     startAt: d(r.start_at)!,
     endAt: d(r.end_at)!,
-    slot: (r.slot as "am" | "pm" | null) ?? null,
+    slot: (r.slot as "am" | "pm" | "day" | null) ?? null,
     plannedMin:
       r.slot == null
         ? null
