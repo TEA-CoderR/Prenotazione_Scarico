@@ -283,4 +283,39 @@ object Dock {
 
     /** The «Ricevuto da» name this scanner used last, if it is still in the store's list (first otherwise). */
     fun receiver(last: String?, names: List<String>): String? = names.firstOrNull { it.equals(last, ignoreCase = true) }
+
+    /**
+     * The drop-down under «Nota» (2026-12-26: «备注里一般都是写3 EPAL…写了个3，下拉框写3 EPAL»): a number (or «3 E», «3 ep»…)
+     * → «3 EPAL»; nothing typed yet with some bancali counted → «n EPAL». Nothing when the note says it already.
+     */
+    fun noteHints(typed: String, pallets: Int): List<String> {
+        val q = typed.trim()
+        if (q.isEmpty()) return if (pallets > 0) listOf("$pallets EPAL") else emptyList()
+        val m = Regex("^(\\d{1,3})\\s*([a-zA-Z]{0,4})$").find(q) ?: return emptyList()
+        val n = m.groupValues[1].toInt()
+        val w = m.groupValues[2].uppercase()
+        if (n == 0 || !"EPAL".startsWith(w)) return emptyList()
+        val s = "$n EPAL"
+        return if (q == s) emptyList() else listOf(s)
+    }
+
+    /** The parts of the «Merce arrivata» list, in this order. */
+    enum class Part(val title: String) { TODAY("Oggi"), LATE("In ritardo"), NEXT("Prossimi giorni"), NONE("Senza data") }
+
+    /** The day a supplier is coming: its booking, else the expected day of its first order. */
+    fun dayOf(g: DockGroup): String? = g.booking?.date ?: g.orders.mapNotNull { it.expected }.minOrNull()
+
+    /** Today's (booked or expected today), late (an earlier day), the next days (by day) and those without a day. */
+    fun receiveParts(groups: List<DockGroup>, todayKeys: Set<String>, today: String): List<Pair<Part, List<DockGroup>>> {
+        val part = { g: DockGroup ->
+            val d = dayOf(g)
+            when {
+                norm(g.supplier) in todayKeys || d == today -> Part.TODAY
+                d == null -> Part.NONE
+                d < today -> Part.LATE
+                else -> Part.NEXT
+            }
+        }
+        return Part.values().map { p -> p to groups.filter { part(it) == p }.sortedBy { dayOf(it) ?: "9" } }
+    }
 }

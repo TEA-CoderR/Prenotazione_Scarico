@@ -730,6 +730,46 @@ internal class MonthCalendar(private val a: MainActivity, private val days: List
 }
 
 // ---------------------------------------------------------------- Merce arrivata: who arrived
+/** One line of the «Merce arrivata» list: the day (weekday over the number) · the supplier and its orders · Registra or ›. */
+private fun MainActivity.agendaRow(g: DockGroup, part: Dock.Part, home: Int, onTap: () -> Unit): View {
+    val r = ui.row()
+    r.minimumHeight = ui.dp(68)
+    r.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
+    val date = Dock.dayOf(g)
+    val tone = when (part) { Dock.Part.TODAY -> C.GREEN_INK; Dock.Part.LATE -> C.RED_INK; Dock.Part.NEXT -> C.INK; Dock.Part.NONE -> C.FAINT }
+    val d = ui.col()
+    d.gravity = Gravity.CENTER
+    val ld = date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    d.addView(ui.text(ld?.let { listOf("LUN", "MAR", "MER", "GIO", "VEN", "SAB", "DOM")[it.dayOfWeek.value - 1] } ?: "DATA", 10.5f,
+        if (part == Dock.Part.NEXT) C.MUTED else tone, ui.bold).apply { gravity = Gravity.CENTER; letterSpacing = 0.06f })
+    d.addView(ui.text(ld?.dayOfMonth?.toString() ?: "—", 21f, tone, ui.bold).apply { gravity = Gravity.CENTER; includeFontPadding = false }, ui.lp(top = 1))
+    r.addView(d, ui.fixed(44, 46))
+    r.addView(View(this).apply { setBackgroundColor(C.LINE) }, LinearLayout.LayoutParams(1, ui.dp(34)).apply { marginStart = ui.dp(6) })
+    val t = ui.col()
+    t.addView(ui.text(g.supplier, 16f, C.INK, ui.bold).oneLine())
+    val sr = ui.row()
+    g.orders.firstNotNullOfOrNull { storeChip(it, home) }?.let { sr.addView(it, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT)); sr.addView(View(this), ui.fixed(6, 1)) }
+    val sub = listOfNotNull(ordersSub(g), when {
+        part == Dock.Part.LATE -> "in ritardo"
+        g.booking != null && part != Dock.Part.TODAY -> "prenotato"
+        else -> null
+    }).joinToString(" · ")
+    sr.addView(ui.text(sub, 13f, C.MUTED).oneLine(), ui.lp(w = 0, weight = 1f))
+    t.addView(sr, ui.lp(top = 3))
+    r.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
+    if (part == Dock.Part.TODAY) {
+        val b = ui.row()
+        b.background = ui.bg(C.GREEN, 999)
+        b.setPadding(ui.dp(12), ui.dp(7), ui.dp(14), ui.dp(7))
+        b.addView(ui.icon(Icons.CAMERA, Color.WHITE, 16, 2.2f), ui.fixed(16, 16))
+        b.addView(ui.text("Registra", 13.5f, Color.WHITE, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
+        r.addView(b, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
+    } else r.addView(ui.icon(Icons.NEXT, C.FAINT, 18, 2.2f), ui.fixed(18, 18, start = 8))
+    r.contentDescription = g.supplier
+    ui.tap(r, 16) { r.haptic(); onTap() }
+    return r
+}
+
 internal fun MainActivity.showReceivePick() {
     withArrivals { av ->
         val groups = Dock.groups(av.open)
@@ -747,15 +787,20 @@ internal fun MainActivity.showReceivePick() {
                 else -> receiveUnknown(r.name)
             }
         }, ui.lp(top = 4))
-        fun camIcon() = ui.iconBadge(Icons.CAMERA, C.GREEN_SOFT, C.GREEN_INK, 36, 18, 2.2f)
-        fun section(title: String, gs: List<DockGroup>, sub: (DockGroup) -> String) {
-            if (gs.isEmpty()) return
-            body.addView(label("$title · ${gs.size}"), ui.lp(top = 18))
-            for (g in gs) body.addView(groupRow(g, av.home, camIcon(), sub(g)) { hideKeyboard(field); receiveGroup(g) }, ui.lp(top = 8))
+        // 2026-12-26 «这个列表我还是不喜欢，很丑»: an agenda — one white card per part (Oggi · In ritardo · Prossimi giorni ·
+        // Senza data), one line per supplier with its day on the left; today's lines carry the «Registra» button
+        val todayKeys = today.map { Dock.norm(it.supplier) }.toSet()
+        val byPart = Dock.receiveParts(groups + today.filter { t -> groups.none { it.supplier == t.supplier } }, todayKeys, av.today)
+        for ((part, gs) in byPart) {
+            if (gs.isEmpty()) continue
+            body.addView(label(part.title, "${gs.size}", if (part == Dock.Part.LATE) C.RED_INK else C.MUTED), ui.lp(top = 18))
+            val card = panel(16)
+            for ((k, g) in gs.withIndex()) {
+                if (k > 0) card.addView(View(this).apply { setBackgroundColor(C.LINE) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1).apply { marginStart = ui.dp(74) })
+                card.addView(agendaRow(g, part, av.home) { hideKeyboard(field); receiveGroup(g) })
+            }
+            body.addView(card, ui.lp(top = 8))
         }
-        section("Prenotati per oggi", today) { ordersSub(it) }
-        val rest = groups.filter { g -> today.none { it.supplier == g.supplier } }
-        section("Altri in arrivo", rest) { g -> g.orders.first().let { o -> o.booking?.let { "Prenotato " + Arrivals.day(it.date) } ?: o.expected?.let { "Previsto " + Arrivals.day(it) } ?: "Senza data" } + " · " + ordersSub(g) }
         if (groups.isEmpty()) body.addView(ui.text("Nessun ordine in arrivo: scrivi il nome del fornitore", 14f, C.MUTED), ui.lp(top = 20))
         root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
         showFull(root, dark = false) { leave() }
@@ -853,18 +898,17 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
     rest.addView(label("2 · Com'è arrivato"), ui.lp(top = 18))
     val goods = ui.col()
     val refusedBox = ui.col()
+    // the note is always there (2026-12-26: «备注呢？被你删掉了？»); «3» → «3 EPAL» in the drop-down
     val note = EditText(this).apply {
-        hint = "Nota"; setSingleLine(); textSize = 16f; setTextColor(C.INK); setHintTextColor(C.FAINT)
-        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-        background = ui.bg(C.CARD, 14, C.LINE2); setPadding(ui.dp(14), ui.dp(13), ui.dp(14), ui.dp(13))
+        hint = "Nota (es. 3 EPAL)"
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
     }
     lateinit var paintDock: () -> Unit
     rest.addView(segPill(listOf("Tutto", "Manca", "Respinto"), 0, listOf(C.GREEN, C.AMBER_INK, C.RED)) { k ->
         result = listOf("full", "partial", "refused")[k]
         goods.visibility = if (result == "refused") View.GONE else View.VISIBLE
         refusedBox.visibility = if (result == "refused") View.VISIBLE else View.GONE
-        note.visibility = if (result == "full") View.GONE else View.VISIBLE
-        note.hint = if (result == "partial") "Cosa manca? (obbligatorio)" else "Nota"
+        note.hint = when (result) { "partial" -> "Cosa manca? (obbligatorio)"; "refused" -> "Nota"; else -> "Nota (es. 3 EPAL)" }
         paintDock()
     }, ui.lp(top = 8))
     goods.addView(colliBancali({ colli }, { colli = it }, { pallets }, { pallets = it }), ui.lp(top = 10))
@@ -879,8 +923,7 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
     refusedBox.addView(ui.text("Perché è respinto?", 13f, C.RED_INK, ui.bold), ui.lp(top = 12))
     refusedBox.addView(why, ui.lp(top = 8))
     rest.addView(refusedBox)
-    note.visibility = View.GONE
-    rest.addView(note, ui.lp(top = 10))
+    rest.addView(dropField(note, Icons.EDIT, showOnFocus = true, rows = { q -> Dock.noteHints(q, pallets).map { DropRow(it) } }), ui.lp(top = 10))
 
     // 3 · who received: the store's names in a drop-down (2026-12-26: «RONA» → RONALDO); the last one is filled in
     rest.addView(label("3 · Ricevuto da"), ui.lp(top = 18))
@@ -1086,7 +1129,7 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
             .put("pallets", if (result == "refused") 0 else pallets).put("colli", if (result == "refused") 0 else colli)
         if (num.text.isNotBlank()) b.put("ddt", num.text.toString().trim())
         if (result == "refused") b.put("reason", reason)
-        note.text.toString().trim().takeIf { it.isNotEmpty() && result != "full" }?.let { b.put("note", it) }
+        note.text.toString().trim().takeIf { it.isNotEmpty() }?.let { b.put("note", it) }
         val first = pages.firstOrNull()?.read
         val photo = pages.firstOrNull()?.jpeg
         if (first != null) b.put("bolla", JSONObject().put("readable", true).put("damaged", false).put("tries", tries.coerceAtLeast(1))
