@@ -25,7 +25,8 @@ start --es page orders --es open notarrived; shot 02c-ordini-non-arrivati 6
 start --es page orders --es open goodsin;    shot 02d-ordine-caricato-mancano 6
 # «Prenota scarico» / «Merce arrivata» (2026-12-20): the two buttons on Oggi · who is on the phone · the days · booked ·
 # who arrived · a note drawn on the emulator and read by the real text recognition (sharp, blurred, «Registra dal sito» after 3)
-start --es page dockbook;   sleep 3; adb shell input text COL; shot 20b-prenota-cerca-tendina 3
+start --es page dockbook;   shot 20a-prenota-elenco 4
+start --es page dockbook --es find COL; shot 20b-prenota-cerca-tendina 4
 start --es page dockday --es open pick; shot 20c-prenota-giorni 6
 # 2026-12-26 (redone): «SAI» → the drop-down, a booked supplier (green line + Annulla, «Ora qui»), «RONA» → the drop-down
 start --es page dockbook --es find SAI; shot 20f-prenota-tendina-SAI 4

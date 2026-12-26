@@ -353,7 +353,52 @@ private fun MainActivity.pickRows(av: ArrivalsView, groups: List<DockGroup>, q: 
 }
 
 // ---------------------------------------------------------------- Prenota scarico
-internal fun MainActivity.showBookSearch(typed: String = "") = withArrivals { showBook(it, null, emptyList(), typed) }
+internal fun MainActivity.showBookSearch(typed: String = "") = withArrivals { av ->
+    if (typed.isNotBlank()) showBook(av, null, emptyList(), typed) else showBookList(av)
+}
+
+/**
+ * The first page of «Prenota scarico» (2026-12-26 «预约卸货的页面也是一样的要改»), like «Merce arrivata»: the search field
+ * with its drop-down, then the orders still to book as an agenda (Previsti oggi · In ritardo · Prossimi giorni · Senza data)
+ * and the ones already booked (to move or cancel). A tap opens the booking page of that supplier.
+ */
+private fun MainActivity.showBookList(av: ArrivalsView) {
+    val groups = Dock.groups(av.open)
+    val root = ui.col()
+    root.setBackgroundColor(C.CANVAS)
+    val field = EditText(this).apply { hint = "Cerca fornitore" }
+    fun leave() { hideKeyboard(field); render() }
+    fun open(g: DockGroup) { hideKeyboard(field); showBookDay(g.supplier, g.orders) }
+    root.addView(header("Prenota scarico", null, C.MUTED) { leave() })
+    val body = ui.col()
+    body.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(24))
+    body.addView(dropField(field, Icons.SEARCH, rows = { q -> pickRows(av, groups, q) { bookTag(it) } }) { r ->
+        when (val p = r.pick) {
+            is DockGroup -> open(p)
+            else -> { hideKeyboard(field); showBook(av, r.name, emptyList()) }
+        }
+    }, ui.lp(top = 4))
+    fun card(title: String, n: Int, titleColor: Int, rows: List<View>) {
+        if (rows.isEmpty()) return
+        body.addView(label(title, "$n", titleColor), ui.lp(top = 18))
+        val c = panel(16)
+        for ((k, v) in rows.withIndex()) {
+            if (k > 0) c.addView(View(this).apply { setBackgroundColor(C.LINE) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1).apply { marginStart = ui.dp(74) })
+            c.addView(v)
+        }
+        body.addView(c, ui.lp(top = 8))
+    }
+    val toBook = groups.filter { it.toBook > 0 }
+    val titles = mapOf(Dock.Part.TODAY to "Da prenotare · previsti oggi", Dock.Part.LATE to "Da prenotare · in ritardo",
+        Dock.Part.NEXT to "Da prenotare · prossimi giorni", Dock.Part.NONE to "Da prenotare · senza data")
+    for ((part, gs) in Dock.receiveParts(toBook, emptySet(), av.today))
+        card(titles.getValue(part), gs.size, if (part == Dock.Part.LATE) C.RED_INK else C.MUTED, gs.map { g -> agendaRow(g, part, av.home, register = false) { open(g) } })
+    val booked = groups.filter { it.toBook == 0 && it.booking != null }.sortedBy { it.booking?.date }
+    card("Già prenotati", booked.size, C.MUTED, booked.map { g -> agendaRow(g, Dock.Part.NEXT, av.home, register = false, booked = true) { open(g) } })
+    if (groups.isEmpty()) body.addView(ui.text("Nessun ordine da prenotare: scrivi il nome del fornitore", 14f, C.MUTED), ui.lp(top = 20))
+    root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
+    showFull(root, dark = false) { leave() }
+}
 
 internal fun MainActivity.showBookDay(supplier: String, orders: List<AOrder>) = withArrivals { av ->
     // the orders as they are now (the list may have been loaded before a booking)
@@ -731,17 +776,17 @@ internal class MonthCalendar(private val a: MainActivity, private val days: List
 
 // ---------------------------------------------------------------- Merce arrivata: who arrived
 /** One line of the «Merce arrivata» list: the day (weekday over the number) · the supplier and its orders · Registra or ›. */
-private fun MainActivity.agendaRow(g: DockGroup, part: Dock.Part, home: Int, onTap: () -> Unit): View {
+private fun MainActivity.agendaRow(g: DockGroup, part: Dock.Part, home: Int, register: Boolean = part == Dock.Part.TODAY, booked: Boolean = false, onTap: () -> Unit): View {
     val r = ui.row()
     r.minimumHeight = ui.dp(68)
     r.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
     val date = Dock.dayOf(g)
-    val tone = when (part) { Dock.Part.TODAY -> C.GREEN_INK; Dock.Part.LATE -> C.RED_INK; Dock.Part.NEXT -> C.INK; Dock.Part.NONE -> C.FAINT }
+    val tone = if (booked) C.GREEN_INK else when (part) { Dock.Part.TODAY -> C.GREEN_INK; Dock.Part.LATE -> C.RED_INK; Dock.Part.NEXT -> C.INK; Dock.Part.NONE -> C.FAINT }
     val d = ui.col()
     d.gravity = Gravity.CENTER
     val ld = date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     d.addView(ui.text(ld?.let { listOf("LUN", "MAR", "MER", "GIO", "VEN", "SAB", "DOM")[it.dayOfWeek.value - 1] } ?: "DATA", 10.5f,
-        if (part == Dock.Part.NEXT) C.MUTED else tone, ui.bold).apply { gravity = Gravity.CENTER; letterSpacing = 0.06f })
+        if (part == Dock.Part.NEXT && !booked) C.MUTED else tone, ui.bold).apply { gravity = Gravity.CENTER; letterSpacing = 0.06f })
     d.addView(ui.text(ld?.dayOfMonth?.toString() ?: "—", 21f, tone, ui.bold).apply { gravity = Gravity.CENTER; includeFontPadding = false }, ui.lp(top = 1))
     r.addView(d, ui.fixed(44, 46))
     r.addView(View(this).apply { setBackgroundColor(C.LINE) }, LinearLayout.LayoutParams(1, ui.dp(34)).apply { marginStart = ui.dp(6) })
@@ -751,13 +796,13 @@ private fun MainActivity.agendaRow(g: DockGroup, part: Dock.Part, home: Int, onT
     g.orders.firstNotNullOfOrNull { storeChip(it, home) }?.let { sr.addView(it, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT)); sr.addView(View(this), ui.fixed(6, 1)) }
     val sub = listOfNotNull(ordersSub(g), when {
         part == Dock.Part.LATE -> "in ritardo"
-        g.booking != null && part != Dock.Part.TODAY -> "prenotato"
+        g.booking != null && part != Dock.Part.TODAY && !booked -> "prenotato"
         else -> null
     }).joinToString(" · ")
     sr.addView(ui.text(sub, 13f, C.MUTED).oneLine(), ui.lp(w = 0, weight = 1f))
     t.addView(sr, ui.lp(top = 3))
     r.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
-    if (part == Dock.Part.TODAY) {
+    if (register) {
         val b = ui.row()
         b.background = ui.bg(C.GREEN, 999)
         b.setPadding(ui.dp(12), ui.dp(7), ui.dp(14), ui.dp(7))
