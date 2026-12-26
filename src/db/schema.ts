@@ -148,8 +148,8 @@ export const booking = pgTable("booking", {
     .references(() => dock.id),
   startAt: tstz("start_at").notNull(),
   endAt: tstz("end_at").notNull(),
-  /** Half day booked ('am' / 'pm'; start_at..end_at is then the whole window). NULL = older booking at an exact time. */
-  slot: text("slot", { enum: ["am", "pm"] }),
+  /** What it holds: 'day' (the whole day, since 2026-12-26), older 'am' / 'pm' (a half day); start_at..end_at is the window. NULL = older booking at an exact time. */
+  slot: text("slot", { enum: ["am", "pm", "day"] }),
   status: bookingStatus("status").notNull().default("requested"),
   carrierId: integer("carrier_id").references(() => carrier.id),
   carrierName: text("carrier_name").notNull(),

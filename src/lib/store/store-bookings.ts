@@ -121,7 +121,8 @@ export async function dockCalendar(db: Db, who: ArrivalActor, code: number, from
 
 const bookSchema = z.object({
   date: ymd,
-  slot: z.enum(["am", "pm"]),
+  /** the whole day (2026-12-26); older apps still send am / pm: booked for the day all the same */
+  slot: z.enum(["am", "pm", "day"]).default("day"),
   pallets: z.number().int().min(0).max(33).default(0),
   colli: z.number().int().min(0).max(999).default(0),
   note: z.string().trim().max(300).optional(),
@@ -184,7 +185,7 @@ export async function bookArrival(db: Db, who: ArrivalActor, code: number, order
       // the first order's store: BMS and SAN FILIPPO share the dock, so the places are the same
       entityCode: o.entityCode,
       date: v.date,
-      slot: v.slot,
+      slot: "day",
       vehicleType: vehicleFor(v.pallets, v.colli),
       pallets: v.pallets,
       // Not known yet on the phone: one parcel, so the board shows the delivery (the places are what limit).
@@ -206,9 +207,9 @@ export async function bookArrival(db: Db, who: ArrivalActor, code: number, order
     userId: actor.userId,
     action: moved ? "store.booking_moved" : "store.booking",
     target: `store_order:${o.id}`,
-    details: { store: code, booking: created.id, code: created.code, date: v.date, slot: v.slot, supplier: o.supplier, by: actor.label, orders: all.map((x) => x.id) },
+    details: { store: code, booking: created.id, code: created.code, date: v.date, slot: created.slot, supplier: o.supplier, by: actor.label, orders: all.map((x) => x.id) },
   });
-  return { id: created.id, code: created.code, date: v.date, slot: v.slot, moved, orders: all.map((x) => x.id) };
+  return { id: created.id, code: created.code, date: v.date, slot: created.slot, moved, orders: all.map((x) => x.id) };
 }
 
 /** Cancels the store's booking of an order (the order stays). */

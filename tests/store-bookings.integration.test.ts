@@ -57,15 +57,15 @@ describe.skipIf(!url)("store bookings, manual orders, delivery notes (PostgreSQL
     await close?.();
   });
 
-  it("the calendar shows two months of half days, weekends and the past closed", async () => {
+  it("the calendar shows two months of days, weekends and the past closed", async () => {
     const c = await arrivalCalendar(db, staff, 3, NOW);
     expect(c.days).toHaveLength(61);
     expect(c.today).toBe("2026-12-02");
     const day = (d: string) => c.days.find((x) => x.date === d)!;
-    expect(day("2026-12-02").slots.map((s) => s.slot)).toEqual(["am", "pm"]); // today: the morning is still on
+    expect(day("2026-12-02").slots.map((s) => s.slot)).toEqual(["day"]); // today: the day is still on
     expect(day("2026-12-05").slots).toEqual([]); // Saturday
     expect(day("2026-12-25").slots).toEqual([]); // Christmas
-    expect(day("2026-12-03").slots[0]).toMatchObject({ slot: "am", time: "09:00", endTime: "13:00", free: 5 });
+    expect(day("2026-12-03").slots[0]).toMatchObject({ slot: "day", time: "09:00", endTime: "18:00", free: 5 });
     await expectCode(arrivalCalendar(db, otherScanner, 3, NOW), "FORBIDDEN");
   });
 
@@ -73,16 +73,16 @@ describe.skipIf(!url)("store bookings, manual orders, delivery notes (PostgreSQL
     const { open } = await storeArrivals(db, staff, 3, NOW);
     const a = open.find((o) => o.supplier === "DOPLA")!;
     const b = await bookArrival(db, scanner, 3, a.id, { date: "2026-12-03", slot: "am", pallets: 2 }, NOW);
-    expect(b).toMatchObject({ date: "2026-12-03", slot: "am", moved: false });
+    expect(b).toMatchObject({ date: "2026-12-03", slot: "day", moved: false });
     const [row] = await db.select().from(booking).where(eq(booking.id, b.id));
     expect(row).toMatchObject({ status: "confirmed", orderNo: "SF-2511-A", supplier: "DOPLA", vehicleType: "van", pallets: 2 });
     const c = await arrivalCalendar(db, staff, 3, NOW);
     expect(c.days.find((x) => x.date === "2026-12-03")!.slots[0].free).toBe(4);
     const view = (await scannerArrivals(db, { entityCode: 3 }, NOW)).open.find((o) => o.id === a.id)!;
-    expect(view.booking).toMatchObject({ date: "2026-12-03", slot: "am", status: "confirmed" });
+    expect(view.booking).toMatchObject({ date: "2026-12-03", slot: "day", status: "confirmed" });
     // The program reads it back with its snapshot.
     const r = await publishOrders(db, { seen: 0, orders: [order("A", 3), order("B", 3, { supplier: "FACCO" }), order("C", 2)] }, NOW);
-    expect(r.bookings).toEqual([expect.objectContaining({ extId: "A", date: "2026-12-03", slot: "am", status: "confirmed" })]);
+    expect(r.bookings).toEqual([expect.objectContaining({ extId: "A", date: "2026-12-03", slot: "day", status: "confirmed" })]);
   });
 
   it("moving a booking frees the old place; cancelling removes it; outside two months or on a closed day is refused", async () => {
@@ -104,13 +104,12 @@ describe.skipIf(!url)("store bookings, manual orders, delivery notes (PostgreSQL
     expect(vehicleFor(20, 0)).toBe("semi");
   });
 
-  it("a registration needs the photo of the note, pallets or boxes, and who received; the name is kept", async () => {
+  it("a registration needs the photo of the note and who received (colli / bancali may stay 0); the name is kept", async () => {
     const { open } = await storeArrivals(db, staff, 3, NOW);
     const a = open.find((o) => o.supplier === "DOPLA")!;
     await bookArrival(db, scanner, 3, a.id, { date: "2026-12-02", slot: "pm" }, NOW);
     const base = { key: "k-dopla-0001", result: "full", receiver: "Lucas", colli: 10, photo: JPEG };
     await expectCode(addReceipt(db, scanner, 3, a.id, { ...base, photo: undefined }, NOW), "VALIDATION");
-    await expectCode(addReceipt(db, scanner, 3, a.id, { ...base, colli: 0 }, NOW), "VALIDATION");
     await expectCode(addReceipt(db, scanner, 3, a.id, { ...base, receiver: "" }, NOW), "VALIDATION");
     await expectCode(addReceipt(db, scanner, 3, a.id, { ...base, photo: Buffer.from("not a jpeg at all, sorry".repeat(10)).toString("base64") }, NOW), "VALIDATION");
     // Sanity: 500 boxes for an order of 10, € 9,000 for an order of € 600.

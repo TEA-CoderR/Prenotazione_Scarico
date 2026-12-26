@@ -31,7 +31,11 @@ export function isDateBookable(ymd: string, now: Date, tz: string, policy: Booki
   return ymd >= first && ymd <= last;
 }
 
-export type HalfDay = "am" | "pm";
+/**
+ * What a booking holds: the whole day ("day", since 2026-12-26: «每天最多五个卸货位置», no morning / afternoon any more),
+ * or a half day ("am" / "pm", bookings made before). All of them count in the day's places.
+ */
+export type HalfDay = "am" | "pm" | "day";
 
 /** Morning ends / afternoon starts here (local). A booking's half day is decided by its start time. */
 export const MIDDAY = "13:00";
@@ -44,7 +48,7 @@ export interface HalfDayWindow extends Interval {
 }
 
 /** Which half day a local "HH:MM" falls in. */
-export function halfDayOf(hhmm: string): HalfDay {
+export function halfDayOf(hhmm: string): "am" | "pm" {
   return toMinutes(hhmm) < toMinutes(MIDDAY) ? "am" : "pm";
 }
 
@@ -56,7 +60,7 @@ export function halfDayOf(hhmm: string): HalfDay {
  */
 export function halfDayWindows(date: string, tz: string, opening: OpeningRange[]): HalfDayWindow[] {
   const mid = toMinutes(MIDDAY);
-  const parts: Record<HalfDay, [number, number][]> = { am: [], pm: [] };
+  const parts: Record<"am" | "pm", [number, number][]> = { am: [], pm: [] };
   for (const r of opening) {
     const open = toMinutes(r.opens);
     const close = toMinutes(r.closes);
@@ -64,7 +68,7 @@ export function halfDayWindows(date: string, tz: string, opening: OpeningRange[]
     if (close > mid) parts.pm.push([Math.max(open, mid), close]);
   }
   const out: HalfDayWindow[] = [];
-  for (const slot of ["am", "pm"] as HalfDay[]) {
+  for (const slot of ["am", "pm"] as const) {
     const ranges = parts[slot].filter(([a, b]) => b > a);
     if (!ranges.length) continue;
     const opens = fromMinutes(Math.min(...ranges.map((x) => x[0])));
@@ -72,4 +76,16 @@ export function halfDayWindows(date: string, tz: string, opening: OpeningRange[]
     out.push({ slot, opens, closes, start: zonedToUtc(date, opens, tz), end: zonedToUtc(date, closes, tz) });
   }
   return out;
+}
+
+/**
+ * The bookable window of one local date (2026-12-26): from the first opening to the last closing, one slot "day".
+ * Closed (no opening hours) = none.
+ */
+export function dayWindows(date: string, tz: string, opening: OpeningRange[]): HalfDayWindow[] {
+  const ranges = opening.map((r) => [toMinutes(r.opens), toMinutes(r.closes)] as const).filter(([a, b]) => b > a);
+  if (!ranges.length) return [];
+  const opens = fromMinutes(Math.min(...ranges.map((x) => x[0])));
+  const closes = fromMinutes(Math.max(...ranges.map((x) => x[1])));
+  return [{ slot: "day", opens, closes, start: zonedToUtc(date, opens, tz), end: zonedToUtc(date, closes, tz) }];
 }

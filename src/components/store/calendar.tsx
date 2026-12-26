@@ -3,13 +3,13 @@
 import { useMemo, useState } from "react";
 
 /**
- * Month calendar for the unloading bookings (two months ahead). A day with free places is a filled button with
- * a dot for each open half day (green = places left, red = full); a closed day (weekend, holiday, past) is faded.
- * Picking a day shows Mattina / Pomeriggio with the places left.
+ * The days for an unloading booking (two months ahead). Since 2026-12-26 a booking holds the whole day and each day has
+ * 5 places («不用分上午和下午，就每天最多五个卸货位置»): one click on a day chooses it. A day shows how many places are left
+ * (a bar of 5); a full day is red, a closed one (weekend, holiday, past) faded.
  */
 
 export interface CalSlot {
-  slot: "am" | "pm";
+  slot: "am" | "pm" | "day";
   time: string;
   endTime: string;
   capacity: number;
@@ -22,6 +22,7 @@ export interface CalDay {
 
 const WEEK = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
 const MONTHS = ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"];
+/** Older bookings still say which half day they hold. */
 export const HALF_TEXT = { am: "Mattina", pm: "Pomeriggio" } as const;
 const DAY_NAMES = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
 
@@ -32,16 +33,28 @@ export function longDay(ymd: string) {
   return `${DAY_NAMES[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()].toLowerCase()}`;
 }
 
+/** Places of a day: free / capacity (a day of older half-day data: summed). */
+export function placesOf(d: CalDay | undefined): { free: number; capacity: number } | null {
+  if (!d || !d.slots.length) return null;
+  return {
+    free: d.slots.reduce((n, s) => n + s.free, 0),
+    capacity: d.slots.reduce((n, s) => n + s.capacity, 0),
+  };
+}
+
 export function BookingCalendar({
   days,
   today,
   value,
+  current,
   onChange,
 }: {
   days: CalDay[];
   today: string;
-  value: { date: string; slot: "am" | "pm" } | null;
-  onChange: (v: { date: string; slot: "am" | "pm" } | null) => void;
+  value: string | null;
+  /** the day already booked (shown with a green ring, «ora qui») */
+  current?: string | null;
+  onChange: (date: string) => void;
 }) {
   const byDate = useMemo(() => new Map(days.map((d) => [d.date, d])), [days]);
   const months = useMemo(() => {
@@ -54,10 +67,12 @@ export function BookingCalendar({
     return out;
   }, [days]);
   const [page, setPage] = useState(() => {
-    const at = value ? utc(value.date) : utc(today);
-    return Math.max(0, months.findIndex((o) => o.y === at.getUTCFullYear() && o.m === at.getUTCMonth()));
+    const at = utc(value ?? current ?? today);
+    return Math.max(
+      0,
+      months.findIndex((o) => o.y === at.getUTCFullYear() && o.m === at.getUTCMonth()),
+    );
   });
-  const [picked, setPicked] = useState<string | null>(value?.date ?? null);
   const cur = months[Math.min(page, months.length - 1)];
   if (!cur) return null;
 
@@ -67,116 +82,69 @@ export function BookingCalendar({
   const cells: (string | null)[] = [...Array(lead).fill(null)];
   for (let d = 1; d <= count; d++) cells.push(`${cur.y}-${String(cur.m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`);
   while (cells.length % 7) cells.push(null);
-  const day = picked ? byDate.get(picked) : undefined;
+  const nav = "flex h-9 w-9 items-center justify-center rounded-full text-xl text-slate-600 hover:bg-slate-100 disabled:opacity-25 dark:text-slate-300 dark:hover:bg-slate-800";
 
   return (
-    <div className="grid gap-4 md:grid-cols-[minmax(0,22rem)_1fr]">
-      <div>
-        <div className="mb-2 flex items-center justify-between">
-          <button
-            type="button"
-            aria-label="Mese prima"
-            disabled={page === 0}
-            onClick={() => setPage(page - 1)}
-            className="h-10 w-10 rounded-full text-xl text-slate-600 hover:bg-slate-100 disabled:opacity-30 dark:text-slate-300 dark:hover:bg-slate-800"
-          >
-            ‹
-          </button>
-          <div className="font-semibold">
-            {MONTHS[cur.m]} {cur.y}
-          </div>
-          <button
-            type="button"
-            aria-label="Mese dopo"
-            disabled={page >= months.length - 1}
-            onClick={() => setPage(page + 1)}
-            className="h-10 w-10 rounded-full text-xl text-slate-600 hover:bg-slate-100 disabled:opacity-30 dark:text-slate-300 dark:hover:bg-slate-800"
-          >
-            ›
-          </button>
+    <div>
+      <div className="mb-2 flex items-center justify-between">
+        <button type="button" aria-label="Mese prima" disabled={page === 0} onClick={() => setPage(page - 1)} className={nav}>
+          ‹
+        </button>
+        <div className="font-semibold">
+          {MONTHS[cur.m]} {cur.y}
         </div>
-        <div className="grid grid-cols-7 gap-1 text-center text-xs font-semibold uppercase tracking-wide text-slate-500">
-          {WEEK.map((w) => (
-            <div key={w} className="py-1">
-              {w}
-            </div>
-          ))}
-        </div>
-        <div className="grid grid-cols-7 gap-1">
-          {cells.map((c, i) => {
-            if (!c) return <div key={i} />;
-            const d = byDate.get(c);
-            const open = !!d && d.slots.length > 0;
-            const free = d ? d.slots.reduce((s, x) => s + x.free, 0) : 0;
-            const sel = picked === c;
-            return (
-              <button
-                key={c}
-                type="button"
-                disabled={!open}
-                aria-pressed={sel}
-                aria-label={`${longDay(c)}${open ? `, ${free} posti liberi` : ", chiuso"}`}
-                onClick={() => (setPicked(c), onChange(null))}
-                className={`relative flex aspect-square flex-col items-center justify-center rounded-xl text-sm tabular-nums transition-colors ${
-                  sel
-                    ? "bg-blue-700 font-semibold text-white"
-                    : open
-                      ? free
-                        ? "bg-white font-medium ring-1 ring-slate-200 hover:bg-blue-50 dark:bg-slate-900 dark:ring-slate-700 dark:hover:bg-slate-800"
-                        : "bg-slate-50 text-slate-400 ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800"
-                      : "text-slate-300 dark:text-slate-700"
-                } ${c === today && !sel ? "outline outline-2 outline-blue-700/40" : ""}`}
-              >
-                {Number(c.slice(8))}
-                {open && (
-                  <span className="mt-0.5 flex gap-0.5">
-                    {d!.slots.map((s) => (
-                      <span key={s.slot} className={`h-1.5 w-1.5 rounded-full ${sel ? "bg-white" : s.free ? "bg-emerald-500" : "bg-red-400"}`} />
-                    ))}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
+        <button type="button" aria-label="Mese dopo" disabled={page >= months.length - 1} onClick={() => setPage(page + 1)} className={nav}>
+          ›
+        </button>
       </div>
-
-      <div className="flex flex-col justify-start">
-        {day ? (
-          <>
-            <div className="mb-2 text-sm font-semibold capitalize">{longDay(day.date)}</div>
-            <div className="flex flex-col gap-2">
-              {(["am", "pm"] as const).map((h) => {
-                const s = day.slots.find((x) => x.slot === h);
-                const on = value?.date === day.date && value.slot === h;
-                return (
-                  <button
-                    key={h}
-                    type="button"
-                    disabled={!s || s.free === 0}
-                    aria-pressed={on}
-                    onClick={() => onChange({ date: day.date, slot: h })}
-                    className={`flex min-h-16 items-center justify-between rounded-xl border px-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-                      on ? "border-blue-700 bg-blue-50 ring-2 ring-blue-700/20 dark:bg-blue-950/40" : "border-slate-300 bg-white hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900"
-                    }`}
-                  >
-                    <span>
-                      <span className="block font-semibold">{HALF_TEXT[h]}</span>
-                      <span className="text-sm text-slate-500">{s ? `${s.time} – ${s.endTime}` : "chiuso"}</span>
-                    </span>
-                    {s && (
-                      <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${s.free ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200" : "bg-red-100 text-red-900"}`}>
-                        {s.free ? `${s.free} ${s.free === 1 ? "posto libero" : "posti liberi"}` : "pieno"}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </>
-        ) : (
-          <p className="text-sm text-slate-500">Scegli il giorno sul calendario.</p>
-        )}
+      <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+        {WEEK.map((w) => (
+          <div key={w} className="py-1">
+            {w}
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-7 gap-1.5">
+        {cells.map((c, i) => {
+          if (!c) return <div key={i} />;
+          const p = placesOf(byDate.get(c));
+          const open = !!p && p.free > 0;
+          const sel = value === c;
+          const here = current === c;
+          return (
+            <button
+              key={c}
+              type="button"
+              disabled={!open && !here}
+              aria-pressed={sel}
+              aria-label={`${longDay(c)}${p ? (p.free ? `, ${p.free} posti liberi` : ", pieno") : ", chiuso"}`}
+              onClick={() => onChange(c)}
+              className={`flex h-[62px] flex-col items-center justify-center rounded-xl text-sm tabular-nums transition-colors ${
+                sel
+                  ? "bg-blue-700 font-semibold text-white shadow-sm"
+                  : open
+                    ? "bg-white font-semibold ring-1 ring-slate-200 hover:bg-blue-50 hover:ring-blue-600 dark:bg-slate-900 dark:ring-slate-700 dark:hover:bg-slate-800"
+                    : p
+                      ? "bg-red-50/60 text-slate-400 dark:bg-red-950/20"
+                      : "text-slate-300 dark:text-slate-700"
+              } ${here && !sel ? "ring-2 ring-emerald-600" : ""} ${c === today && !sel ? "underline decoration-2 underline-offset-4" : ""}`}
+            >
+              <span className="text-base leading-none">{Number(c.slice(8))}</span>
+              {p && (
+                <span className={`mt-1.5 text-[10.5px] font-medium leading-none ${sel ? "text-blue-50" : p.free ? "text-slate-500" : "text-red-600"}`}>
+                  {here && !sel ? "ora qui" : p.free ? `${p.free} liberi` : "pieno"}
+                </span>
+              )}
+              {p && (
+                <span className="mt-1 flex gap-[3px]" aria-hidden>
+                  {Array.from({ length: Math.min(p.capacity, 8) }, (_, k) => (
+                    <span key={k} className={`h-1 w-1 rounded-full ${k < p.capacity - p.free ? (sel ? "bg-white" : "bg-blue-700") : sel ? "bg-white/35" : "bg-slate-200 dark:bg-slate-700"}`} />
+                  ))}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
     </div>
   );
