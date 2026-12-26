@@ -7,6 +7,7 @@ import { seed } from "@/db/seed";
 import { BookingError } from "@/lib/booking/errors";
 import { putProductsPart } from "@/lib/products";
 import {
+  cancelTransfers,
   clearDraft,
   editRegistration,
   joinDraft,
@@ -360,6 +361,54 @@ describe.skipIf(!url)("store-made transfers (PostgreSQL)", () => {
     expect(asNew).toMatchObject({ repeated: false, updated: false });
     await expectCode(editRegistration(db, a, { key: made[0].key, by: "Marco" }, LATER), "CONFLICT");
     expect((await madeTransfers(db, a, LATER)).made.find((m) => m.key === made[0].key)!.locked).toContain("negozio 2");
+  });
+
+  it("«Annulla» on the web: before the DDT, one or all of a registration; the program hears it", async () => {
+    const [a] = await devices(db);
+    const LATER = new Date("2026-12-12T10:00:00Z");
+    const d = await newDraft(db, a, { by: "Marco", name: "" }, NOW);
+    await setDraftLine(db, a, { draft: d.id, ean: ACE, code: "1001", name: "ACE", alloc: { "1": 4, "2": 5, "4": 2 }, by: "Marco" }, NOW);
+    const r = await submitDraft(db, a, { draft: d.id, key: "k-cancel01", by: "Marco" }, NOW);
+    const idOf = (to: number) => r.transfers.find((t) => t.to === to)!.id;
+    const seen = (await transferEventsAfter(db, 0)).next;
+    const web = (await storeTransfers(db, 3, NOW)).out;
+    expect(web.every((t) => t.canCancel)).toBe(true);
+    expect(new Set(web.map((t) => t.group)).size).toBe(1);
+    expect((await storeTransfers(db, 2, NOW)).in[0].canCancel).toBe(false); // not the receiving store's to cancel
+
+    await expectCode(cancelTransfers(db, 2, { ids: [idOf(2)] }, "Lucia", LATER), "NOT_FOUND");
+    await expectCode(cancelTransfers(db, 3, { ids: [] }, "Marco", LATER), "VALIDATION");
+    // being changed on a scanner: refused, nothing happens
+    const key = (await madeTransfers(db, a, NOW)).made[0].key;
+    const e = await editRegistration(db, a, { key, by: "Marco" }, LATER);
+    await expectCode(cancelTransfers(db, 3, { ids: [idOf(2)] }, "Marco", LATER), "CONFLICT");
+    await clearDraft(db, a, e.id, LATER);
+
+    expect(await cancelTransfers(db, 3, { ids: [idOf(2)] }, "Marco", LATER)).toEqual({ cancelled: [idOf(2)] });
+    expect(await cancelTransfers(db, 3, { ids: [idOf(2)] }, "Marco", LATER)).toEqual({ cancelled: [] }); // again: nothing more
+    const ev = (await transferEventsAfter(db, seen)).events;
+    expect(ev).toHaveLength(1);
+    expect(ev[0]).toMatchObject({ kind: "picked", byName: "Marco", transfer: { to: 2, state: "cancelled" } });
+    expect((await storeTransfers(db, 2, LATER)).in).toEqual([]);
+
+    // one has its DDT: all or none
+    await publishTransfers(db, { seen: ev[0].id, transfers: [], allowEmpty: true, scannerDdts: [{ extId: key + "1", ddt: "2612/9", ddtOn: "2026-12-12" }] }, LATER);
+    await expectCode(cancelTransfers(db, 3, { ids: [idOf(1), idOf(4)] }, "Marco", LATER), "CONFLICT");
+    expect((await storeTransfers(db, 3, LATER)).out.map((t) => [t.to, t.canCancel]).sort()).toEqual([[1, false], [4, true]]);
+  });
+
+  it("a scanner transfer cancelled in the program is cancelled here too, not one with the DDT or changed since", async () => {
+    const [a] = await devices(db);
+    const d = await newDraft(db, a, { by: "Marco", name: "" }, NOW);
+    await setDraftLine(db, a, { draft: d.id, ean: ACE, code: "1001", name: "ACE", alloc: { "1": 4, "2": 5 }, by: "Marco" }, NOW);
+    await submitDraft(db, a, { draft: d.id, key: "k-office01", by: "Marco" }, NOW);
+    const seen = (await transferEventsAfter(db, 0)).next;
+    const key = (await madeTransfers(db, a, NOW)).made[0].key;
+    const body = { transfers: [], allowEmpty: true, scannerCancelled: [key + "1", key + "2"], scannerDdts: [{ extId: key + "1", ddt: "2612/9", ddtOn: "2026-12-12" }] };
+    await publishTransfers(db, { ...body, seen: 0 }, NOW); // events not read yet: nothing cancelled
+    expect((await storeTransfers(db, 3, NOW)).out).toHaveLength(2);
+    await publishTransfers(db, { ...body, seen }, NOW);
+    expect((await storeTransfers(db, 3, NOW)).out.map((t) => t.to)).toEqual([1]);
   });
 
   it("the DDT list fills the supplier from the product table when the transfer was registered without it", async () => {
