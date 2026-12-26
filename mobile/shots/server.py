@@ -229,9 +229,8 @@ def calendar():
     for i in range(61):
         d = TODAY + timedelta(days=i)
         closed = d.weekday() >= 5 or (d.month == 12 and d.day in (25, 26)) or (d.month == 1 and d.day in (1, 6))
-        slots = [] if closed else [s for s in (
-            {"slot": "am", "time": "09:00", "endTime": "13:00", "capacity": 5, "free": 0 if i == 2 else (i * 3) % 6},
-            {"slot": "pm", "time": "13:00", "endTime": "18:00", "capacity": 5, "free": 5 - (i % 4)}) if not (i == 0 and s["slot"] == "am")]
+        # one booking holds the whole day, 5 a day (2026-12-26)
+        slots = [] if closed else [{"slot": "day", "time": "09:00", "endTime": "18:00", "capacity": 5, "free": 0 if i == 2 else 5 - (i * 3) % 6 % 5}]
         days.append({"date": d.isoformat(), "slots": slots})
     return {"today": TODAY.isoformat(), "last": days[-1]["date"], "days": days}
 
@@ -260,7 +259,7 @@ def arrivals():
     def missing(oid, sup, no, gi):
         ls = [dict(x, missing=x["ordered"] - x["got"]) for x in gi["lines"] if x["got"] < x["ordered"]]
         return {"id": oid, "supplier": sup, "orderedOn": day(-8), "orderNo": no, "on": gi["on"], "invoices": gi["invoices"], "lines": ls}
-    bk = {"date": day(0), "slot": "am", "time": "09:00", "endTime": "13:00", "status": "confirmed", "id": 41, "code": "P-4790", "pallets": 2}
+    bk = {"date": day(0), "slot": "day", "time": "09:00", "endTime": "18:00", "status": "confirmed", "id": 41, "code": "P-4790", "pallets": 2}
     bk2 = {"date": day(0), "slot": "pm", "time": "13:00", "endTime": "18:00", "status": "confirmed", "id": 42, "code": "P-4801", "pallets": 0}
     return {"today": TODAY.isoformat(), "receivers": ["Ronaldo", "Lucas", "Barbara", "Dimitra", "Rosanna", "Marco Ronaldi"],
             "suppliers": ["COLOMBO SRL", "COLZANI BIS", "DOPLA", "FACCO", "MELONI", "NEW GREEN", "ZAMBETTI", "SAIS", "SAI ENERGIA SRL", "CASA SAINT", "MASAI"],
@@ -317,7 +316,7 @@ class H(BaseHTTPRequestHandler):
         p = self.path.split("?")[0]
         if self.command == "POST" and p.startswith("/api/scanner/arrivals/"):
             if p.endswith("/booking"):
-                return self.send({"id": 77, "code": "P-4821", "date": day(1), "slot": "am", "moved": False, "orders": [9, 10]})
+                return self.send({"id": 77, "code": "P-4821", "date": day(1), "slot": "day", "moved": False, "orders": [9, 10]})
             if p.endswith("/manual"):
                 return self.send({"id": 99, "extId": "NEG-3-TEST"})
             return self.send({"id": 501, "result": "full", "repeated": False})

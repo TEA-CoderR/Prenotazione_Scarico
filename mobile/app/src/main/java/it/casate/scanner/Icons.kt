@@ -60,6 +60,7 @@ object Icons {
     val EXCL = spec("M12 6v8M12 18v.5")
     val LEAFLET = spec("M4 5h16v14H4zM4 10h16")
     val CALENDAR = spec("M4 6h16v14H4zM4 10h16M8 3v5M16 3v5")
+    val USER = spec("M5 20c1.2-3.6 4-5 7-5s5.8 1.4 7 5", floatArrayOf(12f, 8f, 3.6f))
     val FILE = spec("M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6")
     val EDIT = spec("M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4")
 

@@ -2,12 +2,15 @@ package it.casate.scanner
 
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Typeface
 import android.text.Editable
 import android.text.InputType
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextWatcher
-import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.text.style.UnderlineSpan
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -19,167 +22,238 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import org.json.JSONObject
+import java.time.LocalDate
 import java.util.UUID
 
 /**
- * «Prenota scarico» and «Merce arrivata», the two quick ways in (2026-12-20, design «扫码枪-预约卸货和确认收货-设计稿»,
- * the user: «这个操作一定要非常简单非常快捷 … 入口也需要非常容易找到»). The logic is in Dock.kt.
+ * «Prenota scarico» and «Merce arrivata», the two quick ways in (2026-12-20), redone 2026-12-26 (the user: «预约卸货和确认收货
+ * 页面还不行，看着也很乱 … 全面重做，界面和操作都不简洁»; design «扫码枪-新设计稿»). The logic is in Dock.kt.
  *
  *   Oggi / Ordini: two big buttons on top.
- *   Prenota scarico: «Chi sta chiamando?» (keyboard up at once, a few letters find the supplier) → the next working days,
- *                    morning / afternoon with the places left, one tap → «Prenotato»: the day, the time and the code in big
- *                    letters to read to the supplier. Orders of one supplier come on one truck: booked together.
- *   Merce arrivata:  who arrived (booked for today first) → the camera opens → the scanner reads the note: not readable
- *                    = take it again (no skip; after 3 photos: register it on the site with a photo or a scan of the note);
- *                    readable = the DDT number and date filled in, the supplier's name checked → Tutto / Manca / Respinto,
- *                    who received (this scanner's last one already chosen) → Conferma.
+ *   Prenota scarico: one page — «Fornitore» (a field with its drop-down list: SAI → SAIS…; orders on their way first),
+ *                    «Giorno» (a strip of the next days, 5 places a day, dots = places taken; no morning / afternoon any
+ *                    more), «Colli» and «Bancali» from 0, one button «Prenota martedì 29» → «Prenotato»: the day and the
+ *                    code in big letters to read to the supplier. Already booked: a green line with «Annulla».
+ *                    Orders of one supplier come on one truck: booked together.
+ *   Merce arrivata:  who arrived (a field with its drop-down; booked for today first) → the camera opens → the scanner
+ *                    reads the note: not readable = take it again (after 3 photos: register it on the site); readable =
+ *                    one card with the DDT number, date and supplier → «Com'è arrivato» (Tutto / Manca / Respinto, colli
+ *                    and bancali from 0) → «Ricevuto da» (drop-down of the store's names) → Conferma.
  * SAN FILIPPO also handles the BMS orders (same dock): they carry a «BMS» chip.
  */
 
 // ---------------------------------------------------------------- pieces
-private fun MainActivity.dockField(hint: String, value: String = "", type: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS): EditText =
-    EditText(this).apply {
-        setText(value)
-        this.hint = hint
-        setSingleLine()
-        inputType = type
-        textSize = 16f
-        setTextColor(C.INK)
-        setHintTextColor(C.FAINT)
-        background = ui.bg(C.CARD, 14, C.LINE2)
-        setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
-    }
-
-/**
- * The names that fit what is typed in [field], as chips right under it (2026-12-21: «SAI» → SAIS…, «RONA» →
- * RONALDO…). Tap = the name goes in the field. Nothing typed: the first names ([showEmpty]) or none. The chips
- * hide when the field already holds one of the names.
- */
-internal fun MainActivity.suggestions(field: EditText, all: List<String>, tone: Int, minChars: Int = 1, max: Int = 6,
-                                     showEmpty: Boolean = false, onPick: (String) -> Unit = {}): View {
-    val flow = FlowLayout(this, ui.dp(8), ui.dp(8))
-    fun paint(q: String) {
-        flow.removeAllViews()
-        val k = Dock.norm(q)
-        val list = when {
-            k.isEmpty() && !showEmpty -> emptyList()
-            k.isNotEmpty() && k.length < minChars -> emptyList()
-            k.isNotEmpty() && Dock.isExact(all, q) -> emptyList()
-            else -> Dock.suggest(all, q, max)
-        }
-        for (n in list) flow.addView(ui.choice(n, false, tone) {
-            field.setText(n); field.setSelection(n.length); onPick(n)
-        })
-        flow.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
-    }
-    onText(field) { paint(it) }
-    paint(field.text.toString())
-    return flow
-}
+private fun MainActivity.dockFail(e: Throwable?): String =
+    if (e is ApiError) (e.message ?: e.code) else "Serve la connessione: riprova con il Wi-Fi."
 
 /** The site's page where a delivery is registered with a photo or a scan of the note (after three unreadable photos). */
 private fun MainActivity.sitePage(): String = api.baseUrl.removePrefix("https://").removePrefix("http://").trimEnd('/') + "/negozio/arrivi"
 
-private fun MainActivity.dockFail(e: Throwable?): String =
-    if (e is ApiError) (e.message ?: e.code) else "Serve la connessione: riprova con il Wi-Fi."
-
 private fun MainActivity.whiteDock(): LinearLayout {
     val d = ui.col()
-    d.background = android.graphics.drawable.GradientDrawable().apply {
-        setColor(Color.WHITE)
-        val r = ui.dpf(24f)
-        cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-    }
-    d.elevation = ui.dpf(12f)
+    d.setBackgroundColor(Color.WHITE)
+    d.elevation = ui.dpf(10f)
     d.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(14))
     return d
+}
+
+/** A grey label over a part of the page, with something on the right (e.g. «5 posti al giorno»). */
+private fun MainActivity.label(s: String, right: String? = null, rightColor: Int = C.TEAL): View {
+    val r = ui.row()
+    r.addView(ui.text(s, 13f, C.MUTED, ui.bold).oneLine(), ui.lp(w = 0, weight = 1f))
+    if (right != null) r.addView(ui.text(right, 13f, rightColor, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+    r.setPadding(ui.dp(2), 0, ui.dp(2), 0)
+    return r
+}
+
+/** A white rounded card with a soft shadow (the cards of the new pages). */
+private fun MainActivity.panel(radius: Int = 16): LinearLayout = ui.col().apply {
+    background = ui.bg(C.CARD, radius)
+    elevation = ui.dpf(1.5f)
 }
 
 /** The chip of the store an order is for, only when it is not this store (the BMS orders at SAN FILIPPO). */
 private fun MainActivity.storeChip(o: AOrder, home: Int): View? =
     if (o.entityCode < 0 || o.entityCode == home) null
-    else ui.chip(o.store.ifEmpty { "${o.entityCode}" } + (o.orderNo?.let { " · $it" } ?: ""), C.VIOLET_INK, C.VIOLET_SOFT, 11f)
-
-/** «COLZANI» with the typed letters marked yellow. */
-private fun marked(name: String, q: String): CharSequence {
-    val r = Dock.hit(name, q) ?: return name
-    return SpannableString(name).apply { setSpan(BackgroundColorSpan(0xFFFFF1A8.toInt()), r.first, r.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
-}
-
-/** One supplier (one or more orders): initials · name · what and where · a state chip or an icon. */
-private fun MainActivity.groupRow(g: DockGroup, home: Int, q: String, trail: View?, sub: String, onTap: () -> Unit): View {
-    val c = ui.card(18)
-    c.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12))
-    val r = ui.row()
-    r.addView(ui.initials(g.supplier, C.SLATE, 0xFFEEF2F8.toInt(), 42))
-    val t = ui.col()
-    t.addView(ui.text(marked(g.supplier, q), 16f, C.INK, ui.bold).oneLine())
-    t.addView(ui.text(sub, 13f, C.MUTED).oneLine(), ui.lp(top = 1))
-    val chips = g.orders.mapNotNull { storeChip(it, home) }
-    if (chips.isNotEmpty() || g.orders.size > 1) {
-        val cr = FlowLayout(this, ui.dp(6), ui.dp(6))
-        for (o in g.orders) cr.addView(storeChip(o, home) ?: ui.chip(storeName(o) + (o.orderNo?.let { " · $it" } ?: ""), 0xFF3D4556.toInt(), 0xFFEEF0F4.toInt(), 11f))
-        t.addView(cr, ui.lp(top = 6))
-    }
-    r.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
-    if (trail != null) r.addView(trail, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
-    c.addView(r)
-    c.contentDescription = g.supplier
-    ui.tap(c, 18) { c.haptic(); onTap() }
-    return c
-}
+    else ui.chip(o.store.ifEmpty { "${o.entityCode}" }, C.VIOLET_INK, C.VIOLET_SOFT, 11f)
 
 private fun MainActivity.storeName(o: AOrder) = o.store.ifEmpty { store }
 
+/** «COLZANI» with the typed letters underlined in green. */
+private fun marked(name: String, q: String): CharSequence {
+    val r = Dock.hit(name, q) ?: return name
+    return SpannableString(name).apply {
+        setSpan(ForegroundColorSpan(C.TEAL), r.first, r.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(UnderlineSpan(), r.first, r.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+}
+
 private fun MainActivity.ordersSub(g: DockGroup): String = listOfNotNull(
-    if (g.orders.size == 1) "1 ordine" else "${g.orders.size} ordini",
+    if (g.orders.size == 1) g.orders[0].orderNo?.let { "Ordine $it" } ?: "1 ordine" else "${g.orders.size} ordini",
     g.boxes.takeIf { it > 0 }?.let { "$it ${colli(it)}" },
 ).joinToString(" · ")
-
-private fun MainActivity.bookChip(g: DockGroup): View {
-    val b = g.booking
-    return when {
-        g.toBook > 0 -> ui.chip("Da prenotare", C.AMBER_INK, C.AMBER_SOFT, 11f)
-        b != null -> ui.chip(Arrivals.day(b.date) + " · " + (Arrivals.HALF[b.slot]?.take(4)?.lowercase() ?: b.time), C.GREEN_INK, C.GREEN_SOFT, 11f)
-        else -> ui.chip("Prenotato", C.GREEN_INK, C.GREEN_SOFT, 11f)
-    }
-}
-
-/** A search box like the product search (round, outlined), the field inside. */
-private fun MainActivity.searchBox(field: EditText, strong: Boolean): FrameLayout {
-    val box = FrameLayout(this)
-    box.background = ui.bg(C.CARD, 16, if (strong) C.TEAL else C.LINE2, if (strong) 2 else 1)
-    box.addView(ui.icon(Icons.SEARCH, C.MUTED, 20, 2.2f),
-        FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.START or Gravity.CENTER_VERTICAL).apply { marginStart = ui.dp(14) })
-    field.apply {
-        setHintTextColor(C.FAINT); setTextColor(C.INK); textSize = 17f; background = null; setSingleLine()
-        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        imeOptions = EditorInfo.IME_ACTION_SEARCH
-        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-        setPadding(0, 0, 0, 0)
-    }
-    box.addView(field, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
-        marginStart = ui.dp(44); marginEnd = ui.dp(44)
-    })
-    val clear = ui.icon(Icons.CLOSE, C.MUTED, 36, 2.2f).apply {
-        setPadding(ui.dp(9), ui.dp(9), ui.dp(9), ui.dp(9)); contentDescription = "Cancella"; visibility = View.GONE
-    }
-    ui.tap(clear, 999) { field.setText(""); field.requestFocus(); showKeyboard(field) }
-    box.addView(clear, FrameLayout.LayoutParams(ui.dp(36), ui.dp(36), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = ui.dp(6) })
-    box.setOnClickListener { field.requestFocus(); showKeyboard(field) }
-    field.addTextChangedListener(object : TextWatcher {
-        override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-        override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-        override fun afterTextChanged(s: Editable?) { clear.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE }
-    })
-    return box
-}
 
 private fun onText(field: EditText, f: (String) -> Unit) = field.addTextChangedListener(object : TextWatcher {
     override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
     override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
     override fun afterTextChanged(s: Editable?) { f(s?.toString().orEmpty()) }
 })
+
+/** One line of a drop-down list. `add` = «+ Nuovo fornitore «SAI»» (the typed text as it is). */
+internal class DropRow(val name: String, val sub: String? = null, val tag: View? = null, val add: Boolean = false, val pick: Any? = null)
+
+/** The supplier names of the full list that fit (for the plain «Fornitore» fields). */
+internal fun MainActivity.supplierRows(all: List<String>, q: String): List<DropRow> {
+    if (Dock.norm(q).length < 1) return emptyList()
+    val rows = Dock.suggest(all, q, 8).map { DropRow(it) }
+    return if (q.trim().length >= 2 && !Dock.isExact(all, q)) rows + DropRow(q.trim().uppercase(), add = true) else rows
+}
+
+/**
+ * A field with its drop-down list right under it (2026-12-26: «我需要的是那种下拉框！比如输入SAI，下面的下拉框会显示对应的供应商列表！
+ * 而不是现在这样平铺开来»): a white card with a shadow, one name per line, the typed letters underlined. A tap puts the
+ * name in the field and closes the list. Returns the field (rounded, icon on the left, ✕ to clear) with the list.
+ */
+internal fun MainActivity.dropField(field: EditText, icon: Icons.Spec, showOnFocus: Boolean = false, rows: (String) -> List<DropRow>,
+                                    onPick: (DropRow) -> Unit = {}): LinearLayout {
+    val wrap = ui.col()
+    val box = FrameLayout(this)
+    fun frame(on: Boolean) { box.background = ui.bg(C.CARD, 14, if (on) C.TEAL else C.LINE2, if (on) 2 else 1) }
+    frame(false)
+    box.addView(ui.icon(icon, C.MUTED, 20, 2.1f),
+        FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.START or Gravity.CENTER_VERTICAL).apply { marginStart = ui.dp(14) })
+    field.apply {
+        setHintTextColor(C.FAINT); setTextColor(C.INK); textSize = 17f; background = null; setSingleLine()
+        if (inputType == InputType.TYPE_CLASS_TEXT || inputType == 0)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        imeOptions = EditorInfo.IME_ACTION_DONE
+        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        setPadding(0, 0, 0, 0)
+    }
+    box.addView(field, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
+        marginStart = ui.dp(46); marginEnd = ui.dp(44)
+    })
+    val clear = ui.icon(Icons.CLOSE, C.FAINT, 36, 2.2f).apply {
+        setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10)); contentDescription = "Cancella"
+        visibility = if (field.text.isEmpty()) View.GONE else View.VISIBLE
+    }
+    ui.tap(clear, 999) { field.setText(""); field.requestFocus(); showKeyboard(field) }
+    box.addView(clear, FrameLayout.LayoutParams(ui.dp(36), ui.dp(36), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = ui.dp(6) })
+    box.setOnClickListener { field.requestFocus(); showKeyboard(field) }
+    wrap.addView(box, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(52)))
+
+    val list = panel(14)
+    list.elevation = ui.dpf(10f)
+    list.visibility = View.GONE
+    wrap.addView(list, ui.lp(top = 6).apply { setMargins(ui.dp(1), ui.dp(6), ui.dp(1), ui.dp(4)) })
+    var picking = false
+    fun paint(q: String) {
+        list.removeAllViews()
+        val rs = if (!field.hasFocus() || (q.isBlank() && !showOnFocus)) emptyList() else rows(q)
+        for ((k, r) in rs.withIndex()) {
+            val row = ui.row()
+            row.minimumHeight = ui.dp(if (r.sub != null) 58 else 50)
+            row.setPadding(ui.dp(14), ui.dp(8), ui.dp(12), ui.dp(8))
+            if (k > 0) list.addView(ui.divider())
+            if (r.add) {
+                row.addView(ui.text("+ " + (if (icon == Icons.USER) "Usa «${r.name}»" else "Nuovo fornitore «${r.name}»"), 15f, C.TEAL, ui.bold).oneLine())
+            } else {
+                val t = ui.col()
+                t.addView(ui.text(marked(r.name, q), 16f, C.INK, ui.bold).oneLine())
+                r.sub?.let { t.addView(ui.text(it, 12.5f, C.MUTED).oneLine(), ui.lp(top = 1)) }
+                row.addView(t, ui.lp(w = 0, weight = 1f))
+                r.tag?.let { row.addView(it, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8)) }
+            }
+            row.contentDescription = r.name
+            ui.tap(row, 12) {
+                row.haptic()
+                picking = true
+                field.setText(r.name); field.setSelection(r.name.length)
+                picking = false
+                list.visibility = View.GONE
+                hideKeyboard(field)
+                onPick(r)
+            }
+            list.addView(row)
+        }
+        list.visibility = if (list.childCount == 0) View.GONE else View.VISIBLE
+    }
+    onText(field) { if (!picking) paint(it); clear.visibility = if (it.isEmpty()) View.GONE else View.VISIBLE }
+    field.setOnFocusChangeListener { _, on -> frame(on); if (on) paint(field.text.toString()) else list.visibility = View.GONE }
+    return wrap
+}
+
+/** A − 0 + counter in a small white card (2026-12-26: starts at 0, «不用填数字»); a tap on the number lets you type it. */
+private fun MainActivity.counter(title: String, max: Int, get: () -> Int, set: (Int) -> Unit): View {
+    val c = panel(16)
+    c.setPadding(ui.dp(12), ui.dp(10), ui.dp(10), ui.dp(10))
+    c.addView(ui.text(title, 13f, C.MUTED, ui.bold))
+    val r = ui.row()
+    val num = ui.text("", 24f, C.INK, ui.bold).apply { gravity = Gravity.CENTER; includeFontPadding = false }
+    fun show() { val v = get(); num.text = "$v"; num.setTextColor(if (v == 0) 0xFFB7BECA.toInt() else C.INK) }
+    fun key(spec: Icons.Spec, d: Int): View {
+        val f = FrameLayout(this)
+        f.background = ui.bg(0xFFF1F3F6.toInt(), 12)
+        f.addView(ui.icon(spec, C.SLATE, 18, 2.4f), FrameLayout.LayoutParams(ui.dp(18), ui.dp(18), Gravity.CENTER))
+        f.contentDescription = (if (d > 0) "Aggiungi " else "Togli ") + title.lowercase()
+        ui.tap(f, 12) { val v = (get() + d).coerceIn(0, max); if (v != get()) { f.haptic(); set(v); show() } }
+        return f
+    }
+    r.addView(key(Icons.MINUS, -1), ui.fixed(40, 40))
+    r.addView(num, ui.lp(w = 0, weight = 1f))
+    r.addView(key(Icons.PLUS, 1), ui.fixed(40, 40))
+    ui.tap(num, 10) {
+        val f = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER; setText(if (get() > 0) "${get()}" else ""); textSize = 22f; gravity = Gravity.CENTER
+            hint = "0"; background = ui.bg(C.CARD, 14, C.LINE2); setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
+        }
+        ui.form(title, null, null, f, "OK", C.TEAL, null, keyboard = true) {
+            set((f.text.toString().toIntOrNull() ?: 0).coerceIn(0, max)); show(); true
+        }
+        main.postDelayed({ f.requestFocus(); showKeyboard(f) }, 200)
+    }
+    c.addView(r, ui.lp(top = 6))
+    show()
+    return c
+}
+
+/** Two counters side by side: Colli · Bancali. */
+private fun MainActivity.colliBancali(colli: () -> Int, setColli: (Int) -> Unit, pallets: () -> Int, setPallets: (Int) -> Unit): View {
+    val r = ui.row(Gravity.TOP)
+    r.addView(counter("Colli", 999, colli, setColli), ui.lp(w = 0, weight = 1f))
+    r.addView(counter("Bancali", 33, pallets, setPallets), ui.lp(w = 0, weight = 1f, start = 10))
+    return r
+}
+
+/** A white pill with three choices (Tutto · Manca · Respinto); the chosen one filled. */
+private fun MainActivity.segPill(labels: List<String>, chosen: Int, colors: List<Int>, onPick: (Int) -> Unit): View {
+    val r = ui.row()
+    r.background = ui.bg(C.CARD, 14)
+    r.elevation = ui.dpf(1.5f)
+    r.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4))
+    val views = ArrayList<android.widget.TextView>()
+    fun paint(on: Int) {
+        for ((k, v) in views.withIndex()) {
+            v.background = if (k == on) ui.bg(colors[k], 11) else null
+            v.setTextColor(if (k == on) Color.WHITE else C.SLATE)
+            v.text = (if (k == on) "✓ " else "") + labels[k]
+        }
+    }
+    for ((k, l) in labels.withIndex()) {
+        val t = ui.text(l, 15f, C.SLATE, ui.bold).apply { gravity = Gravity.CENTER; minHeight = ui.dp(44) }
+        views += t
+        ui.tap(t, 11) { t.haptic(); paint(k); onPick(k) }
+        r.addView(t, ui.lp(w = 0, weight = 1f, start = if (k == 0) 0 else 4))
+    }
+    paint(chosen)
+    return r
+}
+
+/** Initials in a rounded square (the supplier). */
+private fun MainActivity.avatar(name: String, fg: Int = C.TEAL, fill: Int = 0xFFE3F1EF.toInt()): View {
+    val ini = Dock.norm(name).split(' ').filter { it.isNotEmpty() }.let { w -> if (w.size >= 2 && w[0].length <= 2) w[0].take(1) + w[1].take(1) else w.firstOrNull()?.take(2) ?: "?" }
+    return ui.text(ini, 14f, fg, ui.bold).apply { gravity = Gravity.CENTER; background = ui.bg(fill, 12) }
+}
 
 /** Loads «Ordini e arrivi» if needed, then runs `then` with it (or shows why not). */
 private fun MainActivity.withArrivals(then: (ArrivalsView) -> Unit) {
@@ -224,6 +298,26 @@ internal fun MainActivity.dockButtons(): View {
     return r
 }
 
+/** One supplier (one or more orders) in a list: initials · name · what · a trailing icon or chip. */
+private fun MainActivity.groupRow(g: DockGroup, home: Int, trail: View?, sub: String, onTap: () -> Unit): View {
+    val c = panel(16)
+    c.setPadding(ui.dp(12), ui.dp(11), ui.dp(12), ui.dp(11))
+    val r = ui.row()
+    r.addView(avatar(g.supplier), ui.fixed(40, 40))
+    val t = ui.col()
+    t.addView(ui.text(g.supplier, 16f, C.INK, ui.bold).oneLine())
+    val sr = ui.row()
+    g.orders.firstNotNullOfOrNull { storeChip(it, home) }?.let { sr.addView(it, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT)); sr.addView(View(this), ui.fixed(6, 1)) }
+    sr.addView(ui.text(sub, 13f, C.MUTED).oneLine(), ui.lp(w = 0, weight = 1f))
+    t.addView(sr, ui.lp(top = 2))
+    r.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
+    if (trail != null) r.addView(trail, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
+    c.addView(r)
+    c.contentDescription = g.supplier
+    ui.tap(c, 16) { c.haptic(); onTap() }
+    return c
+}
+
 /** «Arrivano oggi»: the trucks booked for today (and the orders expected today without a booking). */
 internal fun MainActivity.arrivingToday(body: LinearLayout, av: ArrivalsView, title: (String, String) -> View) {
     val today = av.arrivingToday
@@ -231,209 +325,263 @@ internal fun MainActivity.arrivingToday(body: LinearLayout, av: ArrivalsView, ti
     body.addView(title("Arrivano oggi", "${today.size}"), ui.lp(top = 20))
     for (g in Dock.groups(today).take(4)) {
         val b = g.booking
-        val sub = if (b != null) Dock.sayHalf(b.slot, b.time, b.endTime).removePrefix(" · ") + (b.pallets.takeIf { it > 0 }?.let { " · $it bancali" } ?: "")
-        else "Previsto oggi · da prenotare"
-        body.addView(groupRow(g, av.home, "", if (b != null) ui.chip("Prenotato", C.GREEN_INK, C.GREEN_SOFT, 11f) else ui.chip("Da prenotare", C.AMBER_INK, C.AMBER_SOFT, 11f), sub) {
+        val sub = if (b != null) "Prenotato oggi" + (b.pallets.takeIf { it > 0 }?.let { " · $it bancali" } ?: "") else "Previsto oggi · da prenotare"
+        body.addView(groupRow(g, av.home, if (b != null) ui.chip("Prenotato", C.GREEN_INK, C.GREEN_SOFT, 11f) else ui.chip("Da prenotare", C.AMBER_INK, C.AMBER_SOFT, 11f), sub) {
             if (b != null) receiveGroup(g) else showBookDay(g.supplier, g.orders)
         }, ui.lp(top = 8))
     }
 }
 
-// ---------------------------------------------------------------- Prenota scarico: who is on the phone
-internal fun MainActivity.showBookSearch(typed: String = "") {
-    withArrivals { av ->
-        val groups = Dock.groups(av.open)
-        val root = ui.col()
-        root.setBackgroundColor(C.CANVAS)
-        val field = EditText(this).apply { hint = "Nome del fornitore o n. ordine" }
-        fun leave() { hideKeyboard(field); render() }
-        root.addView(header("Prenota scarico", "Chi sta chiamando?", C.MUTED) { leave() })
-        val box = searchBox(field, true)
-        root.addView(box, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(52)).apply { setMargins(ui.dp(16), 0, ui.dp(16), 0) })
-        val body = ui.col()
-        body.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(24))
-        fun paint(q: String) {
-            body.removeAllViews()
-            val found = Dock.find(groups, q)
-            if (found.isNotEmpty()) {
-                val h = ui.row()
-                h.addView(ui.caption(if (q.isBlank()) "Ordini da prenotare e in arrivo" else "Ordini aperti"), ui.lp(w = 0, weight = 1f))
-                h.addView(ui.num("${found.size}", 13f, C.MUTED))
-                body.addView(h, ui.lp(top = 14))
-            }
-            for (g in found.take(30)) body.addView(groupRow(g, av.home, q, bookChip(g), ordersSub(g)) {
-                hideKeyboard(field); showBookDay(g.supplier, g.orders)
-            }, ui.lp(top = 8))
-            // a supplier without an open order here (phone order, unexpected delivery): book it all the same
-            for (s in Dock.otherSuppliers(av.suppliers, groups, q)) body.addView(ui.listRow(ui.iconBadge(Icons.PLUS, C.TEAL_SOFT, C.TEAL, 42, 20, 2.4f),
-                marked(s, q), "Nessun ordine aperto: prenota lo stesso", C.MUTED, null) { hideKeyboard(field); showBookDay(s, emptyList()) }.also {
-                it.background = ui.bg(C.CARD, 18, C.LINE); it.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
-            }, ui.lp(top = 8))
-            if (q.trim().length >= 2 && Dock.find(groups, q).none { Dock.norm(it.supplier) == Dock.norm(q) }) {
-                val name = q.trim().uppercase()
-                val add = ui.listRow(ui.iconBadge(Icons.PLUS, C.TEAL_SOFT, C.TEAL, 42, 20, 2.4f), "Prenota «$name» senza ordine",
-                    "Altro fornitore o consegna non prevista", C.MUTED, null) { hideKeyboard(field); showBookDay(name, emptyList()) }
-                add.background = ui.dashed(C.LINE2, C.CARD, 18)
-                add.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
-                body.addView(add, ui.lp(top = 8))
-            }
-            if (found.isEmpty() && q.isBlank()) body.addView(ui.text("Nessun ordine aperto: scrivi il nome del fornitore", 14f, C.MUTED), ui.lp(top = 20))
-        }
-        onText(field) { paint(it) }
-        field.setText(typed)
-        paint(typed)
-        root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
-        showFull(root, dark = false) { leave() }
-        main.postDelayed({ field.requestFocus(); field.setSelection(field.text.length); showKeyboard(field) }, 200)
+/** The tag on the right of a supplier in the drop-down: to book (amber) or the day it is booked (green). */
+private fun MainActivity.bookTag(g: DockGroup): View {
+    val b = g.booking
+    return when {
+        g.toBook > 0 -> ui.chip("Da prenotare", C.AMBER_INK, C.AMBER_SOFT, 11f)
+        b != null -> ui.chip(Arrivals.day(b.date), C.GREEN_INK, C.GREEN_SOFT, 11f)
+        else -> ui.chip("Prenotato", C.GREEN_INK, C.GREEN_SOFT, 11f)
     }
 }
 
-// ---------------------------------------------------------------- Prenota scarico: when
+private fun MainActivity.pickRows(av: ArrivalsView, groups: List<DockGroup>, q: String, tag: (DockGroup) -> View?): List<DropRow> {
+    val rows = Dock.picks(groups, av.suppliers, q).map { p ->
+        val g = p.group
+        if (g != null) DropRow(g.supplier, listOfNotNull(storeChip(g.orders[0], av.home)?.let { g.orders[0].store }, ordersSub(g)).joinToString(" · "), tag(g), pick = g)
+        else DropRow(p.name, "Nessun ordine aperto", pick = p.name)
+    }
+    val exact = rows.any { Dock.norm(it.name) == Dock.norm(q) }
+    return if (q.trim().length >= 2 && !exact) rows + DropRow(q.trim().uppercase(), add = true) else rows
+}
+
+// ---------------------------------------------------------------- Prenota scarico
+internal fun MainActivity.showBookSearch(typed: String = "") = withArrivals { showBook(it, null, emptyList(), typed) }
+
+internal fun MainActivity.showBookDay(supplier: String, orders: List<AOrder>) = withArrivals { av ->
+    // the orders as they are now (the list may have been loaded before a booking)
+    val fresh = orders.map { o -> av.open.firstOrNull { it.id == o.id } ?: o }
+    showBook(av, supplier, fresh)
+}
+
 /**
- * The next working days, morning and afternoon with the places left: one tap chooses. `orders` empty = a supplier
- * without an order (one is added first). Several orders of the supplier: all ticked (one truck), each can be unticked.
+ * One page: «Fornitore» → «Giorno» → «Colli · Bancali» → «Prenota». `supplier` null = the field with its drop-down,
+ * the keyboard up. `orders` empty with a supplier = one without an order here (an order is added first).
  */
-internal fun MainActivity.showBookDay(supplier: String, orders: List<AOrder>) {
-    val av = arrivals
-    val home = av?.home ?: -1
-    val dock = av?.dock.orEmpty()
+private fun MainActivity.showBook(av: ArrivalsView, supplier0: String?, orders0: List<AOrder>, typed: String = "") {
+    val home = av.home
+    val dock = av.dock
+    val groups = Dock.groups(av.open)
+    var supplier = supplier0
+    var orders = orders0
     val ticked = orders.map { it.id }.toMutableSet()
-    var forStore = home                                // a supplier without an order: for this store, or BMS at SAN FILIPPO
-    var pick: Pair<CalDay, CalSlot>? = null
-    var pallets = orders.mapNotNull { it.booking?.pallets }.maxOrNull() ?: 0
-    // colli (2026-12-21): what was booked, else the ordered boxes of the ticked orders until someone changes it
-    fun orderedColli() = orders.filter { it.id in ticked }.sumOf { it.boxes }.coerceIn(0, 999)
-    var colliTouched = orders.any { (it.booking?.parcels ?: 0) > 0 }
-    var colli = orders.mapNotNull { it.booking?.parcels }.maxOrNull()?.takeIf { it > 0 } ?: orderedColli()
-    var colliStep: Stepper? = null
+    var forStore = home
+    var pick: CalDay? = null
     var days: List<CalDay> = emptyList()
-    val moving = orders.any { it.booking != null }
+    var colli = orders.mapNotNull { it.booking?.parcels }.maxOrNull() ?: 0
+    var pallets = orders.mapNotNull { it.booking?.pallets }.maxOrNull() ?: 0
 
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
-    root.addView(header(supplier, if (moving) "Sposta scarico" else "Prenota scarico", C.MUTED) { showBookSearch() })
+    val field = EditText(this).apply { hint = "Chi sta chiamando?"; setText(typed) }
+    fun leave() { hideKeyboard(field); render() }
+    root.addView(header("Prenota scarico", null, C.MUTED) { leave() })
     val body = ui.col()
-    body.setPadding(ui.dp(16), ui.dp(2), ui.dp(16), ui.dp(20))
-
-    // which orders (one truck)
-    if (orders.size > 1) {
-        val card = ui.card(18)
-        card.setPadding(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(4))
-        fun paintOrders() {
-            card.removeAllViews()
-            for ((k, o) in orders.withIndex()) {
-                if (k > 0) card.addView(ui.divider())
-                val r = ui.row()
-                r.minimumHeight = ui.dp(54)
-                r.addView(ui.checkbox(o.id in ticked, 24), ui.fixed(24, 24))
-                val t = ui.col()
-                val nr = ui.row()
-                nr.addView(ui.text(o.orderNo?.let { "Ordine $it" } ?: "Ordine", 15f, C.INK, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
-                nr.addView(storeChip(o, home) ?: ui.chip(storeName(o), 0xFF3D4556.toInt(), 0xFFEEF0F4.toInt(), 11f), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
-                t.addView(nr)
-                t.addView(ui.text(listOfNotNull(o.boxes.takeIf { it > 0 }?.let { "$it ${colli(it)}" }, o.orderedOn?.let { "ordinato " + Arrivals.day(it) },
-                    o.booking?.let { "ora " + Arrivals.bookingText(it) }).joinToString(" · "), 12f, C.MUTED).oneLine(), ui.lp(top = 1))
-                r.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
-                ui.tap(r, 10) {
-                    if (o.id in ticked) { if (ticked.size > 1) ticked -= o.id } else ticked += o.id
-                    if (!colliTouched) { colli = orderedColli(); colliStep?.refresh() }
-                    paintOrders()
-                }
-                card.addView(r)
-            }
-        }
-        paintOrders()
-        body.addView(ui.caption("Stesso camion · prenota insieme"), ui.lp(top = 4))
-        body.addView(card, ui.lp(top = 8))
-    } else if (orders.isEmpty() && dock.size > 1) {
-        body.addView(ui.caption("Per"), ui.lp(top = 4))
-        body.addView(ui.seg(dock.map { it.second to null }, dock.indexOfFirst { it.first == forStore }.coerceAtLeast(0), C.TEAL) { k -> forStore = dock[k].first }, ui.lp(top = 8))
-    } else if (orders.size == 1) {
-        val o = orders[0]
-        body.addView(ui.text(listOfNotNull(o.orderNo?.let { "Ordine $it" }, storeChip(o, home)?.let { o.store }, o.boxes.takeIf { it > 0 }?.let { "$it ${colli(it)}" },
-            o.booking?.let { "ora " + Arrivals.bookingText(it) }).joinToString(" · "), 13f, C.MUTED), ui.lp(top = 0))
-    } else body.addView(ui.text("Nessun ordine in elenco: lo aggiungo e lo prenoto", 13f, C.MUTED))
-
-    // when: the quick days
-    val dh = ui.row()
-    dh.addView(ui.caption("Quando?"), ui.lp(w = 0, weight = 1f))
-    dh.addView(ui.text("posti liberi", 12f, C.FAINT))
-    body.addView(dh, ui.lp(top = 18))
-    val grid = ui.col()
-    grid.addView(ui.text("Caricamento del calendario…", 14f, C.MUTED), ui.lp(top = 8))
-    body.addView(grid)
-    val other = ui.row(Gravity.CENTER)
-    other.minimumHeight = ui.dp(48)
-    other.addView(ui.icon(Icons.CALENDAR, C.TEAL, 18, 2.2f), ui.fixed(18, 18))
-    val otherText = ui.text("Altra data", 15f, C.TEAL, ui.bold)
-    other.addView(otherText, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
-    body.addView(other, ui.lp(top = 6))
-
-    // colli and pallets (what the supplier says on the phone; colli start from the order)
-    val pc = ui.card(18)
-    pc.setPadding(ui.dp(14), ui.dp(4), ui.dp(10), ui.dp(4))
-    fun amount(label: String, sub: String, step: Stepper): View {
-        val r = ui.row()
-        r.minimumHeight = ui.dp(58)
-        val w = ui.col()
-        w.addView(ui.text(label, 15f, C.INK, ui.bold).oneLine())
-        w.addView(ui.text(sub, 12f, C.MUTED).oneLine(), ui.lp(top = 1))
-        r.addView(w, ui.lp(w = 0, weight = 1f))
-        r.addView(step.view, ui.lp(w = ui.dp(150)))
-        return r
-    }
-    val cs = Stepper(ui, { colli }, { colli = it.coerceAtMost(999); colliTouched = true }, 0, 40, 22f, "Quanti colli?", onChange = {}, onDone = {}, pill = true)
-    colliStep = cs
-    pc.addView(amount("Colli", if (orders.any { it.boxes > 0 }) "Dall'ordine · cambia se serve" else "Se il fornitore lo dice", cs))
-    pc.addView(ui.divider())
-    pc.addView(amount("Bancali", "Se il fornitore lo dice", Stepper(ui, { pallets }, { pallets = it.coerceAtMost(33) }, 0, 40, 22f, "Quanti bancali?", onChange = {}, onDone = {}, pill = true)))
-    body.addView(pc, ui.lp(top = 8))
-
-    // already booked: cancel it here too (2026-12-21: before, only from «Ordini»)
-    val wasBooked = orders.firstOrNull { it.booking != null }
-    if (wasBooked != null) {
-        val cancel = ui.row(Gravity.CENTER)
-        cancel.minimumHeight = ui.dp(48)
-        cancel.addView(ui.icon(Icons.BAN, C.RED_INK, 18, 2.2f), ui.fixed(18, 18))
-        cancel.addView(ui.text("Annulla prenotazione", 15f, C.RED_INK, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
-        cancel.contentDescription = "Annulla prenotazione"
-        ui.tap(cancel, 12) {
-            val b = wasBooked.booking!!
-            ui.ask("Annullare la prenotazione?", "$supplier · " + Arrivals.bookingText(b) + "\nIl posto torna libero" +
-                (if (orders.count { it.booking != null } > 1) " (vale per tutti gli ordini dello stesso camion)." else ".") + " Gli ordini restano in elenco.",
-                "Annulla prenotazione", C.RED, Icons.BAN, "Indietro") {
-                val wait = ui.busy("Annullamento…")
-                io.execute {
-                    val r = runCatching { api.cancelArrivalBooking(wasBooked.id) }
-                    main.post {
-                        wait.close()
-                        if (r.isFailure) { ui.notice("Non annullato", dockFail(r.exceptionOrNull())); return@post }
-                        toast("Prenotazione annullata: $supplier")
-                        arrivalsAt = 0
-                        loadArrivals(force = true)
-                        render()
-                    }
-                }
-            }
-        }
-        body.addView(cancel, ui.lp(top = 14))
-    }
-
+    body.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(24))
+    val supSlot = ui.col()
+    val bookedSlot = ui.col()
+    val dayHead = ui.col()
+    val strip = ui.row(Gravity.TOP)
+    val stripScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipToPadding = false; addView(strip) }
+    body.addView(label("Fornitore"), ui.lp(top = 4))
+    body.addView(supSlot, ui.lp(top = 8))
+    body.addView(bookedSlot)
+    body.addView(dayHead, ui.lp(top = 18))
+    body.addView(stripScroll, ui.lp(top = 8))
+    body.addView(label("Se il fornitore lo dice"), ui.lp(top = 18))
+    body.addView(colliBancali({ colli }, { colli = it }, { pallets }, { pallets = it }), ui.lp(top = 8))
     root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
-    val dockBar = whiteDock()
-    val holder = FrameLayout(this)
-    dockBar.addView(holder)
-    root.addView(dockBar)
+    val bar = whiteDock()
+    root.addView(bar)
 
-    fun book() {
-        val (d, s) = pick ?: return
+    lateinit var paintAll: () -> Unit
+    fun wasBooked() = orders.firstOrNull { it.booking != null }
+    lateinit var book: () -> Unit
+
+    fun paintBar() {
+        bar.removeAllViews()
+        val p = pick
+        val moving = wasBooked() != null
+        val label = when {
+            supplier == null -> "Scegli il fornitore"
+            p == null -> if (moving) "Scegli il nuovo giorno" else "Scegli il giorno"
+            else -> (if (moving) "Sposta a " else "Prenota ") + Arrivals.longDay(p.date).substringBeforeLast(' ')
+        }
+        bar.addView(ui.primary(label, C.TEAL, supplier != null && p != null, Icons.CHECK,
+            whyDisabled = { toast(if (supplier == null) "Scrivi il fornitore" else "Tocca un giorno") }) { book() })
+    }
+
+    fun paintSupplier() {
+        supSlot.removeAllViews()
+        val s = supplier
+        if (s == null) {
+            supSlot.addView(dropField(field, Icons.TRUCK, showOnFocus = true, rows = { q -> pickRows(av, groups, q) { bookTag(it) } }) { r ->
+                when (val p = r.pick) {
+                    is DockGroup -> { supplier = p.supplier; orders = p.orders }
+                    else -> { supplier = r.name; orders = emptyList() }
+                }
+                ticked.clear(); ticked += orders.map { it.id }
+                colli = orders.mapNotNull { it.booking?.parcels }.maxOrNull() ?: 0
+                pallets = orders.mapNotNull { it.booking?.pallets }.maxOrNull() ?: 0
+                paintAll()
+            })
+            return
+        }
+        val c = panel(16)
+        c.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(if (orders.size > 1 || (orders.isEmpty() && dock.size > 1)) 4 else 12))
+        val r = ui.row()
+        r.addView(avatar(s), ui.fixed(42, 42))
+        val t = ui.col()
+        t.addView(ui.text(s, 17f, C.INK, ui.bold).oneLine())
+        val sub = when {
+            orders.isEmpty() -> "Nessun ordine in elenco: lo aggiungo"
+            orders.size == 1 -> listOfNotNull(orders[0].orderNo?.let { "Ordine $it" }, storeChip(orders[0], home)?.let { orders[0].store },
+                orders[0].boxes.takeIf { it > 0 }?.let { "$it ${colli(it)}" }).joinToString(" · ").ifEmpty { "1 ordine" }
+            else -> "${orders.size} ordini · stesso camion"
+        }
+        t.addView(ui.text(sub, 12.5f, C.MUTED).oneLine(), ui.lp(top = 1))
+        r.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
+        val change = ui.text("Cambia", 14f, C.TEAL, ui.bold).apply { setPadding(ui.dp(8), ui.dp(8), ui.dp(4), ui.dp(8)) }
+        ui.tap(change, 10) { supplier = null; orders = emptyList(); field.setText(""); paintAll(); main.postDelayed({ field.requestFocus(); showKeyboard(field) }, 150) }
+        r.addView(change, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+        c.addView(r)
+        if (orders.size > 1) for (o in orders) {
+            val or = ui.row()
+            or.minimumHeight = ui.dp(46)
+            c.addView(ui.divider(), ui.lp(top = if (o === orders[0]) 10 else 0))
+            or.addView(ui.checkbox(o.id in ticked, 22), ui.fixed(22, 22))
+            or.addView(ui.text(o.orderNo?.let { "Ordine $it" } ?: "Ordine", 15f, C.INK, ui.medium).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 10))
+            storeChip(o, home)?.let { or.addView(it, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8)) }
+            or.addView(View(this), ui.lp(w = 0, weight = 1f))
+            or.addView(ui.text(listOfNotNull(o.boxes.takeIf { it > 0 }?.let { "$it ${colli(it)}" }).joinToString(), 12.5f, C.MUTED))
+            ui.tap(or, 10) { if (o.id in ticked) { if (ticked.size > 1) ticked -= o.id } else ticked += o.id; paintSupplier() }
+            c.addView(or)
+        }
+        if (orders.isEmpty() && dock.size > 1) {
+            c.addView(ui.divider(), ui.lp(top = 10))
+            val pr = ui.row()
+            pr.minimumHeight = ui.dp(50)
+            pr.addView(ui.text("Per", 14f, C.MUTED), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+            for ((code, name) in dock) pr.addView(ui.choice(name, code == forStore, C.TEAL) { forStore = code; paintSupplier() }, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
+            c.addView(pr)
+        }
+        supSlot.addView(c)
+    }
+
+    fun cancelBooking() {
+        val o = wasBooked() ?: return
+        val b = o.booking!!
+        ui.ask("Annullare la prenotazione?", "${supplier.orEmpty()} · " + Arrivals.bookingText(b) + "\nIl posto torna libero" +
+            (if (orders.count { it.booking != null } > 1) " (vale per tutti gli ordini dello stesso camion)." else ".") + " Gli ordini restano in elenco.",
+            "Annulla prenotazione", C.RED, Icons.BAN, "Indietro") {
+            val wait = ui.busy("Annullamento…")
+            io.execute {
+                val r = runCatching { api.cancelArrivalBooking(o.id) }
+                main.post {
+                    wait.close()
+                    if (r.isFailure) { ui.notice("Non annullato", dockFail(r.exceptionOrNull())); return@post }
+                    toast("Prenotazione annullata: ${supplier.orEmpty()}")
+                    arrivalsAt = 0
+                    loadArrivals(force = true)
+                    render()
+                }
+            }
+        }
+    }
+
+    fun paintBooked() {
+        bookedSlot.removeAllViews()
+        val b = wasBooked()?.booking ?: return
+        val c = ui.row()
+        c.background = ui.bg(0xFFECFDF5.toInt(), 14, 0xFFBCEBD6.toInt())
+        c.setPadding(ui.dp(12), ui.dp(10), ui.dp(6), ui.dp(10))
+        c.addView(ui.icon(Icons.CALENDAR, C.GREEN, 20, 2.2f), ui.fixed(20, 20))
+        val t = ui.col()
+        t.addView(ui.text("Prenotato " + Arrivals.bookingText(b), 14f, C.GREEN_INK, ui.bold).oneLine())
+        t.addView(ui.text(listOfNotNull(b.code.takeIf { it.isNotEmpty() }?.let { "Codice $it" }, b.pallets.takeIf { it > 0 }?.let { "$it bancali" }).joinToString(" · "), 12.5f, 0xFF3F7F66.toInt()).oneLine(), ui.lp(top = 1))
+        c.addView(t, ui.lp(w = 0, weight = 1f, start = 10))
+        val x = ui.text("Annulla", 14f, C.RED_INK, ui.bold).apply { setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10)); contentDescription = "Annulla prenotazione" }
+        ui.tap(x, 10) { cancelBooking() }
+        c.addView(x, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+        bookedSlot.addView(c, ui.lp(top = 10))
+    }
+
+    fun paintDays() {
+        dayHead.removeAllViews()
+        val cap = days.firstNotNullOfOrNull { Dock.places(it) }?.second ?: 5
+        dayHead.addView(label(if (wasBooked() != null) "Sposta a un altro giorno" else "Giorno", "$cap posti al giorno"))
+        strip.removeAllViews()
+        if (days.isEmpty()) { strip.addView(ui.text("Caricamento del calendario…", 14f, C.MUTED), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT)); return }
+        val quick = Dock.quickDays(days).toMutableList()
+        pick?.let { d -> if (quick.none { it.date == d.date }) quick += d }           // a day chosen in «Altro giorno»
+        val booked = wasBooked()?.booking?.date
+        for (d in quick) {
+            val (free, capacity) = Dock.places(d) ?: continue
+            val on = pick?.date == d.date
+            val here = booked == d.date
+            val full = free == 0 && !here
+            val c = ui.col()
+            c.gravity = Gravity.CENTER_HORIZONTAL
+            c.setPadding(0, ui.dp(8), 0, ui.dp(9))
+            c.background = when {
+                on -> ui.bg(C.TEAL, 14)
+                full -> ui.bg(0xFFF1F3F6.toInt(), 14)
+                here -> ui.bg(C.CARD, 14, C.GREEN, 2)
+                else -> ui.bg(C.CARD, 14)
+            }
+            if (!on && !full) c.elevation = ui.dpf(1.5f)
+            val date = LocalDate.parse(d.date)
+            val wd = listOf("lun", "mar", "mer", "gio", "ven", "sab", "dom")[date.dayOfWeek.value - 1]
+            val fgMain = when { on -> Color.WHITE; full -> 0xFFA3ABB9.toInt(); else -> C.INK }
+            val fgSub = when { on -> 0xD9FFFFFF.toInt(); full -> C.RED_INK; here -> C.GREEN_INK; else -> C.MUTED }
+            c.addView(ui.text(wd.uppercase(), 11f, if (on) 0xD9FFFFFF.toInt() else if (full) 0xFFA3ABB9.toInt() else C.MUTED, ui.bold).apply { gravity = Gravity.CENTER })
+            c.addView(ui.text("${date.dayOfMonth}", 22f, fgMain, ui.bold).apply { gravity = Gravity.CENTER; includeFontPadding = false }, ui.lp(top = 2))
+            val dots = ui.row(Gravity.CENTER)
+            val taken = capacity - free
+            for (k in 0 until capacity.coerceAtMost(8)) dots.addView(View(this).apply {
+                background = ui.circle(when { k < taken && on -> Color.WHITE; k < taken -> C.TEAL; on -> 0x59FFFFFF; else -> 0xFFD9DEE6.toInt() })
+            }, LinearLayout.LayoutParams(ui.dp(5), ui.dp(5)).apply { setMargins(ui.dp(1), 0, ui.dp(1), 0) })
+            c.addView(dots, ui.lp(top = 6))
+            c.addView(ui.text(when { here && !on -> "Ora qui"; full -> "Pieno"; else -> "$free liberi" }, 11f, fgSub, if (here) ui.bold else null).apply { gravity = Gravity.CENTER }, ui.lp(top = 5))
+            c.contentDescription = Arrivals.longDay(d.date) + ", " + if (full) "pieno" else "$free posti liberi"
+            if (!full && !here) ui.tap(c, 14) { c.haptic(); pick = d; paintDays(); paintBar() }
+            strip.addView(c, LinearLayout.LayoutParams(ui.dp(60), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = ui.dp(8); bottomMargin = ui.dp(4) })
+        }
+        val more = ui.col()
+        more.gravity = Gravity.CENTER
+        more.background = ui.bg(C.CARD, 14)
+        more.elevation = ui.dpf(1.5f)
+        more.addView(ui.icon(Icons.CALENDAR, C.TEAL, 20, 2.2f), ui.fixed(20, 20))
+        more.addView(ui.text("Altro\ngiorno", 11f, C.TEAL, ui.bold).apply { gravity = Gravity.CENTER }, ui.lp(top = 4))
+        more.contentDescription = "Altro giorno"
+        ui.tap(more, 14) {
+            val s = Sheet(ui, "Altro giorno", "Tocca un giorno con posti liberi")
+            val cal = MonthCalendar(this, days, pick?.date ?: booked) { date -> days.firstOrNull { it.date == date }?.let { pick = it } }
+            s.body.addView(cal.view)
+            s.buttons("Scegli", C.TEAL, Icons.CHECK, "Annulla") { s.close(); paintDays(); paintBar() }
+            s.show()
+        }
+        strip.addView(more, LinearLayout.LayoutParams(ui.dp(60), ui.dp(96)).apply { bottomMargin = ui.dp(4) })
+    }
+
+    paintAll = { paintSupplier(); paintBooked(); paintDays(); paintBar() }
+
+    book = fun() {
+        val d = pick ?: return
+        val s = supplier ?: return
         val wait = ui.busy("Prenotazione…")
         io.execute {
             val r = runCatching {
-                val ids = if (orders.isEmpty()) listOf(api.addManualOrder(supplier, "", "Prenotato al telefono", forStore.takeIf { it != home && it >= 0 }))
+                val ids = if (orders.isEmpty()) listOf(api.addManualOrder(s, "", "Prenotato al telefono", forStore.takeIf { it != home && it >= 0 }))
                 else orders.filter { it.id in ticked }.map { it.id }
-                val code = api.bookArrival(ids.first(), d.date, s.slot, pallets, ids.drop(1), colli)
-                code to ids
+                api.bookArrival(ids.first(), d.date, "day", pallets, ids.drop(1), colli) to ids
             }
             main.post {
                 wait.close()
@@ -442,82 +590,30 @@ internal fun MainActivity.showBookDay(supplier: String, orders: List<AOrder>) {
                 arrivalsAt = 0
                 loadArrivals(force = true)
                 val booked = orders.filter { it.id in v.second }
-                showBooked(supplier, d.date, s, v.first, pallets, booked.ifEmpty { null }?.let { bs ->
+                val slot = d.slots.first().let { CalSlot("day", it.time, d.slots.last().endTime, 0, 0) }
+                showBooked(s, d.date, slot, v.first, pallets, booked.ifEmpty { null }?.let { bs ->
                     bs.joinToString(" e ") { o -> (o.orderNo ?: "") + (storeChip(o, home)?.let { " (${o.store})" } ?: "") }.trim()
                 })
             }
         }
     }
-    fun paintOk() {
-        holder.removeAllViews()
-        val p = pick
-        holder.addView(ui.primary(if (p == null) "Scegli giorno e mezza giornata" else "Prenota " + Arrivals.day(p.first.date) + " · " + (Arrivals.HALF[p.second.slot] ?: "").lowercase(),
-            C.TEAL, p != null, Icons.CHECK, whyDisabled = { toast("Tocca un giorno: mattina o pomeriggio") }) { book() })
-    }
-    fun paintDays() {
-        grid.removeAllViews()
-        val quick = Dock.quickDays(days).toMutableList()
-        pick?.first?.let { d -> if (quick.none { it.date == d.date }) quick += d }      // a day chosen in «Altra data»
-        if (quick.isEmpty()) { grid.addView(ui.text("Nessun giorno libero nei prossimi due mesi", 14f, C.MUTED), ui.lp(top = 8)); return }
-        for (d in quick) {
-            val r = ui.row()
-            r.addView(ui.text(Arrivals.day(d.date), 14f, C.INK, ui.bold).oneLine(), ui.lp(w = ui.dp(80)))
-            for (h in listOf("am", "pm")) {
-                val s = d.slots.firstOrNull { it.slot == h }
-                val on = pick?.first?.date == d.date && pick?.second?.slot == h
-                val c = ui.col()
-                c.minimumHeight = ui.dp(52)
-                c.setPadding(ui.dp(10), ui.dp(6), ui.dp(8), ui.dp(6))
-                c.gravity = Gravity.CENTER_VERTICAL
-                c.background = when {
-                    on -> ui.bg(C.TEAL, 14)
-                    s != null && s.free > 0 -> ui.bg(C.CARD, 14, C.LINE2)
-                    else -> ui.bg(C.CANVAS, 14, C.LINE)
-                }
-                val fg = if (on) Color.WHITE else C.INK
-                c.addView(ui.text((if (on) "✓ " else "") + (Arrivals.HALF[h] ?: h), 14f, if (s == null || s.free == 0) C.FAINT else fg, ui.bold).oneLine())
-                val sub = when {
-                    s == null -> "Chiuso"
-                    s.free == 0 -> "Pieno"
-                    else -> "${s.time.removePrefix("0").substringBefore(':')}–${s.endTime.removePrefix("0").substringBefore(':')} · ${s.free} " + if (s.free == 1) "posto" else "posti"
-                }
-                c.addView(ui.text(sub, 12f, when { on -> 0xD9FFFFFF.toInt(); s?.free == 0 -> C.RED_INK; s == null -> C.FAINT; else -> C.MUTED }).oneLine(), ui.lp(top = 1))
-                c.contentDescription = Arrivals.longDay(d.date) + " " + (Arrivals.HALF[h] ?: h) + ", " + sub
-                if (s != null && s.free > 0) ui.tap(c, 14) { c.haptic(); pick = d to s; paintDays(); paintOk() }
-                r.addView(c, ui.lp(w = 0, weight = 1f, start = 6))
-            }
-            grid.addView(r, ui.lp(top = 6))
-        }
-    }
-    ui.tap(other, 12) {
-        if (days.isEmpty()) return@tap
-        val s = Sheet(ui, "Altra data", "Tocca un giorno, poi mattina o pomeriggio")
-        var chosen: Pair<String, String>? = null
-        val cal = MonthCalendar(this, days, pick?.first?.date) { d, h -> chosen = if (d == null || h == null) null else d to h }
-        s.body.addView(cal.view)
-        s.buttons("Scegli", C.TEAL, Icons.CHECK, "Annulla") {
-            val c = chosen ?: return@buttons toast("Scegli il giorno e mattina o pomeriggio")
-            val d = days.firstOrNull { it.date == c.first } ?: return@buttons
-            val sl = d.slots.firstOrNull { it.slot == c.second } ?: return@buttons
-            s.close(); pick = d to sl; paintDays(); paintOk()
-        }
-        s.show()
-    }
-    paintOk()
-    showFull(root, dark = false) { showBookSearch() }
+
+    paintAll()
+    showFull(root, dark = false) { leave() }
+    if (supplier == null) main.postDelayed({ field.requestFocus(); field.setSelection(field.text.length); showKeyboard(field) }, 200)
     io.execute {
         val r = runCatching { api.fetchCalendar() }
         main.post {
             if (!fullScreen) return@post
             val v = r.getOrNull()
             if (v == null) {
-                grid.removeAllViews()
-                grid.addView(ui.text(dockFail(r.exceptionOrNull()), 14f, C.RED_INK), ui.lp(top = 8))
+                strip.removeAllViews()
+                strip.addView(ui.text(dockFail(r.exceptionOrNull()), 14f, C.RED_INK))
                 return@post
             }
             days = v
-            if (TestHook.open == "pick") { TestHook.open = null; Dock.quickDays(v).firstOrNull()?.let { d -> d.slots.firstOrNull { it.free > 0 }?.let { pick = d to it } }; paintOk() }
-            paintDays()
+            if (TestHook.open == "pick") { TestHook.open = null; pick = Dock.quickDays(v).drop(1).firstOrNull { (Dock.places(it)?.first ?: 0) > 0 } }
+            paintDays(); paintBar()
         }
     }
 }
@@ -528,28 +624,24 @@ internal fun MainActivity.showBooked(supplier: String, date: String, slot: CalSl
     root.setBackgroundColor(C.CANVAS)
     val body = ui.col()
     body.gravity = Gravity.CENTER_HORIZONTAL
-    body.setPadding(ui.dp(20), ui.dp(48), ui.dp(20), ui.dp(20))
-    val ok = ui.iconBadge(Icons.CHECK, C.GREEN_SOFT, C.GREEN, 84, 44, 3f)
-    body.addView(ok, ui.fixed(84, 84))
-    body.addView(ui.text("PRENOTATO", 14f, C.GREEN_INK, ui.bold).apply { letterSpacing = 0.08f }, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 14))
-    body.addView(ui.text(Dock.sayDay(date), 30f, C.INK, ui.bold).apply { gravity = Gravity.CENTER }, ui.lp(top = 10))
-    body.addView(ui.text(Dock.sayHalf(slot.slot, slot.time, slot.endTime), 23f, C.TEAL, ui.bold).apply { gravity = Gravity.CENTER }, ui.lp(top = 4))
-    val c = ui.card(18)
-    c.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
-    val r = ui.row()
-    val l = ui.col()
-    l.addView(ui.text("Codice prenotazione", 13f, C.MUTED))
-    l.addView(ui.text(code.ifEmpty { "—" }, 24f, C.INK, ui.bold).apply { letterSpacing = 0.08f })
-    r.addView(l, ui.lp(w = 0, weight = 1f))
-    if (pallets > 0) r.addView(ui.chip("$pallets " + if (pallets == 1) "bancale" else "bancali", 0xFF3D4556.toInt(), 0xFFEEF0F4.toInt()))
-    c.addView(r)
+    body.setPadding(ui.dp(20), ui.dp(44), ui.dp(20), ui.dp(20))
+    body.addView(ui.iconBadge(Icons.CHECK, C.GREEN_SOFT, C.GREEN, 76, 40, 3f), ui.fixed(76, 76))
+    body.addView(ui.text("PRENOTATO", 13f, C.GREEN_INK, ui.bold).apply { letterSpacing = 0.1f }, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 14))
+    body.addView(ui.text(Dock.sayDay(date), 28f, C.INK, ui.bold).apply { gravity = Gravity.CENTER; letterSpacing = -0.01f }, ui.lp(top = 8))
+    body.addView(ui.text("Scarico " + Dock.sayHours(slot.time, slot.endTime), 15f, C.MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 4))
+    val c = panel(16)
+    c.gravity = Gravity.CENTER_HORIZONTAL
+    c.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(12))
+    c.addView(ui.text("Codice prenotazione", 12.5f, C.MUTED).apply { gravity = Gravity.CENTER })
+    c.addView(ui.text(code.ifEmpty { "—" }, 28f, C.INK, ui.bold).apply { gravity = Gravity.CENTER; letterSpacing = 0.08f }, ui.lp(top = 2))
     c.addView(ui.divider(), ui.lp(top = 10))
-    c.addView(ui.text(supplier + (orders?.takeIf { it.isNotBlank() }?.let { " · ordini $it" } ?: ""), 13f, C.MUTED).lines(2), ui.lp(top = 10))
+    c.addView(ui.text(listOfNotNull(supplier, orders?.takeIf { it.isNotBlank() }?.let { "ordini $it" }, pallets.takeIf { it > 0 }?.let { "$it " + if (it == 1) "bancale" else "bancali" })
+        .joinToString(" · "), 12.5f, C.MUTED).lines(2).apply { gravity = Gravity.CENTER }, ui.lp(top = 8))
     body.addView(c, ui.lp(top = 22))
-    val say = "«Va bene " + Arrivals.longDay(date).substringBefore(' ') + " " + date.takeLast(2).trimStart('0') + ", " +
-        (Arrivals.HALF[slot.slot]?.lowercase() ?: "") + " dalle " + slot.time.removePrefix("0") + " alle " + slot.endTime.removePrefix("0") + "." +
-        (if (code.isNotEmpty()) " Il codice è $code." else "") + "»"
-    body.addView(ui.text(say, 14f, C.MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 16))
+    val dd = LocalDate.parse(date)
+    val say = "«Va bene " + Arrivals.longDay(date).substringBefore(' ') + " ${dd.dayOfMonth}, " + Dock.sayHours(slot.time, slot.endTime)
+        .replace(":00", "") + "." + (if (code.isNotEmpty()) " Il codice è $code." else "") + "»"
+    body.addView(ui.text(say, 14f, C.MUTED).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.2f) }, ui.lp(top = 16))
     root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
     val d = whiteDock()
     val br = ui.row()
@@ -563,6 +655,80 @@ internal fun MainActivity.showBooked(supplier: String, date: String, slot: CalSl
     beep(Kind.ORDER)
 }
 
+/**
+ * Month grid (Monday first) of the bookable days, for «Altro giorno»: a day with places is a white tile with «n liberi»;
+ * full days are red, weekends, holidays and the past faded. One tap chooses the day (a booking holds the whole day).
+ */
+internal class MonthCalendar(private val a: MainActivity, private val days: List<CalDay>, start: String?, private val onPick: (String) -> Unit) {
+    private val ui = a.ui
+    private val byDate = days.associateBy { it.date }
+    private val months: List<LocalDate> = days.mapNotNull { runCatching { LocalDate.parse(it.date).withDayOfMonth(1) }.getOrNull() }.distinct()
+    private var page = start?.let { s -> months.indexOfFirst { it == LocalDate.parse(s).withDayOfMonth(1) } }?.takeIf { it >= 0 } ?: 0
+    private var day: String? = start
+    val view: LinearLayout = ui.col()
+    private val title = ui.text("", 17f, C.INK, ui.bold)
+    private val grid = ui.col()
+    private val prev = ui.iconBadge(Icons.BACK, C.CARD, C.INK, 38, 18, 2.4f)
+    private val next = ui.iconBadge(Icons.NEXT, C.CARD, C.INK, 38, 18, 2.4f)
+
+    init {
+        val h = ui.row()
+        prev.contentDescription = "Mese prima"
+        next.contentDescription = "Mese dopo"
+        ui.tap(prev, 999) { go(-1) }
+        ui.tap(next, 999) { go(1) }
+        h.addView(prev, ui.fixed(38, 38))
+        h.addView(title.apply { gravity = Gravity.CENTER }, ui.lp(w = 0, weight = 1f))
+        h.addView(next, ui.fixed(38, 38))
+        view.addView(h)
+        val wk = ui.row()
+        for (w in listOf("L", "M", "M", "G", "V", "S", "D")) wk.addView(ui.text(w, 12f, C.FAINT, ui.bold).apply { gravity = Gravity.CENTER }, ui.lp(w = 0, weight = 1f))
+        view.addView(wk, ui.lp(top = 10))
+        view.addView(grid, ui.lp(top = 4))
+        paint()
+    }
+
+    private fun go(d: Int) {
+        val to = (page + d).coerceIn(0, months.size - 1)
+        if (to == page) return
+        page = to
+        paint()
+    }
+
+    private fun paint() {
+        val m = months.getOrNull(page) ?: return
+        title.text = m.format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", java.util.Locale.ITALIAN)).replaceFirstChar { it.uppercase() }
+        prev.alpha = if (page > 0) 1f else 0.3f
+        next.alpha = if (page < months.size - 1) 1f else 0.3f
+        grid.removeAllViews()
+        var cell = 0
+        var row = ui.row()
+        fun push(v: View) {
+            row.addView(v, LinearLayout.LayoutParams(0, ui.dp(54), 1f).apply { setMargins(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2)) })
+            cell++
+            if (cell % 7 == 0) { grid.addView(row); row = ui.row() }
+        }
+        repeat(m.dayOfWeek.value - 1) { push(View(a)) }
+        for (k in 1..m.lengthOfMonth()) {
+            val date = m.withDayOfMonth(k).toString()
+            val p = Dock.places(byDate[date])
+            val open = p != null && p.first > 0
+            val sel = date == day
+            val c = ui.col()
+            c.gravity = Gravity.CENTER
+            c.background = when { sel -> ui.bg(C.TEAL, 12); open -> ui.bg(C.CARD, 12, C.LINE2); p != null -> ui.bg(0xFFFFF6F5.toInt(), 12); else -> null }
+            c.addView(ui.text("$k", 15f, when { sel -> Color.WHITE; open -> C.INK; else -> C.FAINT }, if (open) ui.bold else null).apply { gravity = Gravity.CENTER; includeFontPadding = false })
+            if (p != null) c.addView(ui.text(if (p.first > 0) "${p.first} lib." else "pieno", 9.5f, when { sel -> 0xD9FFFFFF.toInt(); p.first > 0 -> C.MUTED; else -> C.RED_INK }).apply { gravity = Gravity.CENTER }, ui.lp(top = 2))
+            if (open) {
+                c.contentDescription = Arrivals.longDay(date) + ", ${p!!.first} posti liberi"
+                ui.tap(c, 12) { c.haptic(); day = date; onPick(date); paint() }
+            }
+            push(c)
+        }
+        while (cell % 7 != 0) push(View(a))
+    }
+}
+
 // ---------------------------------------------------------------- Merce arrivata: who arrived
 internal fun MainActivity.showReceivePick() {
     withArrivals { av ->
@@ -572,42 +738,25 @@ internal fun MainActivity.showReceivePick() {
         root.setBackgroundColor(C.CANVAS)
         val field = EditText(this).apply { hint = "Cerca fornitore" }
         fun leave() { hideKeyboard(field); render() }
-        root.addView(header("Merce arrivata", "Chi è arrivato?", C.MUTED) { leave() })
-        root.addView(searchBox(field, false), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(50)).apply { setMargins(ui.dp(16), 0, ui.dp(16), 0) })
+        root.addView(header("Merce arrivata", null, C.MUTED) { leave() })
         val body = ui.col()
-        body.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(24))
-        fun camIcon() = ui.iconBadge(Icons.CAMERA, C.GREEN_SOFT, C.GREEN_INK, 40, 20, 2.2f)
-        fun section(title: String, gs: List<DockGroup>, q: String, sub: (DockGroup) -> String) {
+        body.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(24))
+        body.addView(dropField(field, Icons.SEARCH, rows = { q -> pickRows(av, groups, q) { null } }) { r ->
+            when (val p = r.pick) {
+                is DockGroup -> receiveGroup(p)
+                else -> receiveUnknown(r.name)
+            }
+        }, ui.lp(top = 4))
+        fun camIcon() = ui.iconBadge(Icons.CAMERA, C.GREEN_SOFT, C.GREEN_INK, 36, 18, 2.2f)
+        fun section(title: String, gs: List<DockGroup>, sub: (DockGroup) -> String) {
             if (gs.isEmpty()) return
-            val h = ui.row()
-            h.addView(ui.caption(title), ui.lp(w = 0, weight = 1f))
-            h.addView(ui.num("${gs.size}", 13f, C.MUTED))
-            body.addView(h, ui.lp(top = 14))
-            for (g in gs) body.addView(groupRow(g, av.home, q, camIcon(), sub(g)) { hideKeyboard(field); receiveGroup(g) }, ui.lp(top = 8))
+            body.addView(label("$title · ${gs.size}"), ui.lp(top = 18))
+            for (g in gs) body.addView(groupRow(g, av.home, camIcon(), sub(g)) { hideKeyboard(field); receiveGroup(g) }, ui.lp(top = 8))
         }
-        fun paint(q: String) {
-            body.removeAllViews()
-            if (q.isBlank()) {
-                section("Prenotati per oggi", today, "") { g -> g.booking?.let { Dock.sayHalf(it.slot, it.time, it.endTime).substringBefore(" ·") + " · " } .orEmpty() + ordersSub(g) }
-                val rest = groups.filter { g -> today.none { it.supplier == g.supplier } }
-                section("Altri ordini in arrivo", rest, "") { g -> g.orders.first().let { o -> o.booking?.let { "Prenotato " + Arrivals.day(it.date) } ?: o.expected?.let { "Previsto " + Arrivals.day(it) } ?: "Senza data" } + " · " + ordersSub(g) }
-            } else {
-                section("Ordini aperti", Dock.find(groups, q), q) { ordersSub(it) }
-                // a supplier with no order in the list (2026-12-21): the name comes from the full list
-                for (s in Dock.otherSuppliers(av.suppliers, groups, q)) body.addView(ui.listRow(ui.iconBadge(Icons.PLUS, C.GREEN_SOFT, C.GREEN_INK, 40, 20, 2.4f),
-                    marked(s, q), "Nessun ordine aperto: registra lo stesso", C.MUTED, null) { hideKeyboard(field); receiveUnknown(s) }.also {
-                    it.background = ui.bg(C.CARD, 18, C.LINE); it.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
-                }, ui.lp(top = 8))
-            }
-            val add = ui.listRow(ui.iconBadge(Icons.PLUS, C.GREEN_SOFT, C.GREEN_INK, 40, 20, 2.4f), "Altro fornitore", "Consegna senza ordine in elenco", C.MUTED, null) {
-                hideKeyboard(field); receiveUnknown(q.trim().uppercase())
-            }
-            add.background = ui.dashed(C.LINE2, C.CARD, 18)
-            add.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
-            body.addView(add, ui.lp(top = 14))
-        }
-        onText(field) { paint(it) }
-        paint("")
+        section("Prenotati per oggi", today) { ordersSub(it) }
+        val rest = groups.filter { g -> today.none { it.supplier == g.supplier } }
+        section("Altri in arrivo", rest) { g -> g.orders.first().let { o -> o.booking?.let { "Prenotato " + Arrivals.day(it.date) } ?: o.expected?.let { "Previsto " + Arrivals.day(it) } ?: "Senza data" } + " · " + ordersSub(g) }
+        if (groups.isEmpty()) body.addView(ui.text("Nessun ordine in arrivo: scrivi il nome del fornitore", 14f, C.MUTED), ui.lp(top = 20))
         root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
         showFull(root, dark = false) { leave() }
     }
@@ -624,19 +773,13 @@ private fun MainActivity.receiveGroup(g: DockGroup) {
     })
 }
 
-/** A delivery the program does not know: the supplier (and for SAN FILIPPO, which store), then the note. */
-private fun MainActivity.receiveUnknown(typed: String) {
+/** A delivery the program does not know: (SAN FILIPPO: for which store), an order is added, then the note. */
+private fun MainActivity.receiveUnknown(name: String) {
     val av = arrivals
-    val c = ui.col()
-    val sup = dockField("Fornitore", typed)
-    c.addView(sup)
-    c.addView(suggestions(sup, av?.suppliers.orEmpty(), C.GREEN, minChars = 2), ui.lp(top = 8))
     val dock = av?.dock.orEmpty()
-    var forStore = av?.home ?: -1
-    if (dock.size > 1) c.addView(ui.seg(dock.map { it.second to null }, 0, C.GREEN) { k -> forStore = dock[k].first }, ui.lp(top = 10))
-    ui.form("Altro fornitore", "Una consegna che non è in elenco", null, c, "Avanti", C.GREEN, Icons.CAMERA, keyboard = true) {
-        val s = sup.text.toString().trim()
-        if (s.length < 2) { toast("Scrivi il fornitore"); return@form false }
+    val s = name.trim().uppercase()
+    if (s.length < 2) return toast("Scrivi il fornitore")
+    fun go(forStore: Int) {
         val wait = ui.busy("Un momento…")
         io.execute {
             val r = runCatching { api.addManualOrder(s, "", "Consegna non prevista", forStore.takeIf { it != av?.home && it >= 0 }) }
@@ -644,13 +787,16 @@ private fun MainActivity.receiveUnknown(typed: String) {
                 wait.close()
                 val id = r.getOrNull() ?: run { ui.notice("Non aggiunto", dockFail(r.exceptionOrNull())); return@post }
                 arrivalsAt = 0
-                val o = AOrder(id, s.uppercase(), null, null, "ordered", true, false, 0, 0, null, null, null, 0, manual = true,
+                val o = AOrder(id, s, null, null, "ordered", true, false, 0, 0, null, null, null, 0, manual = true,
                     entityCode = forStore, store = dock.firstOrNull { it.first == forStore }?.second.orEmpty())
                 showReceive(o, autoCamera = true)
             }
         }
-        true
     }
+    if (dock.size > 1) ui.choose(s, "Nessun ordine in elenco: per quale negozio è la merce?", null, dock.map { (code, n) ->
+        Opt(n, null, icon = Icons.STORE, tone = C.GREEN_INK, soft = C.GREEN_SOFT) { go(code) }
+    })
+    else go(av?.home ?: -1)
 }
 
 // ---------------------------------------------------------------- Merce arrivata: the note, then how it came
@@ -661,8 +807,9 @@ private val REFUSE_WHY = listOf("damaged" to "Imballo danneggiato", "wrong_goods
 private class Page(val jpeg: ByteArray, val read: BollaRead)
 
 /**
- * Registers a delivery. The camera opens at once; the note must be read (Dock.read) before Conferma, or be marked
- * registered on the site after [Dock.TRIES_FOR_SITE] photos. Then Tutto / Manca / Respinto, colli and bancali, who received.
+ * Registers a delivery on one page: 1 · Bolla (the camera opens at once; the note must be read (Dock.read) before
+ * Conferma, or be registered on the site after [Dock.TRIES_FOR_SITE] photos) · 2 · Com'è arrivato (Tutto / Manca /
+ * Respinto, colli and bancali from 0) · 3 · Ricevuto da (drop-down of the store's names).
  */
 internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, test: Boolean? = null) {
     val key = UUID.randomUUID().toString()
@@ -675,7 +822,7 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
     var result = "full"
     var reason = ""
     var pallets = 0
-    var colli = if (o.boxes in 1..500) o.boxes else 0
+    var colli = 0
     val names = av?.receivers.orEmpty()
     val receiver = Dock.receiver(api.lastReceiver, names) ?: names.firstOrNull().orEmpty()
 
@@ -686,72 +833,66 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
         ui.ask("Uscire senza registrare?", "La foto della bolla e quello che hai inserito si perdono.", "Esci", C.RED, cancel = "Resta") { render() }
     }
     val sub = listOfNotNull(o.orderNo?.let { "Ordine $it" }, if (o.entityCode != home && o.entityCode >= 0) o.store else null,
-        o.booking?.let { Arrivals.bookingText(it) }).joinToString(" · ")
+        o.booking?.let { if (it.date == av?.today) "prenotato oggi" else "prenotato " + Arrivals.day(it.date) }).joinToString(" · ")
     root.addView(header(o.supplier, sub.ifEmpty { "Merce arrivata" }, C.MUTED) { leave() })
     val body = ui.col()
-    body.setPadding(ui.dp(16), ui.dp(2), ui.dp(16), ui.dp(24))
+    body.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(24))
 
     // 1 · the note
-    body.addView(ui.caption("Bolla"))
-    val shots = ui.row(Gravity.TOP)
-    val shotsScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(shots) }
-    body.addView(shotsScroll, ui.lp(top = 8))
-    val verdict = ui.col()
-    body.addView(verdict, ui.lp(top = 10))
-    val num = dockField("Numero DDT o fattura")
+    body.addView(label("1 · Bolla"), ui.lp(top = 4))
+    val bolla = ui.col()
+    body.addView(bolla, ui.lp(top = 8))
+    val num = EditText(this).apply {
+        hint = "scrivilo"; setSingleLine(); textSize = 14f; setTextColor(C.INK); setHintTextColor(C.AMBER_INK); background = null
+        setPadding(0, 0, 0, 0); typeface = Typeface.DEFAULT_BOLD; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+    }
     var docType = "ddt"
 
     // 2 · how it came
     val rest = ui.col()
-    rest.addView(ui.caption("Com'è arrivato?"), ui.lp(top = 18))
+    rest.addView(label("2 · Com'è arrivato"), ui.lp(top = 18))
     val goods = ui.col()
     val refusedBox = ui.col()
-    val note = dockField("Nota (facoltativa)", type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+    val note = EditText(this).apply {
+        hint = "Nota"; setSingleLine(); textSize = 16f; setTextColor(C.INK); setHintTextColor(C.FAINT)
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        background = ui.bg(C.CARD, 14, C.LINE2); setPadding(ui.dp(14), ui.dp(13), ui.dp(14), ui.dp(13))
+    }
     lateinit var paintDock: () -> Unit
-    rest.addView(ui.seg(listOf("Tutto" to Icons.CHECK, "Manca" to Icons.ALERT, "Respinto" to Icons.BAN), 0, C.GREEN) { k ->
+    rest.addView(segPill(listOf("Tutto", "Manca", "Respinto"), 0, listOf(C.GREEN, C.AMBER_INK, C.RED)) { k ->
         result = listOf("full", "partial", "refused")[k]
         goods.visibility = if (result == "refused") View.GONE else View.VISIBLE
         refusedBox.visibility = if (result == "refused") View.VISIBLE else View.GONE
-        note.hint = when (result) { "partial" -> "Cosa manca? (obbligatorio)"; "refused" -> "Nota"; else -> "Nota (facoltativa)" }
+        note.visibility = if (result == "full") View.GONE else View.VISIBLE
+        note.hint = if (result == "partial") "Cosa manca? (obbligatorio)" else "Nota"
         paintDock()
     }, ui.lp(top = 8))
-    val card = ui.card(18)
-    card.setPadding(ui.dp(14), ui.dp(4), ui.dp(10), ui.dp(4))
-    fun line(label: String, subLine: String, get: () -> Int, set: (Int) -> Unit, ask: String): View {
-        val r = ui.row()
-        r.minimumHeight = ui.dp(58)
-        val w = ui.col()
-        w.addView(ui.text(label, 15f, C.INK, ui.bold).oneLine())
-        w.addView(ui.text(subLine, 12f, C.MUTED).oneLine(), ui.lp(top = 1))
-        r.addView(w, ui.lp(w = 0, weight = 1f))
-        r.addView(Stepper(ui, get, set, 0, 40, 22f, ask, onChange = {}, onDone = {}, pill = true).view, ui.lp(w = ui.dp(150)))
-        return r
-    }
-    card.addView(line("Colli", if (o.boxes > 0) "Ordinati ${o.boxes}" else "Scatole", { colli }, { colli = it }, "Quanti colli?"))
-    card.addView(ui.divider())
-    card.addView(line("Bancali", "Pedane", { pallets }, { pallets = it }, "Quanti bancali?"))
-    goods.addView(card, ui.lp(top = 10))
+    goods.addView(colliBancali({ colli }, { colli = it }, { pallets }, { pallets = it }), ui.lp(top = 10))
     rest.addView(goods)
     refusedBox.visibility = View.GONE
-    refusedBox.addView(ui.caption("Perché è respinto?", C.RED_INK), ui.lp(top = 14))
     val why = FlowLayout(this, ui.dp(8), ui.dp(8))
     fun paintWhy() {
         why.removeAllViews()
-        for ((k, label) in REFUSE_WHY) why.addView(ui.choice(label, reason == k, C.RED) { reason = k; paintWhy(); paintDock() })
+        for ((k, l) in REFUSE_WHY) why.addView(ui.choice(l, reason == k, C.RED) { reason = k; paintWhy(); paintDock() })
     }
     paintWhy()
+    refusedBox.addView(ui.text("Perché è respinto?", 13f, C.RED_INK, ui.bold), ui.lp(top = 12))
     refusedBox.addView(why, ui.lp(top = 8))
     rest.addView(refusedBox)
-    rest.addView(ui.caption("N. bolla"), ui.lp(top = 16))
-    rest.addView(num, ui.lp(top = 8))
+    note.visibility = View.GONE
+    rest.addView(note, ui.lp(top = 10))
 
-    // 3 · who received
-    rest.addView(ui.caption("Ricevuto da"), ui.lp(top = 16))
-    // the name typed with the names of the store under it (2026-12-21: «RONA» → RONALDO); the last one is filled in
-    val other = dockField("Nome di chi riceve", receiver, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS).apply { setSelectAllOnFocus(true) }
-    rest.addView(other, ui.lp(top = 8))
-    rest.addView(suggestions(other, names, C.TEAL, showEmpty = true, max = 8) { hideKeyboard(other) }, ui.lp(top = 8))
-    rest.addView(note, ui.lp(top = 12))
+    // 3 · who received: the store's names in a drop-down (2026-12-26: «RONA» → RONALDO); the last one is filled in
+    rest.addView(label("3 · Ricevuto da"), ui.lp(top = 18))
+    val other = EditText(this).apply {
+        hint = "Nome di chi riceve"; setText(receiver); setSelectAllOnFocus(true)
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+    }
+    rest.addView(dropField(other, Icons.USER, rows = { q ->
+        val k = Dock.norm(q)
+        if (k.isEmpty()) emptyList() else Dock.suggest(names, q, 8).filter { Dock.norm(it) != k }.map { DropRow(it) } +
+            (if (q.trim().length >= 2 && !Dock.isExact(names, q)) listOf(DropRow(q.trim(), add = true)) else emptyList())
+    }), ui.lp(top = 8))
     body.addView(rest)
 
     val scroll = ScrollView(this).apply { addView(body) }
@@ -760,7 +901,7 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
     root.addView(bar)
 
     fun ok() = pages.isNotEmpty()
-    lateinit var paintShots: () -> Unit
+    lateinit var paintBolla: () -> Unit
     fun accept(p: Page) {
         pages += p
         failed = null
@@ -773,7 +914,7 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
     fun runCheck(jpeg: ByteArray, page: Int) {
         checking = true
         if (page == 1) tries++
-        paintShots(); paintDock()
+        paintBolla(); paintDock()
         Thread {
             val read = runCatching { val r = Ocr.read(jpeg); Dock.read(r.lines, o.supplier, r.look, r.width, r.height, page) }
                 .getOrElse { BollaRead(false, listOf("Non sono riuscito a leggere la foto: rifalla"), 0, 0, null, null, null, "ddt", "") }
@@ -782,8 +923,7 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
                 if (!fullScreen) return@post
                 val p = Page(jpeg, read)
                 if (read.readable) { accept(p); beep(Kind.ORDER) } else failed = p
-                paintShots(); paintDock()
-                if (read.readable) main.postDelayed({ scroll.smoothScrollTo(0, verdict.top - ui.dp(8)) }, 250)   // what was read stays on screen
+                paintBolla(); paintDock()
             }
         }.start()
     }
@@ -795,84 +935,121 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
         if (!Photos.take(this, 1600, if (page == 1) 600_000 else 330_000)) { onPhoto = null; toast("Fotocamera non disponibile su questo scanner") }
     }
 
-    paintShots = {
-        shots.removeAllViews()
-        fun thumb(p: Page?, bad: Boolean): View {
-            val f = FrameLayout(this)
-            val iv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; background = ui.bg(C.CARD, 16) }
-            p?.let { BitmapFactory.decodeByteArray(it.jpeg, 0, it.jpeg.size)?.let { b -> iv.setImageBitmap(b) } }
-            f.addView(iv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-            f.foreground = ui.bg(Color.TRANSPARENT, 16, if (bad) C.RED else C.GREEN, 3)
-            if (p != null) ui.tap(f, 16) { showNote(p.jpeg) }
-            return f
-        }
-        for (p in pages) shots.addView(thumb(p, false), LinearLayout.LayoutParams(ui.dp(120), ui.dp(160)).apply { marginEnd = ui.dp(8) })
-        failed?.let { shots.addView(thumb(it, true), LinearLayout.LayoutParams(ui.dp(120), ui.dp(160)).apply { marginEnd = ui.dp(8) }) }
-        if (checking) {
-            val c = ui.col()
-            c.gravity = Gravity.CENTER
-            c.background = ui.bg(C.CARD, 16, C.LINE2)
-            c.addView(ProgressBar(this), ui.fixed(36, 36))
-            c.addView(ui.text("Leggo la bolla…", 12f, C.MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 8))
-            shots.addView(c, LinearLayout.LayoutParams(ui.dp(120), ui.dp(160)))
-        } else if (pages.isEmpty() && failed == null) {
-            val c = ui.col()
-            c.gravity = Gravity.CENTER
-            c.background = ui.dashed(C.LINE2, C.CARD, 18)
-            c.addView(ui.iconBadge(Icons.CAMERA, C.GREEN_SOFT, C.GREEN_INK, 56, 28, 2.2f), ui.fixed(56, 56))
-            c.addView(ui.text("Fotografa la bolla", 16f, C.INK, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 8))
-            c.addView(ui.text("Obbligatoria · tutta la pagina, ben ferma", 12f, C.MUTED), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 2))
-            ui.tap(c, 18) { takePhoto() }
-            shots.addView(c, LinearLayout.LayoutParams(resources.displayMetrics.widthPixels - ui.dp(32), ui.dp(160)))
-        } else if (failed == null && pages.size < Dock.MAX_PAGES) {
-            val c = ui.col()
-            c.gravity = Gravity.CENTER
-            c.background = ui.dashed(C.LINE2, C.CARD, 16)
-            c.addView(ui.icon(Icons.PLUS, C.TEAL, 22, 2.4f), ui.fixed(22, 22))
-            c.addView(ui.text("Pagina\n${pages.size + 1}", 12f, C.TEAL, ui.bold).apply { gravity = Gravity.CENTER }, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 4))
-            c.contentDescription = "Aggiungi pagina"
-            ui.tap(c, 16) { takePhoto() }
-            shots.addView(c, LinearLayout.LayoutParams(ui.dp(76), ui.dp(160)))
-        }
+    fun thumb(p: Page, bad: Boolean): View {
+        val f = FrameLayout(this)
+        val iv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; background = ui.bg(C.CARD, 10) }
+        BitmapFactory.decodeByteArray(p.jpeg, 0, p.jpeg.size)?.let { b -> iv.setImageBitmap(b) }
+        f.addView(iv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        f.foreground = ui.bg(Color.TRANSPARENT, 10, if (bad) C.RED else C.GREEN, 2)
+        f.contentDescription = "Foto della bolla"
+        ui.tap(f, 10) { showNote(p.jpeg) }
+        return f
+    }
 
-        verdict.removeAllViews()
+    paintBolla = {
+        bolla.removeAllViews()
         val first = pages.firstOrNull()
         val bad = failed
         when {
-            checking -> {}
-            bad != null -> {
-                val v = ui.card(16, C.RED_BG, 0xFFF3B8B2.toInt())
-                v.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
-                v.addView(ui.text(if (bad === failed && pages.isNotEmpty()) "Pagina ${pages.size + 1} non leggibile" else "Bolla non leggibile", 17f, C.RED_INK, ui.bold))
-                for (why in bad.read.reasons.take(3)) v.addView(ui.text("• $why", 14f, C.INK), ui.lp(top = 6))
-                v.addView(ui.text("Appoggia la bolla sul piano, tieni lo scanner fermo con due mani, tutta la pagina nella foto.", 12f, C.MUTED), ui.lp(top = 8))
-                if (pages.isEmpty() && tries >= Dock.TRIES_FOR_SITE) {
-                    v.addView(ui.divider(), ui.lp(top = 10))
-                    v.addView(ui.text("Non si legge dopo $tries foto", 15f, C.INK, ui.bold), ui.lp(top = 10))
-                    v.addView(ui.text("Non si può confermare senza una bolla leggibile. Registra l'arrivo dal sito con la foto o la scansione della bolla:", 13f, C.INK), ui.lp(top = 4))
-                    v.addView(ui.text(sitePage(), 14f, C.NAVY, ui.bold), ui.lp(top = 4))
-                }
-                verdict.addView(v)
+            // nothing yet: the big dashed «Fotografa la bolla»
+            first == null && bad == null && !checking -> {
+                val c = ui.col()
+                c.gravity = Gravity.CENTER
+                c.background = ui.dashed(0xFFB8C1CE.toInt(), C.CARD, 16)
+                c.minimumHeight = ui.dp(170)
+                c.addView(ui.iconBadge(Icons.CAMERA, C.GREEN_SOFT, C.GREEN_INK, 56, 28, 2.2f), ui.fixed(56, 56))
+                c.addView(ui.text("Fotografa la bolla", 16f, C.INK, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 10))
+                c.addView(ui.text("Obbligatoria · tutta la pagina, ben ferma", 12.5f, C.MUTED), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 2))
+                c.contentDescription = "Fotografa la bolla"
+                ui.tap(c, 16) { takePhoto() }
+                bolla.addView(c)
             }
+            // reading the first photo
+            first == null && checking -> {
+                val c = panel(16)
+                c.gravity = Gravity.CENTER
+                c.minimumHeight = ui.dp(120)
+                c.addView(ProgressBar(this), ui.fixed(36, 36))
+                c.addView(ui.text("Leggo la bolla…", 14f, C.MUTED), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 8))
+                bolla.addView(c)
+            }
+            // the first photo could not be read
+            first == null && bad != null -> {
+                val c = panel(16)
+                c.setPadding(ui.dp(12), ui.dp(12), ui.dp(14), ui.dp(12))
+                val r = ui.row(Gravity.TOP)
+                r.addView(thumb(bad, true), ui.fixed(64, 84))
+                val t = ui.col()
+                t.addView(ui.text("Non si legge", 15f, C.RED_INK, ui.bold))
+                for (w in bad.read.reasons.take(2)) t.addView(ui.text(w, 13f, C.INK).lines(2), ui.lp(top = 4))
+                t.addView(ui.text("Bolla sul piano, scanner fermo, tutta la pagina nella foto.", 12f, C.MUTED).lines(2), ui.lp(top = 6))
+                r.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
+                c.addView(r)
+                bolla.addView(c)
+                if (tries >= Dock.TRIES_FOR_SITE) {
+                    val e = ui.col()
+                    e.background = ui.bg(C.RED_BG, 16, 0xFFF7C9C3.toInt())
+                    e.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
+                    e.addView(ui.text("$tries foto su $tries non leggibili", 15f, C.RED_INK, ui.bold))
+                    e.addView(ui.text("Così non si può confermare. Registra l'arrivo dal sito con la foto o la scansione della bolla:", 13f, C.INK), ui.lp(top = 5))
+                    e.addView(ui.text(sitePage(), 13.5f, C.INK, ui.bold).apply {
+                        background = ui.bg(C.CARD, 10, 0xFFF0D8D4.toInt()); setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8))
+                    }, ui.lp(top = 10))
+                    bolla.addView(e, ui.lp(top = 10))
+                } else bolla.addView(ui.text("Tentativo $tries di ${Dock.TRIES_FOR_SITE} · la bolla è obbligatoria", 12f, C.FAINT).apply { gravity = Gravity.CENTER }, ui.lp(top = 8))
+            }
+            // read: one card with what was read (DDT number editable), the pages, «+» for one more page
             first != null -> {
-                val r = first.read
-                val v = ui.card(16, 0xFFF2FBF7.toInt(), 0xFFA7E3C9.toInt())
-                v.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
-                v.addView(ui.text("✓ Bolla leggibile" + if (pages.size > 1) " · ${pages.size} pagine" else "", 16f, C.GREEN_INK, ui.bold))
-                fun kv(k: String, value: String, fg: Int = C.INK) {
+                val c = panel(16)
+                c.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12))
+                val r = ui.row(Gravity.TOP)
+                r.addView(thumb(first, false), ui.fixed(64, 84))
+                val t = ui.col()
+                val head = ui.row()
+                head.addView(ui.icon(Icons.CHECK, C.GREEN, 16, 2.8f), ui.fixed(16, 16))
+                head.addView(ui.text("Bolla leggibile" + if (pages.size > 1) " · ${pages.size} pagine" else "", 14.5f, C.GREEN_INK, ui.bold).oneLine(), ui.lp(w = 0, weight = 1f, start = 6))
+                t.addView(head)
+                fun kv(k: String, v: View) {
                     val row = ui.row()
-                    row.addView(ui.text(k, 13f, C.MUTED), ui.lp(w = ui.dp(90)))
-                    row.addView(ui.text(value, 14f, fg, ui.bold).oneLine(), ui.lp(w = 0, weight = 1f))
-                    v.addView(row, ui.lp(top = 6))
+                    row.addView(ui.text(k, 13f, C.MUTED), ui.lp(w = ui.dp(70)))
+                    row.addView(v, ui.lp(w = 0, weight = 1f))
+                    t.addView(row, ui.lp(top = 6))
                 }
-                kv(if (r.docType == "fattura") "Fattura n." else "DDT n.", r.ddtNo ?: "non trovato: scrivilo sotto", if (r.ddtNo == null) C.AMBER_INK else C.INK)
-                r.ddtDate?.let { kv("Data", it) }
-                when (r.supplierMatch) {
-                    true -> kv("Fornitore", o.supplier + " ✓", C.GREEN_INK)
-                    false -> kv("Fornitore", "non trovo «${o.supplier}»: è la bolla giusta?", C.AMBER_INK)
+                (num.parent as? android.view.ViewGroup)?.removeView(num)
+                kv(if (first.read.docType == "fattura") "Fattura n." else "DDT n.", num)
+                first.read.ddtDate?.let { kv("Data", ui.text(it, 14f, C.INK, ui.bold).oneLine()) }
+                when (first.read.supplierMatch) {
+                    true -> kv("Fornitore", ui.text(o.supplier + " ✓", 14f, C.GREEN_INK, ui.bold).oneLine())
+                    false -> kv("Fornitore", ui.text("non trovo il nome: è la bolla giusta?", 13f, C.AMBER_INK, ui.bold).lines(2))
                     null -> {}
                 }
-                verdict.addView(v)
+                r.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
+                if (pages.size < Dock.MAX_PAGES && !checking && bad == null) {
+                    val add = ui.col()
+                    add.gravity = Gravity.CENTER
+                    add.background = ui.dashed(0xFFCBD2DC.toInt(), C.CARD, 10)
+                    add.addView(ui.icon(Icons.PLUS, C.TEAL, 20, 2.4f), ui.fixed(20, 20))
+                    add.addView(ui.text("Pag. ${pages.size + 1}", 10.5f, C.TEAL, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 2))
+                    add.contentDescription = "Aggiungi pagina"
+                    ui.tap(add, 10) { takePhoto() }
+                    r.addView(add, LinearLayout.LayoutParams(ui.dp(46), ui.dp(84)).apply { marginStart = ui.dp(8) })
+                }
+                c.addView(r)
+                if (pages.size > 1) {
+                    val more = ui.row()
+                    for (p in pages.drop(1)) more.addView(thumb(p, false), LinearLayout.LayoutParams(ui.dp(40), ui.dp(52)).apply { marginEnd = ui.dp(6) })
+                    c.addView(more, ui.lp(top = 8))
+                }
+                if (checking) c.addView(ui.text("Leggo la pagina ${pages.size + 1}…", 12.5f, C.MUTED), ui.lp(top = 8))
+                if (bad != null) {
+                    val w = ui.row()
+                    w.addView(ui.text("Pagina ${pages.size + 1} non leggibile", 13f, C.RED_INK, ui.bold), ui.lp(w = 0, weight = 1f))
+                    val skip = ui.text("Lascia stare", 13f, C.MUTED, ui.bold).apply { setPadding(ui.dp(8), ui.dp(6), ui.dp(4), ui.dp(6)) }
+                    ui.tap(skip, 8) { failed = null; paintBolla(); paintDock() }
+                    w.addView(skip, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+                    c.addView(w, ui.lp(top = 8))
+                }
+                bolla.addView(c)
             }
         }
     }
@@ -881,26 +1058,21 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
         val bad = failed
         when {
             checking -> bar.addView(ui.primary("Leggo la bolla…", C.GREEN, false, null) {})
-            !ok() && pages.isEmpty() && bad == null && !(result == "refused" && reason == "no_ddt") ->
+            !ok() && bad == null && !(result == "refused" && reason == "no_ddt") ->
                 bar.addView(ui.primary("Fotografa la bolla", C.GREEN, true, Icons.CAMERA) { takePhoto() })
-            bad != null -> {
-                bar.addView(ui.primary("Rifai la foto", C.RED, true, Icons.CAMERA) {
-                    if (pages.isEmpty()) { failed = null }
-                    takePhoto()
-                })
-                val n = tries
-                if (pages.isEmpty() && n >= Dock.TRIES_FOR_SITE) bar.addView(ui.ghost("Registra dal sito", C.NAVY) {
-                    ui.notice("Registra dal sito", "Dal computer apri ${sitePage()}, cerca ${o.supplier} e tocca «Merce arrivata»: " +
+            bad != null && pages.isEmpty() -> {
+                bar.addView(ui.primary(if (tries >= Dock.TRIES_FOR_SITE) "Riprova la foto" else "Rifai la foto", C.RED, true, Icons.CAMERA) { failed = null; takePhoto() })
+                if (tries >= Dock.TRIES_FOR_SITE) bar.addView(ui.ghost("Registra dal sito", C.NAVY) {
+                    ui.notice("Registra dal sito", "Dal computer apri ${sitePage()}, cerca ${o.supplier} e tocca «Registra arrivo»: " +
                         "carica la foto o la scansione della bolla.\nL'ufficio acquisti la controlla.")
                 })
-                else if (pages.isNotEmpty()) bar.addView(ui.ghost("Lascia stare questa pagina", C.MUTED) { failed = null; paintShots(); paintDock() })
-                else bar.addView(ui.text("Tentativo $n · la bolla è obbligatoria", 12f, C.FAINT).apply { gravity = Gravity.CENTER }, ui.lp(top = 8))
             }
+            bad != null -> bar.addView(ui.primary("Rifai la pagina ${pages.size + 1}", C.RED, true, Icons.CAMERA) { takePhoto() })
             else -> {
                 val (label, color) = when (result) {
                     "partial" -> "Conferma · manca qualcosa" to C.AMBER_INK
                     "refused" -> "Conferma · respinto" to C.RED
-                    else -> "Conferma · tutto arrivato" to C.GREEN
+                    else -> "Conferma · arrivato tutto" to C.GREEN
                 }
                 bar.addView(ui.primary(label, color, true, Icons.CHECK) { confirmReceive() })
             }
@@ -914,10 +1086,10 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
             .put("pallets", if (result == "refused") 0 else pallets).put("colli", if (result == "refused") 0 else colli)
         if (num.text.isNotBlank()) b.put("ddt", num.text.toString().trim())
         if (result == "refused") b.put("reason", reason)
-        note.text.toString().trim().takeIf { it.isNotEmpty() }?.let { b.put("note", it) }
-        val first = pages.firstOrNull()?.read ?: failed?.read
+        note.text.toString().trim().takeIf { it.isNotEmpty() && result != "full" }?.let { b.put("note", it) }
+        val first = pages.firstOrNull()?.read
         val photo = pages.firstOrNull()?.jpeg
-        if (first != null && pages.isNotEmpty()) b.put("bolla", JSONObject().put("readable", true).put("damaged", false).put("tries", tries.coerceAtLeast(1))
+        if (first != null) b.put("bolla", JSONObject().put("readable", true).put("damaged", false).put("tries", tries.coerceAtLeast(1))
             .put("lines", first.lines).put("chars", first.chars).put("ddtNo", first.ddtNo ?: JSONObject.NULL).put("ddtDate", first.ddtDate ?: JSONObject.NULL)
             .put("supplierMatch", first.supplierMatch ?: JSONObject.NULL).put("text", pages.joinToString("\n\n") { it.read.text }.ifEmpty { first.text }.take(8000)))
         val wait = ui.busy("Registrazione…")
@@ -953,7 +1125,6 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
         val noteText = note.text.toString().trim()
         val miss = when {
             !ok() && !(result == "refused" && reason == "no_ddt") -> "Prima fotografa la bolla"
-            result != "refused" && pallets + colli == 0 -> "Quanti colli o bancali sono arrivati?"
             result == "partial" && noteText.isEmpty() -> "Scrivi cosa manca"
             result == "refused" && reason.isEmpty() -> "Scegli perché è respinto"
             result == "refused" && reason == "other" && noteText.isEmpty() -> "Scrivi il motivo"
@@ -962,7 +1133,8 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
         }
         if (miss != null) {
             toast(miss)
-            if (result == "partial" && noteText.isEmpty()) { note.requestFocus(); showKeyboard(note) }
+            if (result != "full" && noteText.isEmpty() && (result == "partial" || reason == "other")) { note.requestFocus(); showKeyboard(note) }
+            else if (name.length < 2) { other.requestFocus(); showKeyboard(other) }
             return
         }
         // «Tutto» needs no second question (quick); a missing part or a refusal is said once more
@@ -972,7 +1144,7 @@ internal fun MainActivity.showReceive(o: AOrder, autoCamera: Boolean = false, te
         ui.ask("Confermi?", "$text\nDopo la conferma non si modifica.", "Conferma", if (result == "refused") C.RED else C.AMBER_INK, Icons.CHECK, "Indietro") { send() }
     }
 
-    paintShots(); paintDock()
+    paintBolla(); paintDock()
     showFull(root, dark = false) { leave() }
     testRetake = { if (fullScreen) runCheck(Ocr.testNote(false), 1) }
     testReceiver = { t -> if (fullScreen) { scroll.post { scroll.smoothScrollTo(0, rest.bottom) }; other.requestFocus(); other.setText(t); other.setSelection(t.length) } }

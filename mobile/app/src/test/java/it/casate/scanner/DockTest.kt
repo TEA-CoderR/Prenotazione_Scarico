@@ -56,9 +56,22 @@ class DockTest {
         val days = (0 until 10).map { k -> CalDay(LocalDate.of(2026, 12, 20).plusDays(k.toLong()).toString(),
             if (k % 7 == 0 || k == 5) emptyList() else listOf(CalSlot("am", "09:00", "13:00", 5, 2))) }
         val q = Dock.quickDays(days)
-        assertEquals(6, q.size)
+        assertEquals(7, q.size)                                   // ten days ahead, three closed
         assertFalse(q.any { it.date == "2026-12-25" })
         assertEquals("Mattina · 9:00 – 13:00", Dock.sayHalf("am", "09:00", "13:00"))
+    }
+
+    @Test fun aDayHasFivePlacesAndTheDropDownPutsOrdersFirst() {
+        // 2026-12-26: one booking holds the whole day; older half-day data is summed
+        assertEquals(3 to 5, Dock.places(CalDay("2026-12-28", listOf(CalSlot("day", "09:00", "18:00", 5, 3)))))
+        assertEquals(6 to 10, Dock.places(CalDay("2026-12-28", listOf(CalSlot("am", "09:00", "13:00", 5, 4), CalSlot("pm", "13:00", "18:00", 5, 2)))))
+        assertEquals(null, Dock.places(CalDay("2026-12-27", emptyList())))
+        assertEquals("dalle 9:00 alle 18:00", Dock.sayHours("09:00", "18:00"))
+        val o = AOrder(1, "SAIS", null, null, "ordered", true, false, 54, 0, null, null, null, 0)
+        val g = Dock.groups(listOf(o))
+        val p = Dock.picks(g, listOf("SAI ENERGIA SRL", "CASA SAINT", "SAIS", "COLZANI"), "SAI")
+        assertEquals(listOf("SAIS", "SAI ENERGIA SRL", "CASA SAINT"), p.map { it.name })
+        assertEquals(listOf(true, false, false), p.map { it.group != null })
     }
 
     @Test fun aClearDeliveryNoteIsReadableWithItsNumberDateAndSupplier() {

@@ -23,6 +23,9 @@ data class DockGroup(val supplier: String, val orders: List<AOrder>) {
     val booking get() = orders.mapNotNull { it.booking }.firstOrNull()
 }
 
+/** A line of the supplier drop-down: a supplier with its open orders, or (group null) one without. */
+data class DockPick(val name: String, val group: DockGroup?)
+
 /** One line of the bolla as the text recognition gives it: the text and its box on the photo. */
 data class OcrLine(val text: String, val left: Int = 0, val top: Int = 0, val right: Int = 0, val bottom: Int = 0)
 
@@ -55,7 +58,7 @@ object Dock {
     const val TRIES_FOR_SITE = 3
     const val MAX_PAGES = 3
     /** How many working days the booking page lists before «Altra data». */
-    const val QUICK_DAYS = 6
+    const val QUICK_DAYS = 10
 
     // ------------------------------------------------------------ who is on the phone
     fun norm(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").uppercase()
@@ -129,6 +132,21 @@ object Dock {
     }
 
     // ------------------------------------------------------------ when
+    /**
+     * The drop-down under «Fornitore» (2026-12-26): the suppliers with open orders that fit first (nothing typed: all of
+     * them, to book first), then the other suppliers of the full list. `group` null = no open order.
+     */
+    fun picks(groups: List<DockGroup>, all: List<String>, q: String, max: Int = 8): List<DockPick> {
+        val own = find(groups, q).take(max).map { DockPick(it.supplier, it) }
+        return own + otherSuppliers(all, groups, q, max - own.size).map { DockPick(it, null) }
+    }
+
+    /** Free places and capacity of a day (older half-day data: summed); null = closed. */
+    fun places(d: CalDay?): Pair<Int, Int>? = d?.slots?.takeIf { it.isNotEmpty() }?.let { s -> s.sumOf { it.free } to s.sumOf { it.capacity } }
+
+    /** «dalle 9:00 alle 18:00» */
+    fun sayHours(time: String, end: String): String = "dalle " + time.removePrefix("0") + " alle " + end.removePrefix("0")
+
     /** The next [n] days with a half day open (weekends and holidays are left out). */
     fun quickDays(days: List<CalDay>, n: Int = QUICK_DAYS): List<CalDay> = days.filter { it.slots.isNotEmpty() }.take(n)
 

@@ -206,8 +206,8 @@ internal fun MainActivity.testHook(i: Intent?) {
                             "notarrived" -> { ordersSeg = 2; render() }
                             "goodsin" -> v.notArrived.firstOrNull()?.let { g -> render(); showGoodsIn(g.supplier, g.orderNo, g.on, g.invoices, g.lines) }
                             "actions" -> { render(); arrivalActions(o) }
-                            "book" -> showBookArrival(v.open[1])
-                            "book2" -> { showBookArrival(o); TestHook.open = "book2" }
+                            "book" -> v.open.getOrNull(1)?.let { showBookDay(it.supplier, listOf(it)) }
+                            "book2" -> { TestHook.open = "pick"; showBookDay(o.supplier, listOf(o)) }
                             "register" -> registerTest(o)
                         }
                     }

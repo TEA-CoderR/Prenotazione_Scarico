@@ -128,8 +128,8 @@ object Arrivals {
 
     val HALF = mapOf("am" to "Mattina", "pm" to "Pomeriggio")
 
-    /** «gio 10/12 · Mattina 09:00–13:00» */
-    fun bookingText(b: ABooking): String = day(b.date) + " · " + (HALF[b.slot]?.let { "$it ${b.time}–${b.endTime}" } ?: b.time)
+    /** «gio 10/12» (a booking holds the whole day since 2026-12-26; older ones: «gio 10/12 · Mattina 09:00–13:00») */
+    fun bookingText(b: ABooking): String = if (b.slot == "day") day(b.date) else day(b.date) + " · " + (HALF[b.slot]?.let { "$it ${b.time}–${b.endTime}" } ?: b.time)
 
     /** «giovedì 10 dicembre» */
     fun longDay(iso: String): String {
