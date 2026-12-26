@@ -83,51 +83,47 @@ describe.skipIf(!url)("booking service (PostgreSQL)", () => {
   const avail = (entityCode = 1, now = NOW) =>
     getAvailability(db, { entityCode, date: DAY, vehicleType: "van", pallets: 4, parcels: 0 }, now);
 
-  it("offers morning and afternoon with the places left, and books the whole half day", async () => {
+  it("offers the whole day with the places left (no morning / afternoon since 2026-12-26) and books it", async () => {
     const before = await avail();
-    expect(before.slots.map((s) => [s.slot, s.opens, s.closes, s.capacity, s.free])).toEqual([
-      ["am", "09:00", "13:00", 5, 5],
-      ["pm", "13:00", "18:00", 5, 5],
-    ]);
-    const b = await createBooking(db, base({ time: undefined, slot: "pm" }), { now: NOW });
-    expect(b.slot).toBe("pm");
-    expect(localTime(b.startAt, TZ)).toBe("13:00");
+    expect(before.slots.map((s) => [s.slot, s.opens, s.closes, s.capacity, s.free])).toEqual([["day", "09:00", "18:00", 5, 5]]);
+    const b = await createBooking(db, base({ time: undefined, slot: "day" }), { now: NOW });
+    expect(b.slot).toBe("day");
+    expect(localTime(b.startAt, TZ)).toBe("09:00");
     expect(localTime(b.endAt, TZ)).toBe("18:00");
-    // Older clients still send a time: it picks the half day it falls in.
-    const c = await createBooking(db, base({ time: "10:45" }), { now: NOW });
-    expect([c.slot, localTime(c.startAt, TZ)]).toEqual(["am", "09:00"]);
-    const after = await avail();
-    expect(after.slots.map((s) => s.free)).toEqual([4, 4]);
-    await expectCode(createBooking(db, base({ time: undefined, slot: undefined }), { now: NOW }), "VALIDATION");
+    // Older clients still send a half day or a time: booked for the whole day all the same.
+    const c = await createBooking(db, base({ time: undefined, slot: "pm" }), { now: NOW });
+    const d = await createBooking(db, base({ time: "10:45" }), { now: NOW });
+    expect([c.slot, d.slot, localTime(d.startAt, TZ)]).toEqual(["day", "day", "09:00"]);
+    expect((await avail()).slots.map((s) => s.free)).toEqual([2]);
   });
 
-  it("takes at most 5 bookings per half day; a declined or cancelled one frees its place", async () => {
+  it("takes at most 5 bookings per day; a declined or cancelled one frees its place", async () => {
     const made = [];
-    for (let i = 0; i < 5; i++) made.push(await createBooking(db, base({ carrierName: `C${i}` }), { now: NOW }));
+    for (let i = 0; i < 5; i++) made.push(await createBooking(db, base({ carrierName: `C${i}`, slot: i % 2 ? "pm" : "am" }), { now: NOW }));
     await expectCode(createBooking(db, base({ carrierName: "sixth" }), { now: NOW }), "SLOT_UNAVAILABLE");
-    expect((await avail()).slots.map((s) => s.free)).toEqual([0, 5]);
-    await createBooking(db, base({ carrierName: "afternoon", slot: "pm" }), { now: NOW });
+    expect((await avail()).slots.map((s) => s.free)).toEqual([0]);
     await transitionBooking(db, { bookingId: made[0].id, to: "rejected", actor: { type: "user" } }, NOW);
     await createBooking(db, base({ carrierName: "sixth" }), { now: NOW });
     // The site's own setting wins over the default 5.
     await db.execute(sql`insert into booking_policy (site_id, slot_capacity) select site_id, 7 from entity where code = 1
                          on conflict (site_id) do update set slot_capacity = 7`);
-    expect((await avail()).slots.map((s) => [s.capacity, s.free])).toEqual([[7, 2], [7, 6]]);
+    expect((await avail()).slots.map((s) => [s.capacity, s.free])).toEqual([[7, 2]]);
     await db.execute(sql`update booking_policy set slot_capacity = 5`);
   });
 
-  it("marks a day full for carriers once morning and afternoon are both full", async () => {
-    for (const slot of ["am", "pm"] as const)
-      for (let i = 0; i < 5; i++) await createBooking(db, base({ carrierName: `${slot}${i}`, slot }), { now: NOW });
+  it("marks a day full for carriers once its 5 places are taken", async () => {
+    for (let i = 0; i < 5; i++) await createBooking(db, base({ carrierName: `C${i}` }), { now: NOW });
     const days = await getBookableDays(db, 1, NOW);
     expect(days.find((d) => d.date === DAY)).toEqual({ date: DAY, open: true, full: true });
     expect(days.find((d) => d.date === "2026-11-11")).toEqual({ date: "2026-11-11", open: true, full: false });
   });
 
-  it("counts older exact-time bookings in the half day they start in", async () => {
+  it("counts older half-day and exact-time bookings in their day", async () => {
     const b = await createBooking(db, base(), { now: NOW });
+    const c = await createBooking(db, base({ carrierName: "older" }), { now: NOW });
     await db.execute(sql`update booking set slot = null, start_at = ${zonedToUtc(DAY, "12:45", TZ)}, end_at = ${zonedToUtc(DAY, "13:15", TZ)} where id = ${b.id}`);
-    expect((await avail()).slots.map((s) => s.free)).toEqual([4, 5]);
+    await db.execute(sql`update booking set slot = 'pm', start_at = ${zonedToUtc(DAY, "13:00", TZ)} where id = ${c.id}`);
+    expect((await avail()).slots.map((s) => s.free)).toEqual([3]);
   });
 
   it("makes BMS (0) and SAN FILIPPO (3) share the same warehouse places", async () => {
@@ -138,7 +134,7 @@ describe.skipIf(!url)("booking service (PostgreSQL)", () => {
     await createBooking(db, base({ entityCode: 2 }), { now: NOW });
   });
 
-  it("lets exactly 5 of many concurrent requests win the same half day", async () => {
+  it("lets exactly 5 of many concurrent requests win the same day", async () => {
     const attempts = await Promise.allSettled(
       Array.from({ length: 12 }, (_, i) =>
         createBooking(db, base({ entityCode: i % 2 === 0 ? 0 : 3, carrierName: `Carrier ${i}` }), { now: NOW }),
@@ -151,18 +147,12 @@ describe.skipIf(!url)("booking service (PostgreSQL)", () => {
     }
   });
 
-  it("lunch breaks shorten the half days; a site open only in the morning has no afternoon", async () => {
+  it("a lunch break does not split the day: from the first opening to the last closing", async () => {
     const siteOf = sql`(select site_id from entity where code = 2)`;
     await db.execute(sql`delete from opening_hours where site_id = ${siteOf} and weekday = 2`);
     await db.execute(sql`insert into opening_hours (site_id, weekday, opens, closes)
                          values (${siteOf}, 2, '08:30', '12:30'), (${siteOf}, 2, '14:00', '17:00')`);
-    expect((await avail(2)).slots.map((s) => [s.slot, s.opens, s.closes])).toEqual([
-      ["am", "08:30", "12:30"],
-      ["pm", "14:00", "17:00"],
-    ]);
-    await db.execute(sql`delete from opening_hours where site_id = ${siteOf} and weekday = 2 and opens = '14:00'`);
-    expect((await avail(2)).slots.map((s) => s.slot)).toEqual(["am"]);
-    await expectCode(createBooking(db, base({ entityCode: 2, slot: "pm" }), { now: NOW }), "SLOT_UNAVAILABLE");
+    expect((await avail(2)).slots.map((s) => [s.slot, s.opens, s.closes])).toEqual([["day", "08:30", "17:00"]]);
     await db.execute(sql`delete from opening_hours where site_id = ${siteOf} and weekday = 2`);
     await db.execute(sql`insert into opening_hours (site_id, weekday, opens, closes) values (${siteOf}, 2, '09:00', '18:00')`);
   });
@@ -204,7 +194,7 @@ describe.skipIf(!url)("booking service (PostgreSQL)", () => {
     await expectCode(
       transitionBooking(db, { bookingId: b.id, to: "no_show", actor: { type: "system" } }, zonedToUtc(DAY, "12:50", TZ)),
       "TOO_EARLY",
-    ); // «non presentato» only once the morning is over
+    ); // «non presentato» only once the day is over
 
     const arrival = zonedToUtc(DAY, "10:05", TZ);
     await transitionBooking(db, { bookingId: b.id, to: "arrived", actor: { type: "user" } }, arrival);

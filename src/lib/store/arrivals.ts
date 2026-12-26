@@ -570,7 +570,7 @@ const receiptSchema = z
     // after three bad photos the store registers it on the site, where the office looks at the photo)
     if (v.bolla && !v.bolla.readable)
       ctx.addIssue({ code: "custom", message: "La bolla non si legge: rifai la foto o registra l'arrivo dal sito", path: ["bolla"] });
-    if (v.result !== "refused" && v.pallets + v.colli === 0) ctx.addIssue({ code: "custom", message: "Quanti bancali o colli sono arrivati?", path: ["colli"] });
+    // colli / bancali may stay 0 (2026-12-26: «默认0，不用填数字»): the note (photo) is what counts
     if (v.result === "refused" && !v.reason) ctx.addIssue({ code: "custom", message: "Scegli il motivo del rifiuto", path: ["reason"] });
     if (v.result === "refused" && v.reason === "other" && !v.note) ctx.addIssue({ code: "custom", message: "Scrivi il motivo del rifiuto", path: ["note"] });
   });

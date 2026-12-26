@@ -19,7 +19,7 @@ const BOOKED = ["requested", "confirmed", "arrived", "unloading"];
 export interface BoardBooking {
   status: string;
   date: string;
-  slot: "am" | "pm" | null;
+  slot: "am" | "pm" | "day" | null;
   time: string;
 }
 export interface BoardReceipt {
@@ -70,10 +70,10 @@ export function laneOf(o: BoardOrder): Lane | null {
   return "ordered";
 }
 
-/** «Scarico oggi · mattina» / «Scarico mar 22/12 · pomeriggio» */
+/** «Scarico oggi» / «Scarico mar 22/12» (older half-day bookings: «· mattina»; exact time: «· 10:30») */
 export function bookingHint(b: BoardBooking, today: string): string {
   const when = b.date === today ? "oggi" : `${["dom", "lun", "mar", "mer", "gio", "ven", "sab"][new Date(`${b.date}T12:00:00Z`).getUTCDay()]} ${dm(b.date)}`;
-  return `Scarico ${when}${b.slot ? ` · ${HALF[b.slot]}` : ` · ${b.time}`}`;
+  return `Scarico ${when}${b.slot === "day" ? "" : b.slot ? ` · ${HALF[b.slot]}` : ` · ${b.time}`}`;
 }
 
 /** The last line of a card: what is going on / what to do next, and its colour. */

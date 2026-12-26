@@ -1,21 +1,23 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { Button, ErrorNote, inputClass } from "../ui";
+import { Button, ErrorNote } from "../ui";
 import { errorText } from "../admin/api";
-import { OrderCard, type Order, type View } from "./arrivals";
+import { bookingText, OrderCard, type Order, type View } from "./arrivals";
+import { Combobox, Counter, Dialog, Section } from "./dialog";
 import { StoreBadge } from "./order-board";
 import { Card, Loading, PageTitle, useLoad, useStore } from "./store-app";
 
 /**
- * «Calendario» (2026-12-21): the unloading bookings of the store's dock as a calendar — Settimana (default: six days ×
- * morning / afternoon, each box = one half day with who is booked and the places left), Mese (how busy the month is),
- * Giorno (the day's list, with the orders still to book on the side). At SAN FILIPPO the BMS trucks are there too.
- * A booking opens its orders on the right (Sposta / Annulla / Registra arrivo); «+ Prenota» on a box books that half day.
+ * «Calendario» (2026-12-21): the unloading bookings of the store's dock as a calendar — Settimana (default: six days,
+ * each box = one day with who is booked and the places left), Mese (how busy the month is), Giorno (the day's list,
+ * with the orders still to book on the side). At SAN FILIPPO the BMS trucks are there too.
+ * A booking opens its orders on the right (Sposta / Annulla / Registra arrivo); «+ Prenota» on a day books that day
+ * in a window in the middle of the screen (2026-12-26: 5 places a day, no morning / afternoon).
  */
 
 interface CalSlot {
-  slot: "am" | "pm";
+  slot: "am" | "pm" | "day";
   time: string;
   endTime: string;
   capacity: number;
@@ -26,7 +28,7 @@ interface CalBooking {
   code: string;
   status: string;
   date: string;
-  slot: "am" | "pm";
+  slot: "am" | "pm" | "day" | null;
   time: string;
   endTime: string;
   entityCode: number | null;
@@ -36,7 +38,13 @@ interface CalBooking {
   pallets: number;
   parcels: number;
   orderNo: string | null;
-  orders: { id: number; orderNo: string | null; store: string; boxes: number; isOpen: boolean }[];
+  orders: {
+    id: number;
+    orderNo: string | null;
+    store: string;
+    boxes: number;
+    isOpen: boolean;
+  }[];
 }
 interface Cal {
   today: string;
@@ -49,7 +57,6 @@ type Mode = "month" | "week" | "day";
 const WEEK = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
 const MONTHS = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
 const DAYS = ["Domenica", "Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato"];
-const HALF = { am: "Mattina", pm: "Pomeriggio" } as const;
 const MODE_KEY = "negozio.calendario.vista";
 
 const utc = (ymd: string) => new Date(`${ymd}T12:00:00Z`);
@@ -82,7 +89,7 @@ function title(mode: Mode, anchor: string) {
     : `${a.getUTCDate()} ${MONTHS[a.getUTCMonth()]} – ${b.getUTCDate()} ${MONTHS[b.getUTCMonth()]} ${b.getUTCFullYear()}`;
 }
 
-const freeText = (s: CalSlot | undefined) => (!s ? "Chiuso" : s.free === 0 ? "Pieno" : s.free === 1 ? "1 posto libero" : `${s.free} posti liberi`);
+const freeText = (s: CalSlot | undefined) => (!s ? "Chiuso" : s.free === 0 ? "Pieno" : `${s.free} / ${s.capacity} liberi`);
 const load = (b: CalBooking) => [b.pallets ? `${b.pallets} banc.` : null, b.parcels ? `${b.parcels} colli` : null].filter(Boolean).join(" · ");
 
 function Chip({ b, home, showStore, selected, onPick }: { b: CalBooking; home: number; showStore: boolean; selected: boolean; onPick: () => void }) {
@@ -105,109 +112,156 @@ function Chip({ b, home, showStore, selected, onPick }: { b: CalBooking; home: n
   );
 }
 
-/** «+ Prenota» on a half day: pick an order on its way (or type a supplier the list does not have). */
-function BookHere({ date, slot, data, dock, home, onDone, onCancel }: { date: string; slot: "am" | "pm"; data: View; dock: { code: number; name: string }[]; home: number; onDone: (t: string) => void; onCancel: () => void }) {
+const norm = (x: string) => x.toUpperCase().replace(/\s+/g, " ").trim();
+
+/**
+ * «+ Prenota» on a day (2026-12-26): one window in the middle — the supplier from a drop-down list (orders on their
+ * way first; any other supplier too), its orders on the same truck ticked, colli / bancali from 0, «Prenota».
+ */
+function BookHere({ date, data, dock, home, onDone, onCancel }: { date: string; data: View; dock: { code: number; name: string }[]; home: number; onDone: (t: string) => void; onCancel: () => void }) {
   const { post } = useStore();
   const [q, setQ] = useState("");
+  const [supplier, setSupplier] = useState<string | null>(null);
+  const [ticked, setTicked] = useState<number[]>([]);
   const [forStore, setForStore] = useState(home);
+  const [colli, setColli] = useState(0);
+  const [pallets, setPallets] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const k = q.trim().toLowerCase();
-  const list = data.open
-    .filter((o) => !k || o.supplier.toLowerCase().includes(k) || (o.orderNo ?? "").toLowerCase().includes(k))
-    .sort((a, b) => Number(!!a.booking) - Number(!!b.booking) || a.supplier.localeCompare(b.supplier))
-    .slice(0, 12);
-  const when = `${DAYS[utc(date).getUTCDay()].toLowerCase()} ${dm(date)} ${MONTHS[utc(date).getUTCMonth()]}, ${HALF[slot].toLowerCase()}`;
-  async function book(o: Order | null) {
+  const when = `${DAYS[utc(date).getUTCDay()].toLowerCase()} ${dm(date)} ${MONTHS[utc(date).getUTCMonth()]}`;
+  const bySupplier = new Map<string, Order[]>();
+  for (const o of data.open) bySupplier.set(norm(o.supplier), [...(bySupplier.get(norm(o.supplier)) ?? []), o]);
+  const options = [
+    ...[...bySupplier.values()]
+      .sort((a, b) => Number(a.every((o) => !!o.booking)) - Number(b.every((o) => !!o.booking)) || a[0].supplier.localeCompare(b[0].supplier))
+      .map((os) => ({
+        value: os[0].supplier,
+        sub: [os.length === 1 ? (os[0].orderNo ? `Ordine ${os[0].orderNo}` : "1 ordine") : `${os.length} ordini`, os.reduce((n, o) => n + o.boxes, 0) ? `${Math.round(os.reduce((n, o) => n + o.boxes, 0))} colli` : null]
+          .filter(Boolean)
+          .join(" · "),
+        tag: os.some((o) => !o.booking) ? (
+          <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">Da prenotare</span>
+        ) : (
+          <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-900">Prenotato</span>
+        ),
+      })),
+    ...(data.suppliers ?? []).filter((x) => !bySupplier.has(norm(x))).map((x) => ({ value: x, sub: "Nessun ordine aperto" })),
+  ];
+  const orders = supplier ? (bySupplier.get(norm(supplier)) ?? []) : [];
+  function choose(name: string) {
+    setSupplier(name);
+    setQ(name);
+    const os = bySupplier.get(norm(name)) ?? [];
+    setTicked(os.map((o) => o.id));
+  }
+  async function book() {
+    if (!supplier) return;
     setBusy(true);
     setError(null);
-    let id = o?.id;
-    if (!id) {
-      const m = await post<{ id: number }>("arrivals/manual", { supplier: q.trim(), note: "Prenotato dal calendario", entityCode: forStore !== home ? forStore : undefined });
+    let ids = orders.filter((o) => ticked.includes(o.id)).map((o) => o.id);
+    if (!ids.length) {
+      const m = await post<{ id: number }>("arrivals/manual", {
+        supplier,
+        note: "Prenotato dal calendario",
+        entityCode: forStore !== home ? forStore : undefined,
+      });
       if (!m.ok) return (setBusy(false), setError(errorText(m)));
-      id = m.data.id;
+      ids = [m.data.id];
     }
-    const r = await post<{ moved: boolean }>(`arrivals/${id}/booking`, { date, slot });
+    const r = await post<{ moved: boolean }>(`arrivals/${ids[0]}/booking`, {
+      date,
+      slot: "day",
+      colli,
+      pallets,
+      also: ids.slice(1),
+    });
     setBusy(false);
     if (!r.ok) return setError(errorText(r));
-    onDone(`${o?.supplier ?? q.trim().toUpperCase()}: scarico ${r.data.moved ? "spostato a" : "prenotato per"} ${when}.`);
+    onDone(`${supplier}: scarico ${r.data.moved ? "spostato a" : "prenotato per"} ${when}.`);
   }
+  const box = "rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900";
   return (
-    <Card className="p-4">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <h2 className="text-lg font-bold">Prenota scarico</h2>
-          <p className="text-sm text-slate-500 first-letter:uppercase">{when}</p>
-        </div>
-        <button type="button" onClick={onCancel} aria-label="Chiudi" className="min-h-9 rounded-md px-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">
-          ✕
-        </button>
-      </div>
-      <input
-        autoFocus
-        type="search"
-        list="calendario-fornitori"
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        placeholder="Fornitore o n. ordine"
-        aria-label="Fornitore"
-        className={`${inputClass} mt-3`}
-      />
-      <datalist id="calendario-fornitori">
-        {(data.suppliers ?? []).map((s) => (
-          <option key={s} value={s} />
-        ))}
-      </datalist>
-      <div className="mt-2 flex flex-col">
-        {list.map((o) => (
-          <button
-            key={o.id}
-            type="button"
-            disabled={busy}
-            onClick={() => book(o)}
-            className="flex min-h-12 items-center gap-2 border-t border-slate-100 px-1 text-left text-sm hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800"
-          >
-            <span className="min-w-0 flex-1">
-              <span className="block truncate font-semibold">{o.supplier}</span>
-              <span className="block truncate text-xs text-slate-500">
-                {[o.orderNo && `Ordine ${o.orderNo}`, o.boxes ? `${Math.round(o.boxes)} colli` : null, o.booking ? `ora ${dm(o.booking.date)}/${o.booking.date.slice(5, 7)} · si sposta` : "da prenotare"].filter(Boolean).join(" · ")}
-              </span>
-            </span>
-            {dock.length > 1 && o.entityCode !== home && <StoreBadge name={o.store} other />}
-          </button>
-        ))}
-        {list.length === 0 && <p className="py-2 text-sm text-slate-500">Nessun ordine in arrivo con questo nome.</p>}
-      </div>
-      {k.length >= 2 && !data.open.some((o) => o.supplier.toLowerCase() === k) && (
-        <div className="mt-3 rounded-lg border border-dashed border-slate-300 p-3 dark:border-slate-700">
-          <div className="text-sm font-semibold">Prenota «{q.trim().toUpperCase()}» senza ordine</div>
-          <div className="text-xs text-slate-500">Altro fornitore o consegna non prevista: aggiungo l&apos;ordine e lo prenoto.</div>
-          {dock.length > 1 && (
-            <div className="mt-2 flex gap-1">
-              {dock.map((d) => (
-                <button
-                  key={d.code}
-                  type="button"
-                  onClick={() => setForStore(d.code)}
-                  aria-pressed={forStore === d.code}
-                  className={`min-h-9 rounded-full border px-3 text-sm ${forStore === d.code ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300 dark:border-slate-700"}`}
-                >
-                  {d.name}
-                </button>
-              ))}
-            </div>
-          )}
-          <Button className="mt-2 min-h-10 px-4" disabled={busy} onClick={() => book(null)}>
-            {busy ? "Prenotazione…" : "Aggiungi e prenota"}
+    <Dialog
+      title="Prenota scarico"
+      sub={<span className="first-letter:uppercase">{when}</span>}
+      onClose={onCancel}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onCancel} disabled={busy}>
+            Chiudi
           </Button>
-        </div>
-      )}
+          <Button onClick={book} disabled={!supplier || busy || (orders.length > 0 && ticked.length === 0)}>
+            {busy ? "Prenotazione…" : `Prenota ${when}`}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-6">
+        <Section label="Fornitore">
+          {supplier ? (
+            <div className={box}>
+              <div className="flex items-center gap-3 px-4 py-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-sm font-bold text-blue-800 dark:bg-blue-950 dark:text-blue-200">{supplier.slice(0, 2)}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-base font-bold">{supplier}</span>
+                  <span className="block text-xs text-slate-500">{orders.length ? (orders.length > 1 ? `${orders.length} ordini · stesso camion` : "1 ordine") : "Nessun ordine in elenco: lo aggiungo e lo prenoto"}</span>
+                </span>
+                <button type="button" onClick={() => (setSupplier(null), setTicked([]))} className="text-sm font-semibold text-blue-700 hover:underline dark:text-blue-400">
+                  Cambia
+                </button>
+              </div>
+              {orders.map((o) => (
+                <label key={o.id} className="flex cursor-pointer items-center gap-3 border-t border-slate-100 px-4 py-2.5 text-sm dark:border-slate-800">
+                  <input type="checkbox" className="h-4 w-4 accent-blue-700" checked={ticked.includes(o.id)} onChange={(e) => setTicked(e.target.checked ? [...ticked, o.id] : ticked.filter((x) => x !== o.id))} />
+                  <span className="font-medium">{o.orderNo ? `Ordine ${o.orderNo}` : "Ordine"}</span>
+                  {dock.length > 1 && o.entityCode !== home && <StoreBadge name={o.store} other />}
+                  <span className="ml-auto text-xs text-slate-500">{[o.boxes ? `${Math.round(o.boxes)} colli` : null, o.booking ? `ora ${bookingText(o.booking)} · si sposta` : null].filter(Boolean).join(" · ")}</span>
+                </label>
+              ))}
+              {orders.length === 0 && dock.length > 1 && (
+                <div className="flex items-center gap-2 border-t border-slate-100 px-4 py-2.5 text-sm dark:border-slate-800">
+                  <span className="text-slate-500">Per</span>
+                  {dock.map((d) => (
+                    <button
+                      key={d.code}
+                      type="button"
+                      onClick={() => setForStore(d.code)}
+                      aria-pressed={forStore === d.code}
+                      className={`min-h-8 rounded-full border px-3 text-sm ${forStore === d.code ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300 dark:border-slate-700"}`}
+                    >
+                      {d.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <Combobox
+              label="Fornitore"
+              value={q}
+              onChange={setQ}
+              options={options}
+              placeholder="Scrivi le prime lettere del fornitore"
+              autoFocus
+              showEmpty
+              addLabel={(t) => `Nuovo fornitore «${t.toUpperCase()}»`}
+              onPick={(v) => choose(v)}
+            />
+          )}
+        </Section>
+        <Section label="Se il fornitore lo dice">
+          <div className="flex gap-3">
+            <Counter label="Colli" value={colli} onChange={setColli} max={999} />
+            <Counter label="Bancali" value={pallets} onChange={setPallets} max={33} />
+          </div>
+        </Section>
+      </div>
       {error && (
-        <div className="mt-3">
+        <div className="mt-4">
           <ErrorNote>{error}</ErrorNote>
         </div>
       )}
-    </Card>
+    </Dialog>
   );
 }
 
@@ -225,7 +279,7 @@ export function CalendarView() {
   const [who, setWho] = useState<number | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
   const [pickedOrder, setPickedOrder] = useState<number | null>(null);
-  const [adding, setAdding] = useState<{ date: string; slot: "am" | "pm" } | null>(null);
+  const [adding, setAdding] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const orders = useLoad<View>(useCallback(() => get("arrivals"), [get]));
   const today = orders.data?.today ?? null;
@@ -262,19 +316,35 @@ export function CalendarView() {
     orders.reload();
     cal.reload();
   };
-  const slotOf = (date: string, slot: "am" | "pm") => c?.days.find((d) => d.date === date)?.slots.find((s) => s.slot === slot);
-  const at_ = (date: string, slot?: "am" | "pm") => bookings.filter((b) => b.date === date && (!slot || b.slot === slot));
+  // a day's places (older half-day data: summed)
+  const slotOf = (date: string): CalSlot | undefined => {
+    const ss = c?.days.find((d) => d.date === date)?.slots ?? [];
+    return ss.length
+      ? {
+          slot: "day",
+          time: ss[0].time,
+          endTime: ss[ss.length - 1].endTime,
+          capacity: ss.reduce((n, x) => n + x.capacity, 0),
+          free: ss.reduce((n, x) => n + x.free, 0),
+        }
+      : undefined;
+  };
+  const at_ = (date: string) => bookings.filter((b) => b.date === date);
   const sel = picked == null ? null : (bookings.find((b) => b.id === picked) ?? null);
   const allOrders = [...data.open, ...data.recent];
   const selOrders = sel ? sel.orders.map((o) => allOrders.find((x) => x.id === o.id)).filter((x): x is Order => !!x) : pickedOrder != null ? allOrders.filter((x) => x.id === pickedOrder) : [];
   const pick = (id: number) => (setAdding(null), setPickedOrder(null), setPicked(picked === id ? null : id));
-  const addAt = (date: string, slot: "am" | "pm") => (setPicked(null), setPickedOrder(null), setAdding({ date, slot }));
+  const addAt = (date: string) => (setPicked(null), setPickedOrder(null), setAdding(date));
   const seg = (on: boolean) => `min-h-9 rounded-md px-3 text-sm font-semibold ${on ? "bg-white shadow-sm dark:bg-slate-800" : "text-slate-600 dark:text-slate-400"}`;
   const toBook = data.open.filter((o) => !o.booking && (who == null || o.entityCode === who));
 
-  const addButton = (date: string, slot: "am" | "pm", s: CalSlot | undefined) =>
+  const addButton = (date: string, s: CalSlot | undefined) =>
     canRegister && s && s.free > 0 ? (
-      <button type="button" onClick={() => addAt(date, slot)} className="min-h-8 w-full rounded-md border border-dashed border-slate-300 text-xs font-bold text-blue-700 hover:bg-blue-50 dark:border-slate-700 dark:text-blue-400 dark:hover:bg-slate-800">
+      <button
+        type="button"
+        onClick={() => addAt(date)}
+        className="min-h-8 w-full rounded-md border border-dashed border-slate-300 text-xs font-bold text-blue-700 hover:bg-blue-50 dark:border-slate-700 dark:text-blue-400 dark:hover:bg-slate-800"
+      >
         + Prenota
       </button>
     ) : null;
@@ -286,8 +356,12 @@ export function CalendarView() {
     const cols = Array.from({ length: 7 }, (_, i) => plus(from, i)).filter((d, i) => i < 6 || c.days.find((x) => x.date === d)?.slots.length || at_(d).length);
     body = (
       <div className="overflow-x-auto">
-        <div className="grid min-w-[760px] gap-1.5" style={{ gridTemplateColumns: `88px repeat(${cols.length}, minmax(0, 1fr))` }}>
-          <div />
+        <div
+          className="grid min-w-[760px] gap-1.5"
+          style={{
+            gridTemplateColumns: `repeat(${cols.length}, minmax(0, 1fr))`,
+          }}
+        >
           {cols.map((d) => (
             <button
               key={d}
@@ -301,40 +375,29 @@ export function CalendarView() {
               {d === today && <span className="text-xs text-blue-100">Oggi</span>}
             </button>
           ))}
-          {(["am", "pm"] as const).map((h) => (
-            <div key={h} className="contents">
-              <div className="px-1 py-2 text-sm">
-                <b>{HALF[h]}</b>
-                <div className="text-xs text-slate-500">
-                  {(() => {
-                    const s = c.days.flatMap((x) => x.slots).find((x) => x.slot === h);
-                    return s ? `${s.time}–${s.endTime}` : "";
-                  })()}
+          {cols.map((d) => {
+            const s = slotOf(d);
+            const bs = at_(d);
+            const closed = !s && bs.length === 0;
+            return (
+              <div
+                key={d + "box"}
+                className={`flex min-h-[340px] flex-col gap-1 rounded-lg border p-1.5 ${
+                  closed
+                    ? "border-slate-200 bg-[repeating-linear-gradient(135deg,#f1f5f9_0_8px,#f8fafc_8px_16px)] dark:border-slate-800 dark:bg-none dark:bg-slate-900/40"
+                    : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+                }`}
+              >
+                {bs.map((b) => (
+                  <Chip key={b.id} b={b} home={store.code} showStore={showStore} selected={picked === b.id} onPick={() => pick(b.id)} />
+                ))}
+                <div className={`mt-auto pt-1 text-center text-[11px] font-bold ${!s ? "text-slate-400" : s.free === 0 ? "text-red-700 dark:text-red-400" : "text-emerald-700 dark:text-emerald-400"}`}>
+                  {s || bs.length === 0 ? freeText(s) : d < (today ?? "") ? "" : "Chiuso"}
                 </div>
+                {addButton(d, s)}
               </div>
-              {cols.map((d) => {
-                const s = slotOf(d, h);
-                const bs = at_(d, h);
-                const closed = !s && bs.length === 0;
-                return (
-                  <div
-                    key={d + h}
-                    className={`flex min-h-48 flex-col gap-1 rounded-lg border p-1.5 ${
-                      closed ? "border-slate-200 bg-[repeating-linear-gradient(135deg,#f1f5f9_0_8px,#f8fafc_8px_16px)] dark:border-slate-800 dark:bg-none dark:bg-slate-900/40" : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
-                    }`}
-                  >
-                    {bs.map((b) => (
-                      <Chip key={b.id} b={b} home={store.code} showStore={showStore} selected={picked === b.id} onPick={() => pick(b.id)} />
-                    ))}
-                    <div className={`mt-auto pt-1 text-center text-[11px] font-bold ${!s ? "text-slate-400" : s.free === 0 ? "text-red-700 dark:text-red-400" : "text-emerald-700 dark:text-emerald-400"}`}>
-                      {s || bs.length === 0 ? freeText(s) : d < (today ?? "") ? "" : "Chiuso"}
-                    </div>
-                    {addButton(d, h, s)}
-                  </div>
-                );
-              })}
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     );
@@ -369,7 +432,10 @@ export function CalendarView() {
                 {closed && !other && <span className="text-slate-400">Chiuso</span>}
               </div>
               {bs.slice(0, 3).map((b) => (
-                <span key={b.id} className={`truncate rounded px-1 font-bold ${DONE.includes(b.status) ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200" : "bg-blue-50 text-blue-900 dark:bg-blue-950/50 dark:text-blue-200"}`}>
+                <span
+                  key={b.id}
+                  className={`truncate rounded px-1 font-bold ${DONE.includes(b.status) ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200" : "bg-blue-50 text-blue-900 dark:bg-blue-950/50 dark:text-blue-200"}`}
+                >
                   {b.supplier}
                 </span>
               ))}
@@ -377,7 +443,12 @@ export function CalendarView() {
               {cap > 0 && (
                 <span className="mt-auto">
                   <span className="block h-1 rounded bg-slate-200 dark:bg-slate-700">
-                    <span className="block h-1 rounded bg-blue-700" style={{ width: `${Math.round(((cap - free) / cap) * 100)}%` }} />
+                    <span
+                      className="block h-1 rounded bg-blue-700"
+                      style={{
+                        width: `${Math.round(((cap - free) / cap) * 100)}%`,
+                      }}
+                    />
                   </span>
                   <span className="text-[10px] text-slate-500">{free === 1 ? "1 posto libero" : `${free} posti liberi`}</span>
                 </span>
@@ -391,19 +462,21 @@ export function CalendarView() {
     body = (
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_280px]">
         <div className="flex flex-col gap-3">
-          {(["am", "pm"] as const).map((h) => {
-            const s = slotOf(at, h);
-            const bs = at_(at, h);
+          {[at].map((h) => {
+            const s = slotOf(at);
+            const bs = at_(at);
             return (
               <Card key={h} className="p-4">
                 <div className="mb-1 flex items-center gap-2">
-                  <b className="text-base">{HALF[h]}</b>
+                  <b className="text-base">Scarichi del giorno</b>
                   {s && (
                     <span className="text-sm text-slate-500">
                       {s.time}–{s.endTime}
                     </span>
                   )}
-                  <span className={`ml-auto rounded-full px-2.5 py-0.5 text-xs font-bold ${!s ? "bg-slate-100 text-slate-500 dark:bg-slate-800" : s.free === 0 ? "bg-red-100 text-red-800" : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"}`}>
+                  <span
+                    className={`ml-auto rounded-full px-2.5 py-0.5 text-xs font-bold ${!s ? "bg-slate-100 text-slate-500 dark:bg-slate-800" : s.free === 0 ? "bg-red-100 text-red-800" : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"}`}
+                  >
                     {s ? (s.free === 0 ? "Pieno" : `${s.free} posti liberi su ${s.capacity}`) : bs.length ? "" : "Chiuso"}
                   </span>
                 </div>
@@ -415,7 +488,9 @@ export function CalendarView() {
                     onClick={() => pick(b.id)}
                     className={`flex w-full items-center gap-3 border-t border-slate-100 py-2.5 text-left dark:border-slate-800 ${picked === b.id ? "bg-blue-50 dark:bg-blue-950/40" : "hover:bg-slate-50 dark:hover:bg-slate-800/60"}`}
                   >
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-xs font-extrabold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200">{b.supplier.slice(0, 2)}</span>
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-xs font-extrabold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200">
+                      {b.supplier.slice(0, 2)}
+                    </span>
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-1.5 font-bold">
                         {b.supplier}
@@ -434,7 +509,7 @@ export function CalendarView() {
                     </span>
                   </button>
                 ))}
-                {addButton(at, h, s) && <div className="mt-2">{addButton(at, h, s)}</div>}
+                {addButton(at, s) && <div className="mt-2">{addButton(at, s)}</div>}
               </Card>
             );
           })}
@@ -466,41 +541,57 @@ export function CalendarView() {
     );
   }
 
-  const panel = adding ? (
-    <BookHere key={`${adding.date}${adding.slot}`} date={adding.date} slot={adding.slot} data={data} dock={dock} home={store.code} onDone={done} onCancel={() => setAdding(null)} />
-  ) : sel || selOrders.length ? (
-    <div className="flex flex-col gap-3">
-      {sel && (
-        <Card className="p-4">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h2 className="truncate text-lg font-bold">{sel.supplier}</h2>
-              <p className="text-sm text-slate-500">
-                {[`${DAYS[utc(sel.date).getUTCDay()]} ${dm(sel.date)}/${sel.date.slice(5, 7)}`, `${HALF[sel.slot]} ${sel.time}–${sel.endTime}`, `codice ${sel.code}`].join(" · ")}
-              </p>
+  const panel =
+    sel || selOrders.length ? (
+      <div className="flex flex-col gap-3">
+        {sel && (
+          <Card className="p-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="truncate text-lg font-bold">{sel.supplier}</h2>
+                <p className="text-sm text-slate-500">
+                  {[`${DAYS[utc(sel.date).getUTCDay()]} ${dm(sel.date)}/${sel.date.slice(5, 7)}`, sel.slot === "am" ? "Mattina" : sel.slot === "pm" ? "Pomeriggio" : null, `codice ${sel.code}`]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              </div>
+              <button type="button" onClick={() => setPicked(null)} aria-label="Chiudi" className="min-h-9 rounded-md px-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">
+                ✕
+              </button>
             </div>
-            <button type="button" onClick={() => setPicked(null)} aria-label="Chiudi" className="min-h-9 rounded-md px-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">
-              ✕
-            </button>
+            <p className="mt-2 text-sm">
+              {[load(sel), sel.carrier && sel.carrier !== sel.supplier ? `trasportatore ${sel.carrier}` : null, showStore && sel.store ? `per ${sel.store}` : null].filter(Boolean).join(" · ") || "—"}
+            </p>
+            {selOrders.length === 0 && (
+              <p className="mt-2 text-sm text-slate-500">
+                Prenotato dal trasportatore sul sito
+                {sel.orderNo ? ` con l'ordine ${sel.orderNo}` : ""}: nessun ordine del negozio collegato.
+              </p>
+            )}
+          </Card>
+        )}
+        {selOrders.map((o) => (
+          <div key={o.id}>
+            {sel && sel.orders.length > 1 && <div className="mb-1 px-1 text-xs font-bold uppercase text-slate-500">{showStore ? o.store : `Ordine ${o.orderNo ?? ""}`}</div>}
+            <OrderCard o={o} inPanel={!!sel} canRegister={canRegister && o.isOpen} receivers={data.receivers ?? []} onDone={done} />
           </div>
-          <p className="mt-2 text-sm">
-            {[load(sel), sel.carrier && sel.carrier !== sel.supplier ? `trasportatore ${sel.carrier}` : null, showStore && sel.store ? `per ${sel.store}` : null].filter(Boolean).join(" · ") || "—"}
-          </p>
-          {selOrders.length === 0 && <p className="mt-2 text-sm text-slate-500">Prenotato dal trasportatore sul sito{sel.orderNo ? ` con l'ordine ${sel.orderNo}` : ""}: nessun ordine del negozio collegato.</p>}
-        </Card>
-      )}
-      {selOrders.map((o) => (
-        <div key={o.id}>
-          {sel && sel.orders.length > 1 && <div className="mb-1 px-1 text-xs font-bold uppercase text-slate-500">{showStore ? o.store : `Ordine ${o.orderNo ?? ""}`}</div>}
-          <OrderCard o={o} inPanel={!!sel} canRegister={canRegister && o.isOpen} receivers={data.receivers ?? []} onDone={done} />
-        </div>
-      ))}
-    </div>
-  ) : null;
+        ))}
+      </div>
+    ) : null;
 
   return (
     <>
-      <PageTitle title="Calendario scarichi" sub={`${store.name}${showStore ? ` · con ${dock.filter((d) => d.code !== store.code).map((d) => d.name).join(", ")} (stesso scarico)` : ""}`} />
+      <PageTitle
+        title="Calendario scarichi"
+        sub={`${store.name}${
+          showStore
+            ? ` · con ${dock
+                .filter((d) => d.code !== store.code)
+                .map((d) => d.name)
+                .join(", ")} (stesso scarico)`
+            : ""
+        }`}
+      />
       {notice && (
         <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-100">
           {notice}
@@ -547,7 +638,7 @@ export function CalendarView() {
       {/* the detail slides in on the right, over the calendar (the week keeps its width) */}
       {panel && (
         <aside aria-label="Dettaglio" className="fixed inset-y-0 right-0 z-30 w-full overflow-y-auto border-l border-slate-200 bg-slate-50 p-3 shadow-2xl sm:w-[380px] dark:border-slate-800 dark:bg-slate-950">
-          {!sel && !adding && (
+          {!sel && (
             <div className="mb-2 flex justify-end">
               <Button variant="secondary" className="min-h-9 px-3" onClick={() => setPickedOrder(null)}>
                 Chiudi
@@ -557,6 +648,7 @@ export function CalendarView() {
           {panel}
         </aside>
       )}
+      {adding && <BookHere key={adding} date={adding} data={data} dock={dock} home={store.code} onDone={done} onCancel={() => setAdding(null)} />}
     </>
   );
 }

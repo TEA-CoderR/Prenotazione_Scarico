@@ -18,8 +18,7 @@ import {
 } from "@/db/schema";
 import { noopOrderValidator, type OrderValidator } from "@/lib/orders/validator";
 import {
-  halfDayOf,
-  halfDayWindows,
+  dayWindows,
   isDateBookable,
   type BookingWindowPolicy,
   type HalfDay,
@@ -27,12 +26,12 @@ import {
   type OpeningRange,
 } from "@/lib/scheduling/availability";
 import { DEFAULT_SLOT_RULES, LoadNotAllowedError, resolveDuration, type SlotRule } from "@/lib/scheduling/duration";
-import { addDays, isoWeekday, localDate, localTime, zonedToUtc } from "@/lib/time";
+import { addDays, isoWeekday, localDate, zonedToUtc } from "@/lib/time";
 import { BookingError, PG_UNIQUE_VIOLATION, pgErrorCode } from "./errors";
 
 /** Statuses of a booking still to be handled (waiting, confirmed, at the dock). */
 export const LIVE_STATUSES: BookingStatus[] = ["requested", "confirmed", "arrived", "unloading"];
-/** Bookings that use up one of the places of a half day: all but declined and cancelled ones (a delivery already unloaded still counts). */
+/** Bookings that use up one of the places of a day: all but declined and cancelled ones (a delivery already unloaded still counts). */
 export const FREED_STATUSES: BookingStatus[] = ["rejected", "cancelled"];
 
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -54,8 +53,8 @@ export const loadSchema = z.object({
 export const createBookingSchema = loadSchema.extend({
   entityCode: z.number().int().min(0),
   date: ymd,
-  /** Half day. Older clients send `time` instead: its half day is used. */
-  slot: z.enum(["am", "pm"]).optional(),
+  /** "day" (one booking holds the whole day). Older clients send "am" / "pm" or a `time`: booked for the day all the same. */
+  slot: z.enum(["am", "pm", "day"]).optional(),
   time: hhmm.optional(),
   carrierName: z.string().trim().min(1).max(120),
   contactEmail: z.string().trim().toLowerCase().pipe(z.email()),
@@ -183,8 +182,8 @@ async function openingFor(db: Db, ctx: SiteContext, date: string): Promise<Openi
   return rows.map((r) => ({ opens: r.opens.slice(0, 5), closes: r.closes.slice(0, 5) }));
 }
 
-/** Places used per half day of a local date (older exact-time bookings count in the half day they start in). */
-async function takenByHalfDay(db: Db, ctx: SiteContext, date: string): Promise<Record<HalfDay, number>> {
+/** Places used on a local date (every live booking of the day, whatever it holds: day, half day or an exact time). */
+async function takenOnDay(db: Db, ctx: SiteContext, date: string): Promise<number> {
   const dayStart = zonedToUtc(date, "00:00", ctx.tz);
   const dayEnd = zonedToUtc(addDays(date, 1), "00:00", ctx.tz);
   const rows = await db
@@ -198,9 +197,7 @@ async function takenByHalfDay(db: Db, ctx: SiteContext, date: string): Promise<R
         lt(booking.startAt, dayEnd),
       ),
     );
-  const taken: Record<HalfDay, number> = { am: 0, pm: 0 };
-  for (const r of rows) taken[halfDayOf(localTime(r.start, ctx.tz))]++;
-  return taken;
+  return rows.length;
 }
 
 function durationOrThrow(ctx: SiteContext, load: z.infer<typeof loadSchema>): number {
@@ -213,7 +210,7 @@ function durationOrThrow(ctx: SiteContext, load: z.infer<typeof loadSchema>): nu
 }
 
 export interface HalfDaySlot extends HalfDayWindow {
-  /** Most bookings in this half day. */
+  /** Most bookings on this day. */
   capacity: number;
   /** Places still free (0 = full). */
   free: number;
@@ -226,7 +223,7 @@ export interface AvailabilityResult {
   slots: HalfDaySlot[];
 }
 
-/** Half days shown to the carrier (or the purchasing office) for an entity, date and load. */
+/** The day's window shown to the carrier (or the purchasing office) for an entity, date and load. */
 export async function getAvailability(
   db: Db,
   params: { entityCode: number; date: string } & z.input<typeof loadSchema>,
@@ -241,23 +238,23 @@ export async function getAvailability(
   const opening = await openingFor(db, ctx, params.date);
   if (!opening.length || !ctx.dockIds.length) return { date: params.date, durationMin, slots: [] };
 
-  const taken = await takenByHalfDay(db, ctx, params.date);
+  const taken = await takenOnDay(db, ctx, params.date);
   const cap = ctx.policy.slotCapacity;
-  const slots = halfDayWindows(params.date, ctx.tz, opening)
-    // The office may still book a half day that has started, until it ends.
+  const slots = dayWindows(params.date, ctx.tz, opening)
+    // The office may still book a day that has started, until it ends.
     .filter((w) => !opts.staff || w.end.getTime() > now.getTime())
-    .map((w) => ({ ...w, capacity: cap, free: Math.max(0, cap - taken[w.slot]) }));
+    .map((w) => ({ ...w, capacity: cap, free: Math.max(0, cap - taken) }));
   return { date: params.date, durationMin, slots };
 }
 
 export interface CalendarDay {
   date: string;
-  /** The open half days of the date (none = closed / holiday / past), with the places still free. */
+  /** The date's window (none = closed / holiday / past), with the places still free. */
   slots: HalfDaySlot[];
 }
 
 /**
- * The office's (or a store's) calendar: every date from `from` for `days` days with its half days and free places,
+ * The office's (or a store's) calendar: every date from `from` for `days` days with its window and free places,
  * read in four queries (not one round per date). Same rules as getAvailability with staff = true.
  */
 export async function getCalendar(db: Db, entityCode: number, from: string, days: number, now: Date = new Date()): Promise<CalendarDay[]> {
@@ -289,7 +286,7 @@ export async function getCalendar(db: Db, entityCode: number, from: string, days
     );
   const taken = new Map<string, number>();
   for (const r of rows) {
-    const k = `${localDate(r.start, ctx.tz)}|${halfDayOf(localTime(r.start, ctx.tz))}`;
+    const k = localDate(r.start, ctx.tz);
     taken.set(k, (taken.get(k) ?? 0) + 1);
   }
   const cap = ctx.policy.slotCapacity;
@@ -300,9 +297,9 @@ export async function getCalendar(db: Db, entityCode: number, from: string, days
     if (staffDateOk(date, now, ctx) && !closed.has(date) && ctx.dockIds.length) {
       const wd = isoWeekday(date);
       const opening = hours.filter((h) => h.weekday === wd).map((h) => ({ opens: h.opens.slice(0, 5), closes: h.closes.slice(0, 5) }));
-      slots = halfDayWindows(date, ctx.tz, opening)
+      slots = dayWindows(date, ctx.tz, opening)
         .filter((w) => w.end.getTime() > now.getTime())
-        .map((w) => ({ ...w, capacity: cap, free: Math.max(0, cap - (taken.get(`${date}|${w.slot}`) ?? 0)) }));
+        .map((w) => ({ ...w, capacity: cap, free: Math.max(0, cap - (taken.get(date) ?? 0)) }));
     }
     out.push({ date, slots });
   }
@@ -335,9 +332,9 @@ export interface CreatedBooking {
 }
 
 /**
- * Creates a booking for a half day, in status "requested" (the warehouse confirms it manually).
+ * Creates a booking for a whole day, in status "requested" (the warehouse confirms it manually).
  * The place is held immediately. Bookings for the same site and day are serialised with an
- * advisory lock, so a full half day (slot_capacity live bookings) fails with SLOT_UNAVAILABLE.
+ * advisory lock, so a full day (slot_capacity live bookings) fails with SLOT_UNAVAILABLE.
  */
 export async function createBooking(
   db: Db,
@@ -359,13 +356,12 @@ export async function createBooking(
   const opening = await openingFor(db, ctx, input.date);
   if (!opening.length) throw new BookingError("SITE_CLOSED", `Site closed on ${input.date}`);
 
-  const wanted: HalfDay | null = input.slot ?? (input.time ? halfDayOf(input.time) : null);
-  if (!wanted) throw new BookingError("VALIDATION", "Choose morning or afternoon");
-  const window = halfDayWindows(input.date, ctx.tz, opening).find((w) => w.slot === wanted);
-  if (!window || !ctx.dockIds.length) throw new BookingError("SLOT_UNAVAILABLE", "The site does not receive in this half day");
+  const wanted = "day" as const;
+  const window = dayWindows(input.date, ctx.tz, opening)[0];
+  if (!window || !ctx.dockIds.length) throw new BookingError("SLOT_UNAVAILABLE", "The site does not receive on this day");
   const { start: startAt, end: endAt } = window;
   if (opts.staff && endAt.getTime() <= now.getTime()) {
-    throw new BookingError("DATE_NOT_BOOKABLE", "This half day has already passed");
+    throw new BookingError("DATE_NOT_BOOKABLE", "This day has already passed");
   }
   const status: BookingStatus = opts.staff ? "confirmed" : "requested";
   const dockId = ctx.dockIds[0];
@@ -376,7 +372,7 @@ export async function createBooking(
   const manageToken = randomBytes(24).toString("base64url");
 
   return db.transaction(async (tx) => {
-    // One booking at a time per site and day, so the half-day places and the pallet cap cannot be overbooked.
+    // One booking at a time per site and day, so the day's places and the pallet cap cannot be overbooked.
     const dayNo = Math.round(Date.parse(`${input.date}T00:00:00Z`) / 86_400_000);
     await tx.execute(sql`select pg_advisory_xact_lock(${ctx.siteId}::int, ${dayNo}::int)`);
     const dayStart = zonedToUtc(input.date, "00:00", ctx.tz);
@@ -392,8 +388,8 @@ export async function createBooking(
           lt(booking.startAt, dayEnd),
         ),
       );
-    if (live.filter((r) => halfDayOf(localTime(r.start, ctx.tz)) === wanted).length >= ctx.policy.slotCapacity) {
-      throw new BookingError("SLOT_UNAVAILABLE", "This half day is full");
+    if (live.length >= ctx.policy.slotCapacity) {
+      throw new BookingError("SLOT_UNAVAILABLE", "This day is full");
     }
     if (ctx.policy.dailyPalletCap !== null) {
       const [{ total }] = await tx
@@ -553,13 +549,13 @@ export function bookingLocalDate(startAt: Date, tz = "Europe/Rome"): string {
   return localDate(startAt, tz);
 }
 
-/** From when a confirmed booking may be marked «non presentato»: after its half day ends (older exact-time bookings: N minutes late). */
+/** From when a confirmed booking may be marked «non presentato»: after its day / half day ends (older exact-time bookings: N minutes late). */
 export function noShowFrom(b: { startAt: Date; endAt: Date; slot: HalfDay | null; noShowAfterMin: number | null }): Date {
   if (b.slot) return b.endAt;
   return new Date(b.startAt.getTime() + (b.noShowAfterMin ?? 30) * 60_000);
 }
 
-/** A half day as the APIs return it. `time` = its start, kept for older clients. */
+/** A day's window as the APIs return it. `time` = its start, kept for older clients. */
 export function slotJson(s: HalfDaySlot) {
   return {
     slot: s.slot,

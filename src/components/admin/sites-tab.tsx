@@ -168,7 +168,7 @@ export function SitesTab() {
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-semibold">Regole di prenotazione</h2>
         <div className="grid gap-4 sm:grid-cols-2">
-          <NumberField label="Prenotazioni per mattina / pomeriggio" hint="massimo per ogni fascia" value={form.policy.slotCapacity} min={1} max={50} onChange={(v) => setPolicy("slotCapacity", v ?? 5)} />
+          <NumberField label="Scarichi al giorno" hint="massimo di prenotazioni per giorno" value={form.policy.slotCapacity} min={1} max={50} onChange={(v) => setPolicy("slotCapacity", v ?? 5)} />
           <NumberField label="Prenotabile fino a (giorni in anticipo)" value={form.policy.maxDaysAhead} min={1} max={90} onChange={(v) => setPolicy("maxDaysAhead", v ?? 14)} />
           <Field label="Chiusura prenotazioni per il giorno dopo" hint="ora del giorno prima">
             {(id) => (

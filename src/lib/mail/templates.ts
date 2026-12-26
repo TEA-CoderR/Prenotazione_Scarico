@@ -12,7 +12,7 @@ export interface BookingMailData {
   date: string; // YYYY-MM-DD, local
   time: string; // HH:MM, local
   /** Half-day booking: arrive any time between time and endTime. */
-  slot?: "am" | "pm" | null;
+  slot?: "am" | "pm" | "day" | null;
   endTime?: string;
   /** Only known when the plain token is at hand (creation); later mails omit the link. */
   manageUrl?: string;
@@ -50,9 +50,9 @@ const leads: Record<Lang, Record<MailKind, string>> = {
   },
 };
 
-const labels: Record<Lang, { code: string; when: string; where: string; manage: string; note: string; am: string; pm: string }> = {
-  it: { code: "Codice", when: "Data e ora", where: "Luogo", manage: "Gestisci o annulla la prenotazione", note: "Messaggio del magazzino", am: "mattina", pm: "pomeriggio" },
-  en: { code: "Code", when: "Date and time", where: "Location", manage: "Manage or cancel the booking", note: "Message from the warehouse", am: "morning", pm: "afternoon" },
+const labels: Record<Lang, { code: string; when: string; where: string; manage: string; note: string; am: string; pm: string; day: string }> = {
+  it: { code: "Codice", when: "Data e ora", where: "Luogo", manage: "Gestisci o annulla la prenotazione", note: "Messaggio del magazzino", am: "mattina", pm: "pomeriggio", day: "orario di scarico" },
+  en: { code: "Code", when: "Date and time", where: "Location", manage: "Manage or cancel the booking", note: "Message from the warehouse", am: "morning", pm: "afternoon", day: "unloading hours" },
 };
 
 function escapeHtml(s: string): string {

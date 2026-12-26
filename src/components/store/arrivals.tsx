@@ -5,6 +5,7 @@ import { ARRIVAL_TABS, findInOrder, groupArrivals, lineMatches, type ArrivalTab 
 import { Button, ErrorNote, Field, inputClass } from "../ui";
 import { errorText } from "../admin/api";
 import { BookingCalendar, HALF_TEXT, longDay, type CalDay } from "./calendar";
+import { Combobox, Counter, Dialog, Section } from "./dialog";
 import { OrderBoard, Steps } from "./order-board";
 import { Card, dateTime, Loading, PageTitle, useLoad, useStore } from "./store-app";
 import { Thumb } from "./thumb";
@@ -58,9 +59,11 @@ export interface Booked {
   code: string;
   status: string;
   date: string;
-  slot: "am" | "pm" | null;
+  slot: "am" | "pm" | "day" | null;
   time: string;
   endTime: string;
+  pallets?: number;
+  parcels?: number;
 }
 export interface Order {
   id: number;
@@ -99,10 +102,20 @@ export const REASON_TEXT: Record<string, string> = {
   no_ddt: "Senza documento di trasporto (DDT)",
   other: "Altro motivo",
 };
-const RESULT_TEXT: Record<Result, string> = { full: "Arrivato tutto", partial: "Arrivato in parte", refused: "Respinto" };
+const RESULT_TEXT: Record<Result, string> = {
+  full: "Arrivato tutto",
+  partial: "Arrivato in parte",
+  refused: "Respinto",
+};
 
 const day = (ymd: string | null) => (ymd ? `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}` : "—");
-const euro = (n: number | null) => (n == null ? null : new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" }).format(n));
+const euro = (n: number | null) =>
+  n == null
+    ? null
+    : new Intl.NumberFormat("it-IT", {
+        style: "currency",
+        currency: "EUR",
+      }).format(n);
 const num = (n: number) => new Intl.NumberFormat("it-IT", { maximumFractionDigits: 2 }).format(n);
 
 function StatusChip({ o }: { o: Order }) {
@@ -131,7 +144,7 @@ function receiptText(r: Receipt) {
     dateTime(r.at),
     r.byName,
     RESULT_TEXT[r.result] + (r.result === "partial" && short ? ` (${short} ${short === 1 ? "articolo" : "articoli"} con meno colli)` : ""),
-    r.reason ? REASON_TEXT[r.reason] ?? r.reason : null,
+    r.reason ? (REASON_TEXT[r.reason] ?? r.reason) : null,
     r.ddt || r.docType ? `${r.docType === "fattura" ? "Fattura" : "DDT"} ${r.ddt ?? ""}`.trim() : null,
     r.pallets ? `${r.pallets} ${r.pallets === 1 ? "bancale" : "bancali"}` : null,
     r.colli ? `${r.colli} colli` : null,
@@ -157,14 +170,7 @@ function Lines({ o, got, setGot, initialQ = "" }: { o: Order; got?: number[]; se
       {(many || edit) && (
         <div className="flex flex-wrap items-center gap-2 pt-3">
           {many && (
-            <input
-              type="search"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Cerca articolo o codice a barre"
-              aria-label={`Cerca negli articoli di ${o.supplier}`}
-              className={`${inputClass} max-w-xs`}
-            />
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cerca articolo o codice a barre" aria-label={`Cerca negli articoli di ${o.supplier}`} className={`${inputClass} max-w-xs`} />
           )}
           {edit && (
             <button
@@ -281,32 +287,6 @@ async function photoJpeg(file: File): Promise<{ b64: string; url: string }> {
   throw new Error("foto");
 }
 
-function Counter({ label, value, onChange, max }: { label: string; value: number; onChange: (n: number) => void; max: number }) {
-  return (
-    <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3 py-2 dark:border-slate-700">
-      <span className="font-medium">{label}</span>
-      <div className="flex items-center gap-1">
-        <button type="button" aria-label={`${label}: uno in meno`} className="h-11 w-11 rounded-lg border border-slate-300 text-xl dark:border-slate-700" onClick={() => onChange(Math.max(0, value - 1))}>
-          −
-        </button>
-        <input
-          aria-label={label}
-          inputMode="numeric"
-          value={value}
-          onChange={(e) => {
-            const v = Number(e.target.value.replace(/\D/g, "") || 0);
-            if (v <= max) onChange(v);
-          }}
-          className="h-11 w-16 rounded-lg border border-slate-300 bg-white text-center text-lg font-semibold tabular-nums dark:border-slate-700 dark:bg-slate-900"
-        />
-        <button type="button" aria-label={`${label}: uno in più`} className="h-11 w-11 rounded-lg border border-slate-300 text-xl dark:border-slate-700" onClick={() => onChange(Math.min(max, value + 1))}>
-          +
-        </button>
-      </div>
-    </div>
-  );
-}
-
 const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
 function Register({ o, receivers, onDone, onCancel }: { o: Order; receivers: string[]; onDone: (text: string) => void; onCancel: () => void }) {
@@ -321,7 +301,6 @@ function Register({ o, receivers, onDone, onCancel }: { o: Order; receivers: str
   const [colli, setColli] = useState(0);
   const [amount, setAmount] = useState("");
   const [receiver, setReceiver] = useState("");
-  const [typing, setTyping] = useState(receivers.length === 0);
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
   const [confirm, setConfirm] = useState(false);
@@ -332,26 +311,25 @@ function Register({ o, receivers, onDone, onCancel }: { o: Order; receivers: str
   const over = got.filter((g, i) => g > o.lines[i].boxes).length;
   const refused = result === "refused";
   const amt = amount.trim() ? Number(amount.replace(/\./g, "").replace(",", ".")) : null;
-  const problem =
-    !result
-      ? null
-      : !refused && !photo
-        ? "Fai la foto della bolla"
-        : !refused && pallets + colli === 0
-          ? "Quanti bancali o colli sono arrivati?"
-          : amt != null && !(Number.isFinite(amt) && amt >= 0)
-            ? "Controlla l'importo"
-            : receiver.trim().length < 2
-              ? "Scegli chi ha ricevuto la merce"
-              : refused && !reason
-                ? "Scegli il motivo del rifiuto"
-                : refused && reason === "other" && !note.trim()
-                  ? "Scrivi il motivo del rifiuto"
-                  : result === "partial" && o.lines.length > 0 && !short && !over && !note.trim()
-                    ? "Indica i colli arrivati riga per riga, o scrivi cosa manca"
-                    : result === "partial" && o.lines.length === 0 && !note.trim()
-                      ? "Scrivi nella nota cosa manca"
-                      : null;
+  const problem = !result
+    ? null
+    : !refused && !photo
+      ? "Fai la foto della bolla"
+      : !(refused && reason === "no_ddt") && !ddt.trim()
+        ? "Scrivi il numero della bolla"
+        : amt != null && !(Number.isFinite(amt) && amt >= 0)
+          ? "Controlla l'importo"
+          : receiver.trim().length < 2
+            ? "Scegli chi ha ricevuto la merce"
+            : refused && !reason
+              ? "Scegli il motivo del rifiuto"
+              : refused && reason === "other" && !note.trim()
+                ? "Scrivi il motivo del rifiuto"
+                : result === "partial" && o.lines.length > 0 && !short && !over && !note.trim()
+                  ? "Indica i colli arrivati riga per riga, o scrivi cosa manca"
+                  : result === "partial" && o.lines.length === 0 && !note.trim()
+                    ? "Scrivi nella nota cosa manca"
+                    : null;
 
   const what = [pallets ? `${pallets} ${pallets === 1 ? "bancale" : "bancali"}` : null, colli ? `${colli} colli` : null].filter(Boolean).join(" e ");
   const summary =
@@ -404,16 +382,47 @@ function Register({ o, receivers, onDone, onCancel }: { o: Order; receivers: str
       <span className="text-sm text-slate-500">{hint}</span>
     </button>
   );
-  const pill = (on: boolean) =>
-    `min-h-11 rounded-full border px-4 text-sm font-medium transition-colors ${on ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300 bg-white hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900"}`;
+  const footer =
+    confirm && result ? (
+      <div role="status" className="flex w-full flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1 text-sm">
+          <p className="font-semibold">{summary}</p>
+          <p className="text-slate-500">Dopo la conferma non si modifica: per correggere si registra di nuovo.</p>
+        </div>
+        <Button variant="secondary" onClick={() => setConfirm(false)} disabled={busy}>
+          Indietro
+        </Button>
+        <Button variant={refused ? "danger" : "primary"} onClick={send} disabled={busy}>
+          {busy ? "Registrazione…" : "Conferma"}
+        </Button>
+      </div>
+    ) : (
+      <>
+        {result && problem && <span className="mr-auto text-sm text-slate-500">{problem}</span>}
+        <Button variant="secondary" onClick={onCancel}>
+          Annulla
+        </Button>
+        <Button onClick={() => setConfirm(true)} disabled={!result || !!problem}>
+          Continua
+        </Button>
+      </>
+    );
 
   return (
-    <div className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
-      <div className="flex flex-col gap-2 sm:flex-row">
-        {choice("full", "Arrivato tutto", "Colli come da ordine")}
-        {choice("partial", "Manca qualcosa", o.lines.length ? "Conto i colli per articolo" : "Scrivo cosa manca")}
-        {choice("refused", "Respinto", "Non ho preso la merce")}
-      </div>
+    <Dialog
+      size="lg"
+      title={`Registra arrivo · ${o.supplier}`}
+      sub={[o.orderNo ? `Ordine ${o.orderNo}` : null, o.boxes ? `${num(o.boxes)} colli ordinati` : null, o.booking ? `prenotato ${bookingText(o.booking)}` : null].filter(Boolean).join(" · ")}
+      onClose={onCancel}
+      footer={footer}
+    >
+      <Section label="1 · Com'è arrivato">
+        <div className="flex flex-col gap-2 sm:flex-row">
+          {choice("full", "Arrivato tutto", "Colli come da ordine")}
+          {choice("partial", "Manca qualcosa", o.lines.length ? "Conto i colli per articolo" : "Scrivo cosa manca")}
+          {choice("refused", "Respinto", "Non ho preso la merce")}
+        </div>
+      </Section>
 
       {result === "partial" && o.lines.length > 0 && (
         <div className="mt-4">
@@ -422,28 +431,27 @@ function Register({ o, receivers, onDone, onCancel }: { o: Order; receivers: str
       )}
 
       {result && (
-        <div className="mt-4 grid gap-4 md:grid-cols-2">
+        <div className="mt-6 grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           {/* Bolla: photo + kind + number */}
-          <div className="flex flex-col gap-3">
-            <div className="text-sm font-medium">
-              Bolla {refused ? <span className="font-normal text-slate-500">· facoltativa</span> : null}
-            </div>
+          <Section label={<>2 · Bolla {refused ? <span className="font-normal">· facoltativa</span> : null}</>}>
             <label
-              className={`relative flex min-h-36 cursor-pointer flex-col items-center justify-center overflow-hidden rounded-xl border-2 border-dashed text-center transition-colors ${
-                photo ? "border-emerald-500" : "border-slate-300 hover:border-blue-700 dark:border-slate-700"
+              className={`relative flex min-h-48 cursor-pointer flex-col items-center justify-center overflow-hidden rounded-xl border-2 border-dashed text-center transition-colors ${
+                photo ? "border-emerald-500 bg-emerald-50/40" : "border-slate-300 bg-slate-50 hover:border-blue-700 dark:border-slate-700 dark:bg-slate-900"
               }`}
             >
               {photo ? (
                 // eslint-disable-next-line @next/next/no-img-element -- a local preview (data URL), not a page image
-                <img src={photo.url} alt="Foto della bolla" className="max-h-56 w-full object-contain" />
+                <img src={photo.url} alt="Foto della bolla" className="max-h-64 w-full object-contain" />
               ) : (
                 <>
-                  <svg viewBox="0 0 24 24" className="h-8 w-8 text-slate-400" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
-                    <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
-                    <circle cx="12" cy="13" r="3.5" />
-                  </svg>
-                  <span className="mt-1 font-semibold">Fai la foto della bolla</span>
-                  <span className="text-sm text-slate-500">o scegli un&apos;immagine</span>
+                  <span className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                    <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                      <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+                      <circle cx="12" cy="13" r="3.5" />
+                    </svg>
+                  </span>
+                  <span className="mt-2 font-semibold">Foto o scansione della bolla</span>
+                  <span className="text-sm text-slate-500">Clicca per scegliere il file</span>
                 </>
               )}
               <input
@@ -461,86 +469,83 @@ function Register({ o, receivers, onDone, onCancel }: { o: Order; receivers: str
                   }
                 }}
               />
-              {photo && <span className="absolute bottom-2 right-2 rounded-full bg-white/90 px-3 py-1 text-xs font-semibold shadow dark:bg-slate-900/90">Rifai</span>}
+              {photo && <span className="absolute bottom-2 right-2 rounded-full bg-white/90 px-3 py-1 text-xs font-semibold shadow dark:bg-slate-900/90">Cambia</span>}
             </label>
-            <div className="flex gap-2">
-              <button type="button" className={pill(docType === "ddt")} aria-pressed={docType === "ddt"} onClick={() => setDocType("ddt")}>
-                DDT
-              </button>
-              <button type="button" className={pill(docType === "fattura")} aria-pressed={docType === "fattura"} onClick={() => setDocType("fattura")}>
-                Fattura
-              </button>
-              <input aria-label="Numero documento" placeholder="Numero" value={ddt} maxLength={60} onChange={(e) => setDdt(e.target.value)} className={`${inputClass} min-w-0 flex-1`} />
+            <div className="mt-3 flex gap-2">
+              <div className="inline-flex shrink-0 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+                {(["ddt", "fattura"] as const).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={docType === k}
+                    onClick={() => setDocType(k)}
+                    className={`min-h-10 rounded-lg px-3 text-sm font-semibold ${docType === k ? "bg-white shadow-sm dark:bg-slate-900" : "text-slate-500"}`}
+                  >
+                    {k === "ddt" ? "DDT" : "Fattura"}
+                  </button>
+                ))}
+              </div>
+              <input aria-label="Numero documento" placeholder="Numero (obbligatorio)" value={ddt} maxLength={60} onChange={(e) => setDdt(e.target.value)} className={`${inputClass} min-w-0 flex-1`} />
             </div>
-          </div>
+          </Section>
 
           {/* What came + who received */}
-          <div className="flex flex-col gap-3">
-            {!refused && (
-              <>
-                <Counter label="Bancali" value={pallets} onChange={setPallets} max={60} />
-                <Counter label="Colli" value={colli} onChange={setColli} max={5000} />
-                <Field label="Importo" hint="facoltativo">
+          <Section label="3 · Merce e firma">
+            <div className="flex flex-col gap-3">
+              {!refused && (
+                <>
+                  <div className="flex gap-3">
+                    <Counter label="Colli" value={colli} onChange={setColli} max={5000} />
+                    <Counter label="Bancali" value={pallets} onChange={setPallets} max={60} />
+                  </div>
+                  <Field label="Importo" hint="facoltativo">
+                    {(id) => (
+                      <div className="relative">
+                        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">€</span>
+                        <input id={id} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className={`${inputClass} pl-7`} />
+                      </div>
+                    )}
+                  </Field>
+                </>
+              )}
+              <div>
+                <div className="mb-1 text-sm font-medium">Ricevuto da</div>
+                {/* a drop-down list of the store's names (2026-12-26: «RONA» → RONALDO) */}
+                <Combobox
+                  label="Ricevuto da"
+                  value={receiver}
+                  onChange={setReceiver}
+                  options={receivers.map((n) => ({ value: n }))}
+                  placeholder="Nome di chi ha ricevuto"
+                  showEmpty
+                  addLabel={(t) => `Usa «${t}»`}
+                  icon={
+                    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                      <circle cx="12" cy="8" r="3.6" />
+                      <path d="M5 20c1.2-3.6 4-5 7-5s5.8 1.4 7 5" strokeLinecap="round" />
+                    </svg>
+                  }
+                />
+              </div>
+              {refused && (
+                <Field label="Motivo">
                   {(id) => (
-                    <div className="relative">
-                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">€</span>
-                      <input id={id} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className={`${inputClass} pl-7`} />
-                    </div>
+                    <select id={id} value={reason} onChange={(e) => setReason(e.target.value)} className={inputClass}>
+                      <option value="">Scegli…</option>
+                      {Object.entries(REASON_TEXT).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
                   )}
                 </Field>
-              </>
-            )}
-            <div>
-              <div className="mb-1 text-sm font-medium">Ricevuto da</div>
-              <div className="flex flex-wrap gap-2">
-                {receivers.map((n) => (
-                  <button key={n} type="button" className={pill(!typing && receiver === n)} aria-pressed={!typing && receiver === n} onClick={() => (setTyping(false), setReceiver(n))}>
-                    {n}
-                  </button>
-                ))}
-                {receivers.length > 0 && (
-                  <button type="button" className={pill(typing)} aria-pressed={typing} onClick={() => (setTyping(true), setReceiver(""))}>
-                    + Altro nome
-                  </button>
-                )}
-              </div>
-              {typing && (
-                <input
-                  aria-label="Nome di chi ha ricevuto"
-                  placeholder="Nome e cognome"
-                  autoFocus={receivers.length > 0}
-                  value={receiver}
-                  maxLength={60}
-                  onChange={(e) => setReceiver(e.target.value)}
-                  list="arrivi-riceventi"
-                  className={`${inputClass} mt-2`}
-                />
               )}
-              {/* typing «RONA» offers RONALDO… (2026-12-21) */}
-              <datalist id="arrivi-riceventi">
-                {receivers.map((n) => (
-                  <option key={n} value={n} />
-                ))}
-              </datalist>
-            </div>
-            {refused && (
-              <Field label="Motivo">
-                {(id) => (
-                  <select id={id} value={reason} onChange={(e) => setReason(e.target.value)} className={inputClass}>
-                    <option value="">Scegli…</option>
-                    {Object.entries(REASON_TEXT).map(([k, v]) => (
-                      <option key={k} value={k}>
-                        {v}
-                      </option>
-                    ))}
-                  </select>
-                )}
+              <Field label="Nota" hint={(refused && reason === "other") || (result === "partial" && !o.lines.length) ? "obbligatoria" : "facoltativa"}>
+                {(id) => <input id={id} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} className={inputClass} />}
               </Field>
-            )}
-            <Field label="Nota" hint={(refused && reason === "other") || (result === "partial" && !o.lines.length) ? "obbligatoria" : "facoltativa"}>
-              {(id) => <input id={id} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} className={inputClass} />}
-            </Field>
-          </div>
+            </div>
+          </Section>
         </div>
       )}
 
@@ -549,98 +554,118 @@ function Register({ o, receivers, onDone, onCancel }: { o: Order; receivers: str
           <ErrorNote>{error}</ErrorNote>
         </div>
       )}
-
-      {confirm && result ? (
-        <div role="status" className="mt-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-blue-950 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-100">
-          <p className="font-medium">{summary}</p>
-          <p className="mt-1 text-sm">Dopo la conferma non si modifica: per correggere si registra di nuovo.</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button variant="secondary" onClick={() => setConfirm(false)} disabled={busy}>
-              Indietro
-            </Button>
-            <Button variant={refused ? "danger" : "primary"} onClick={send} disabled={busy}>
-              {busy ? "Registrazione…" : "Conferma"}
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <Button variant="secondary" onClick={onCancel}>
-            Annulla
-          </Button>
-          <Button onClick={() => setConfirm(true)} disabled={!result || !!problem}>
-            Continua
-          </Button>
-          {result && problem && <span className="text-sm text-slate-500">{problem}</span>}
-        </div>
-      )}
-    </div>
+    </Dialog>
   );
 }
 
-/** «gio 3/12 · Mattina 09:00–13:00» */
+/** «giovedì 3 dicembre» (older half-day bookings: «· Mattina 09:00–13:00») */
 export function bookingText(b: Booked) {
-  const half = b.slot ? `${HALF_TEXT[b.slot]} ${b.time}–${b.endTime}` : b.time;
-  return `${longDay(b.date)} · ${half}`;
+  if (b.slot === "am" || b.slot === "pm") return `${longDay(b.date)} · ${HALF_TEXT[b.slot]} ${b.time}–${b.endTime}`;
+  return b.slot === "day" ? longDay(b.date) : `${longDay(b.date)} · ${b.time}`;
 }
 
+/**
+ * «Prenota scarico» in a window in the middle of the screen (2026-12-26): the days with the places left (one click =
+ * the day; no morning / afternoon any more), colli and bancali starting at 0, «Annulla prenotazione» when booked.
+ */
 function BookPanel({ o, onDone, onCancel }: { o: Order; onDone: (text: string) => void; onCancel: () => void }) {
   const { get, post, del } = useStore();
   const { data, error: loadError } = useLoad<{ today: string; days: CalDay[] }>(useCallback(() => get("arrivals/calendar"), [get]));
-  const [pick, setPick] = useState<{ date: string; slot: "am" | "pm" } | null>(o.booking?.slot ? { date: o.booking.date, slot: o.booking.slot } : null);
-  const [pallets, setPallets] = useState(0);
+  const [pick, setPick] = useState<string | null>(null);
+  const [pallets, setPallets] = useState(o.booking?.pallets ?? 0);
+  const [colli, setColli] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const same = !!o.booking && pick?.date === o.booking.date && pick.slot === o.booking.slot;
+  const [asking, setAsking] = useState(false);
 
   async function book() {
     if (!pick) return;
     setBusy(true);
     setError(null);
-    const r = await post<{ moved: boolean }>(`arrivals/${o.id}/booking`, { ...pick, pallets });
+    const r = await post<{ moved: boolean }>(`arrivals/${o.id}/booking`, {
+      date: pick,
+      slot: "day",
+      pallets,
+      colli,
+    });
     setBusy(false);
     if (!r.ok) return setError(errorText(r));
-    onDone(`${o.supplier}: scarico ${r.data.moved ? "spostato a" : "prenotato per"} ${longDay(pick.date)}, ${HALF_TEXT[pick.slot].toLowerCase()}.`);
+    onDone(`${o.supplier}: scarico ${r.data.moved ? "spostato a" : "prenotato per"} ${longDay(pick)}.`);
   }
   async function cancel() {
     setBusy(true);
     const r = await del(`arrivals/${o.id}/booking`);
     setBusy(false);
-    if (!r.ok) return setError(errorText(r));
+    if (!r.ok) return (setAsking(false), setError(errorText(r)));
     onDone(`${o.supplier}: prenotazione annullata.`);
   }
 
-  return (
-    <div className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
-      {!data ? (
-        <Loading error={loadError} />
-      ) : (
-        <>
-          <BookingCalendar days={data.days} today={data.today} value={pick} onChange={setPick} />
-          <div className="mt-4 max-w-sm">
-            <Counter label="Bancali previsti" value={pallets} onChange={setPallets} max={33} />
-          </div>
-        </>
+  const footer = asking ? (
+    <div className="flex w-full flex-wrap items-center gap-3">
+      <p className="min-w-0 flex-1 text-sm">
+        <b>Annullare la prenotazione di {longDay(o.booking!.date)}?</b>
+        <span className="block text-slate-500">Il posto torna libero; l&apos;ordine resta in elenco.</span>
+      </p>
+      <Button variant="secondary" onClick={() => setAsking(false)} disabled={busy}>
+        Indietro
+      </Button>
+      <Button variant="danger" onClick={cancel} disabled={busy}>
+        {busy ? "Annullamento…" : "Annulla prenotazione"}
+      </Button>
+    </div>
+  ) : (
+    <>
+      {o.booking && (
+        <button type="button" onClick={() => setAsking(true)} disabled={busy} className="mr-auto min-h-11 rounded-xl px-3 text-sm font-semibold text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40">
+          Annulla prenotazione
+        </button>
       )}
+      <Button variant="secondary" onClick={onCancel} disabled={busy}>
+        Chiudi
+      </Button>
+      <Button onClick={book} disabled={!pick || busy || pick === o.booking?.date}>
+        {busy ? "Prenotazione…" : pick ? `${o.booking ? "Sposta a" : "Prenota"} ${longDay(pick)}` : o.booking ? "Scegli il nuovo giorno" : "Scegli il giorno"}
+      </Button>
+    </>
+  );
+
+  return (
+    <Dialog
+      size="lg"
+      title={`${o.booking ? "Sposta scarico" : "Prenota scarico"} · ${o.supplier}`}
+      sub={[o.orderNo ? `Ordine ${o.orderNo}` : null, o.store && o.entityCode >= 0 ? o.store : null, o.boxes ? `${num(o.boxes)} colli ordinati` : null, o.expected ? `previsto ${day(o.expected)}` : null]
+        .filter(Boolean)
+        .join(" · ")}
+      onClose={onCancel}
+      footer={footer}
+    >
+      <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_260px]">
+        <Section label="Giorno" right="5 posti al giorno">
+          {!data ? <Loading error={loadError} /> : <BookingCalendar days={data.days} today={data.today} value={pick} current={o.booking?.date} onChange={setPick} />}
+        </Section>
+        <div className="flex flex-col gap-6">
+          {o.booking && (
+            <Section label="Prenotato ora">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 dark:border-emerald-900 dark:bg-emerald-950/40">
+                <div className="font-semibold text-emerald-900 first-letter:uppercase dark:text-emerald-100">{bookingText(o.booking)}</div>
+                <div className="mt-0.5 font-mono text-sm tracking-wider text-emerald-800 dark:text-emerald-300">{o.booking.code}</div>
+              </div>
+            </Section>
+          )}
+          <Section label="Se il fornitore lo dice">
+            <div className="flex flex-col gap-3">
+              <Counter label="Colli" value={colli} onChange={setColli} max={999} />
+              <Counter label="Bancali" value={pallets} onChange={setPallets} max={33} />
+            </div>
+          </Section>
+        </div>
+      </div>
       {error && (
         <div className="mt-4">
           <ErrorNote>{error}</ErrorNote>
         </div>
       )}
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <Button variant="secondary" onClick={onCancel} disabled={busy}>
-          Indietro
-        </Button>
-        {o.booking && (
-          <Button variant="secondary" onClick={cancel} disabled={busy}>
-            Annulla prenotazione
-          </Button>
-        )}
-        <Button onClick={book} disabled={!pick || busy || same}>
-          {busy ? "Prenotazione…" : pick ? `Prenota · ${longDay(pick.date)}, ${HALF_TEXT[pick.slot].toLowerCase()}` : "Prenota"}
-        </Button>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -724,7 +749,7 @@ export function OrderCard({
             </p>
           ))}
         </div>
-        {mode !== "register" && mode !== "book" && (
+        {
           <div className="flex shrink-0 flex-wrap gap-2">
             {items > 0 && (
               <Button variant="secondary" className="min-h-11 px-4" onClick={() => setMode(showLines ? "hidden" : "lines")} aria-expanded={showLines}>
@@ -742,7 +767,7 @@ export function OrderCard({
               </Button>
             )}
           </div>
-        )}
+        }
       </div>
       {showLines && (
         <div className="mt-4 border-t border-slate-200 dark:border-slate-800">
@@ -765,7 +790,11 @@ function AddOrder({ suppliers, onDone, onCancel }: { suppliers: string[]; onDone
   async function save() {
     setBusy(true);
     setError(null);
-    const r = await post("arrivals/manual", { supplier: supplier.trim(), orderNo: orderNo.trim() || undefined, note: note.trim() || undefined });
+    const r = await post("arrivals/manual", {
+      supplier: supplier.trim(),
+      orderNo: orderNo.trim() || undefined,
+      note: note.trim() || undefined,
+    });
     setBusy(false);
     if (!r.ok) return setError(errorText(r));
     onDone(`${supplier.trim()}: ordine aggiunto. Ora puoi prenotare lo scarico o registrare l'arrivo.`);
@@ -774,18 +803,18 @@ function AddOrder({ suppliers, onDone, onCancel }: { suppliers: string[]; onDone
     <Card className="mb-4 border-blue-200 dark:border-blue-900">
       <h2 className="text-lg font-semibold">Aggiungi un ordine</h2>
       <div className="mt-3 grid gap-4 sm:grid-cols-2">
-        <Field label="Fornitore">
-          {(id) => (
-            <>
-              <input id={id} list="arrivi-fornitori" value={supplier} maxLength={120} onChange={(e) => setSupplier(e.target.value)} className={inputClass} autoFocus />
-              <datalist id="arrivi-fornitori">
-                {suppliers.map((s) => (
-                  <option key={s} value={s} />
-                ))}
-              </datalist>
-            </>
-          )}
-        </Field>
+        <div className="flex flex-col gap-1">
+          <span className="text-sm font-medium">Fornitore</span>
+          <Combobox
+            label="Fornitore"
+            value={supplier}
+            onChange={(v) => setSupplier(v.slice(0, 120))}
+            options={suppliers.map((s) => ({ value: s }))}
+            placeholder="Scrivi le prime lettere"
+            addLabel={(t) => `Nuovo fornitore «${t.toUpperCase()}»`}
+            autoFocus
+          />
+        </div>
         <Field label="Numero ordine" hint="facoltativo">
           {(id) => <input id={id} value={orderNo} maxLength={60} onChange={(e) => setOrderNo(e.target.value)} className={inputClass} />}
         </Field>
@@ -871,7 +900,17 @@ export function ArrivalsView() {
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <PageTitle title="Ordini fornitori" sub={`${store.name}${dock.length > 1 ? ` · anche ${dock.filter((d) => d.code !== store.code).map((d) => d.name).join(", ")} (stesso scarico)` : ""}`} />
+        <PageTitle
+          title="Ordini fornitori"
+          sub={`${store.name}${
+            dock.length > 1
+              ? ` · anche ${dock
+                  .filter((d) => d.code !== store.code)
+                  .map((d) => d.name)
+                  .join(", ")} (stesso scarico)`
+              : ""
+          }`}
+        />
         {canRegister && !adding && (
           <Button variant="secondary" className="min-h-11 px-4" onClick={() => setAdding(true)}>
             + Aggiungi ordine
@@ -894,14 +933,7 @@ export function ArrivalsView() {
             Lista
           </button>
         </div>
-        <input
-          type="search"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Cerca fornitore, ordine, articolo, EAN"
-          aria-label="Cerca negli ordini"
-          className={`${inputClass} lg:w-72 lg:flex-none`}
-        />
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cerca fornitore, ordine, articolo, EAN" aria-label="Cerca negli ordini" className={`${inputClass} lg:w-72 lg:flex-none`} />
         {dock.length > 1 && (
           <div role="tablist" aria-label="Negozio" className="inline-flex self-start rounded-lg bg-slate-200 p-1 dark:bg-slate-900">
             <button role="tab" aria-selected={who == null} className={seg(who == null)} onClick={() => setWho(null)}>

@@ -102,9 +102,9 @@ describe.skipIf(!url)("shared dock (SAN FILIPPO + BMS), one booking for one truc
     expect(cal.days).toHaveLength(7);
     expect(cal.from).toBe("2026-11-30");
     const got = cal.bookings.find((x) => x.id === b.id)!;
-    expect(got).toMatchObject({ date: "2026-12-03", slot: "am", store: "BMS", supplier: "COLZANI S.P.A", pallets: 2, parcels: 30 });
+    expect(got).toMatchObject({ date: "2026-12-03", slot: "day", store: "BMS", supplier: "COLZANI S.P.A", pallets: 2, parcels: 30 });
     expect(got.orders.map((o) => o.store).sort()).toEqual(["BMS", "SAN FILIPPO"]);
-    const am = cal.days.find((d) => d.date === "2026-12-03")!.slots.find((x) => x.slot === "am")!;
+    const am = cal.days.find((d) => d.date === "2026-12-03")!.slots.find((x) => x.slot === "day")!;
     expect(am.free).toBe(am.capacity - 1);
     expect((await dockCalendar(db, marlia, 2, "2026-11-30", 7, NOW)).bookings).toHaveLength(0);
     // the week after: not in this week; a bad «from» means today; at most 42 days
