@@ -22,10 +22,13 @@ internal const val NAV_ROOM = K5.NAV_ROOM
 internal fun MainActivity.bottomNav(): View {
     val wrap = FrameLayout(this)
     wrap.clipChildren = false
+    // the rows fade out under the bar: no cut lines between the bar and the edge of the screen
+    wrap.background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(0x00FFFFFF, 0xE6FFFFFF.toInt(), Color.WHITE, Color.WHITE))
     val bar = ui.row()
-    bar.background = ui.bg(0xF7FFFFFF.toInt(), 24)
+    bar.background = ui.bg(Color.WHITE, 24)
     bar.isClickable = true                                     // the bar takes the touches, not the page under it
-    bar.softShadow(ui.dpf(14f), 0x55000000)
+    bar.softShadow(ui.dpf(8f), 0x40000000)
     fun item(icon: Icons.Spec, label: String, on: Boolean, dot: Boolean, onClick: () -> Unit): View {
         val c = ui.col()
         c.gravity = Gravity.CENTER
@@ -63,7 +66,7 @@ internal fun MainActivity.bottomNav(): View {
     wrap.addView(bar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(64), Gravity.BOTTOM).apply {
         leftMargin = ui.dp(12); rightMargin = ui.dp(12); bottomMargin = ui.dp(14)
     })
-    wrap.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(64 + 14 + 30), Gravity.BOTTOM)
+    wrap.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(64 + 14 + 14), Gravity.BOTTOM)
     return wrap
 }
 
@@ -171,11 +174,14 @@ internal fun MainActivity.homeTab(): View {
             if (k > 0) c.addView(View(this).apply { setBackgroundColor(K5.DIV) }, ui.lp(h = ui.dp(1)))
             val r = ui.row()
             r.setPadding(0, ui.dp(14), 0, ui.dp(14))
-            r.addView(v5.logo(o.supplier, 40))
+            val logo = v5.mark(o.supplier, 40)
+            if (logo != null) r.addView(logo)
             val t = ui.col()
-            t.addView(v5.text(if (o.boxes > 0) "${o.boxes} ${colli(o.boxes)}" else o.supplier, 15f, K5.INK, 600).oneLine())
-            t.addView(v5.text(orderName(o), 12.5f, K5.GREY, 500).oneLine())
-            r.addView(t, ui.lp(w = 0, weight = 1f, start = 14))
+            // without a logo the supplier's name is written in full
+            val named = V5.logoRes(o.supplier) != 0 && o.boxes > 0
+            t.addView(v5.text(if (named) "${o.boxes} ${colli(o.boxes)}" else o.supplier, 15f, K5.INK, 600).oneLine())
+            t.addView(v5.text(if (named || o.boxes == 0) orderName(o) else "${o.boxes} ${colli(o.boxes)} · ${orderName(o)}", 12.5f, K5.GREY, 500).oneLine())
+            r.addView(t, ui.lp(w = 0, weight = 1f, start = if (logo != null) 14 else 0))
             r.addView(v5.icon(I5.CHEV, 18, K5.FAINT, 2f), ui.fixed(18, 18, 14))
             r.contentDescription = o.supplier
             c.addView(ui.tap(r, 12) { showOrder(o) }, ui.lp(top = if (k == 0) 6 else 0))
@@ -217,7 +223,8 @@ internal fun storeTitle(s: String): String = if (s.isEmpty()) "Negozio" else if 
 
 /** «Ordine 1715» (the store too when it is not this one: BMS orders at SAN FILIPPO). */
 internal fun MainActivity.orderName(o: AOrder): String = listOfNotNull("Ordine " + (o.orderNo ?: o.orderedOn?.let { "del " + Arrivals.day(it) } ?: ""),
-    if (o.entityCode >= 0 && arrivals?.home?.let { it != o.entityCode } == true) o.store.ifEmpty { null } else null).joinToString(" · ")
+    // «Ordine BMS-0212-363F» already says BMS
+    if (o.entityCode >= 0 && arrivals?.home?.let { it != o.entityCode } == true && o.orderNo?.startsWith(o.store + "-") != true) o.store.ifEmpty { null } else null).joinToString(" · ")
 
 // ---------------------------------------------------------------- Avvisi
 internal class Todo(val icon: Icons.Spec, val color: Int, val title: String, val sub: String, val go: () -> Unit)

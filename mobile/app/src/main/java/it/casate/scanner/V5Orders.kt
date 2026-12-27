@@ -138,8 +138,10 @@ private fun MainActivity.orderRow(o: AOrder, today: String): View {
     val c = ui.col()
     c.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
     val a = ui.row()
-    a.addView(v5.logo(o.supplier, 34))
-    a.addView(View(this), ui.lp(w = 0, h = 1, weight = 1f))
+    if (V5.logoRes(o.supplier) != 0) {
+        a.addView(v5.logo(o.supplier, 34))
+        a.addView(View(this), ui.lp(w = 0, h = 1, weight = 1f))
+    } else a.addView(v5.text(o.supplier, 16f, K5.INK, 700).lines(2), ui.lp(w = 0, weight = 1f).apply { marginEnd = ui.dp(12) })
     if (o.boxes > 0) {
         a.addView(v5.text("${o.boxes}", 16f, K5.INK, 700))
         a.addView(v5.text(" " + colli(o.boxes), 12f, K5.MUT, 500))
@@ -149,17 +151,23 @@ private fun MainActivity.orderRow(o: AOrder, today: String): View {
     val (s, bad) = orderState(o, today)
     b.addView(v5.state(s, bad))
     b.addView(v5.text(orderName(o), 13.5f, K5.MUT, 400).oneLine().apply { gravity = Gravity.END }, ui.lp(w = 0, weight = 1f, start = 12))
-    c.addView(b, ui.lp(top = 10))
+    c.addView(b, ui.lp(top = if (V5.logoRes(o.supplier) != 0) 10 else 4))
     if (o.items.isNotEmpty() || o.lines > 0) {
         val p = ui.row()
-        o.items.filter { it.ean.isNotEmpty() }.take(5).forEachIndexed { k, i ->
+        // only the photos we really have, five at most: no squares with letters between them
+        var shown = 0
+        val n = maxOf(o.lines, o.items.size)
+        val count = v5.text("$n " + if (n == 1) "articolo" else "articoli", 13.5f, K5.MUT, 400)
+        count.layoutParams = ui.lp(w = ui.WRAP)
+        for (i in o.items.filter { it.ean.isNotEmpty() }.take(10)) {
             val f = FrameLayout(this)
             f.background = ui.bg(K5.CARD, 14)
-            f.addView(v5.photo(i.ean, i.name, 40), FrameLayout.LayoutParams(ui.dp(40), ui.dp(40), Gravity.CENTER))
-            p.addView(f, LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)).apply { if (k > 0) marginStart = -ui.dp(8) })
+            f.visibility = View.GONE
+            f.addView(v5.photo(i.ean, i.name, 40) { ok -> if (ok && f.visibility != View.VISIBLE && shown < 5) { shown++; f.visibility = View.VISIBLE; (count.layoutParams as LinearLayout.LayoutParams).marginStart = ui.dp(18) } },
+                FrameLayout.LayoutParams(ui.dp(40), ui.dp(40), Gravity.CENTER))
+            p.addView(f, LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)).apply { marginEnd = -ui.dp(8) })
         }
-        val n = maxOf(o.lines, o.items.size)
-        p.addView(v5.text("$n " + if (n == 1) "articolo" else "articoli", 13.5f, K5.MUT, 400), ui.lp(w = ui.WRAP, start = if (p.childCount > 0) 10 else 0))
+        p.addView(count)
         c.addView(p, ui.lp(top = 10))
     }
     if (o.missing.isNotEmpty()) c.addView(v5.text(mancano(o.missing.size), 13f, K5.AMBER, 600), ui.lp(top = 8))
@@ -362,7 +370,7 @@ internal fun MainActivity.showSuppliers(back: () -> Unit, pick: (String) -> Unit
         val hit = all.filter { k.isEmpty() || Dock.norm(it).contains(k) }.sortedWith(compareBy({ !Dock.norm(it).startsWith(k) }, { it })).take(80)
         if (hit.isNotEmpty()) {
             val g = v5.grp()
-            for (s in hit) g.addView(v5.row(v5.logo(s, 34), s, size = 15f, chevron = false) { pick(s) })
+            for (s in hit) g.addView(v5.row(v5.mark(s, 34), s, size = 15f, chevron = false) { pick(s) })
             list.addView(g, v5.grpLp(12))
         }
         val w = q.trim().uppercase()

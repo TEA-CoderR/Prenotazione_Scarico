@@ -105,7 +105,7 @@ internal fun MainActivity.bmsHome(): View {
         if (v.done.isNotEmpty()) {
             body.addView(v5.sec("Ultimi 7 giorni"))
             val d = v5.grp()
-            for (t in v.done) d.addView(v5.row(v5.logo(t.supplier, 36), t.supplier,
+            for (t in v.done) d.addView(v5.row(v5.mark(t.supplier, 36), t.supplier,
                 listOfNotNull(bmsDay(t.arrivedOn)?.let { "Arrivato $it" }, "${t.lines.size} articoli", "${t.toStores} pz").joinToString(" · "),
                 size = 15f, trail = v5.state("Chiuso")))
             body.addView(d, v5.grpLp())
@@ -118,7 +118,8 @@ internal fun MainActivity.bmsHome(): View {
 private fun MainActivity.orderRow5(t: BSplit): View {
     val r = ui.row(Gravity.TOP)
     r.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
-    r.addView(v5.logo(t.supplier, 36))
+    val logo = v5.mark(t.supplier, 36)
+    if (logo != null) r.addView(logo)
     val c = ui.col()
     val h = ui.row()
     h.addView(v5.text(t.supplier.ifEmpty { "Ordine" }, 15f, K5.INK, 600).oneLine(), ui.lp(w = 0, weight = 1f))
@@ -138,7 +139,7 @@ private fun MainActivity.orderRow5(t: BSplit): View {
     p.addView(v5.text("${t.placedPieces} / ${t.toStores} pz distribuiti", 12f, K5.MUT, 600).oneLine(), ui.lp(w = ui.WRAP, start = 10))
     c.addView(p, ui.lp(top = 8))
     if (!t.note.isNullOrEmpty()) c.addView(v5.text("Nota dell'ufficio: ${t.note}", 12.5f, K5.AMBER, 600).lines(2), ui.lp(top = 6))
-    r.addView(c, ui.lp(w = 0, weight = 1f, start = 14))
+    r.addView(c, ui.lp(w = 0, weight = 1f, start = if (logo != null) 14 else 0))
     r.addView(v5.chev(), ui.fixed(18, 18, 14).apply { topMargin = ui.dp(8) })
     r.contentDescription = t.supplier
     return ui.tap(r, 0) { showBmsOrder(t.id) }

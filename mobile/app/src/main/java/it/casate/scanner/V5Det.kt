@@ -451,7 +451,7 @@ internal fun MainActivity.tasksTab(): View {
                 item(c, l.ean, l.name, fb.notes[l.ean] ?: "Chiesti ${l.boxes}", K5.GREY,
                     v5.text("${l.boxes} → ${got ?: l.boxes}", 15f, if (got != null && got <= 0) K5.RED else K5.AMBER, 800)) { openItem(l.ean) }
             }
-            for (d in fb.deliveries) c.addView(v5.row(v5.logo(d.first, 34), d.first, "Scarico ${d.second}", size = 14.5f))
+            for (d in fb.deliveries) c.addView(v5.row(v5.mark(d.first, 34), d.first, "Scarico ${d.second}", size = 14.5f))
         }
         c.addView(v5.row(null, "Tutti gli articoli della settimana", "Ordinati, sostituiti, non ordinati e perché", size = 15f) { openHistory(prev.week) })
     }

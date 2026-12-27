@@ -116,7 +116,7 @@ internal fun MainActivity.showBookSearch(typed: String = ""): Unit = withArrival
         if (toBook.isNotEmpty()) {
             lists.addView(v5.sec("Da prenotare", "${toBook.size}"))
             val g = v5.grp()
-            for (o in toBook) g.addView(v5.row(v5.logo(o.supplier), o.supplier, orderSub(o),
+            for (o in toBook) g.addView(v5.row(v5.mark(o.supplier), o.supplier, orderSub(o),
                 v5.text(if (o.expected == av.today) "oggi" else if (o.expected == null) "—" else day5(o.expected), 13f, if (o.late) K5.RED else K5.MUT, 600).oneLine()) {
                 showBookDay(o.supplier, listOf(o))
             })
@@ -125,14 +125,14 @@ internal fun MainActivity.showBookSearch(typed: String = ""): Unit = withArrival
         if (booked.isNotEmpty()) {
             lists.addView(v5.sec("Già prenotati", "${booked.size}"))
             val g = v5.grp()
-            for (o in booked) g.addView(v5.row(v5.logo(o.supplier), o.supplier, orderWhen(o, av.today), v5.state("Prenotato"), chevron = false) { showBookDay(o.supplier, listOf(o)) })
+            for (o in booked) g.addView(v5.row(v5.mark(o.supplier), o.supplier, orderWhen(o, av.today), v5.state("Prenotato"), chevron = false) { showBookDay(o.supplier, listOf(o)) })
             lists.addView(g, v5.grpLp())
         }
         val other = otherNames(av, q)
         if (other.isNotEmpty()) {
             lists.addView(v5.sec("Senza ordine in elenco"))
             val g = v5.grp()
-            for ((n, add) in other) g.addView(v5.row(if (add) v5.icon(I5.PLUS, 22, K5.BLUE, 2.2f) else v5.logo(n), if (add) "Nuovo fornitore «$n»" else n, null, size = if (add) 15f else 16f) { showBook(av, n, null) })
+            for ((n, add) in other) g.addView(v5.row(if (add) v5.icon(I5.PLUS, 22, K5.BLUE, 2.2f) else v5.mark(n), if (add) "Nuovo fornitore «$n»" else n, null, size = if (add) 15f else 16f) { showBook(av, n, null) })
             lists.addView(g, v5.grpLp())
         }
         if (lists.childCount == 0) lists.addView(v5.empty("Nessun ordine da prenotare"))
@@ -401,7 +401,8 @@ internal fun MainActivity.showReceivePick(): Unit = withArrivals { av ->
             for (o in open) {
                 val (s, bad) = orderState(o, av.today)
                 // our own logo says who it is; without one the name is written
-                g.addView(v5.row(v5.logo(o.supplier, 34), orderName(o), s, size = 15f, subColor = if (bad) K5.RED else K5.GREY) { showReceive(o, autoCamera = true) }
+                val logo = V5.logoRes(o.supplier) != 0
+                g.addView(v5.row(v5.mark(o.supplier, 34), if (logo) orderName(o) else o.supplier, if (logo) s else orderName(o) + " · " + s, size = 15f, subColor = if (bad) K5.RED else K5.GREY) { showReceive(o, autoCamera = true) }
                     .apply { contentDescription = o.supplier })
             }
             list.addView(g, v5.grpLp(14))
@@ -410,7 +411,7 @@ internal fun MainActivity.showReceivePick(): Unit = withArrivals { av ->
         if (other.isNotEmpty()) {
             list.addView(v5.sec("Senza ordine in elenco"))
             val g = v5.grp()
-            for ((n, add) in other) g.addView(v5.row(if (add) v5.icon(I5.PLUS, 22, K5.BLUE, 2.2f) else v5.logo(n, 34), if (add) "Nuovo fornitore «$n»" else n, null, size = 15f) { receiveUnknown(n) })
+            for ((n, add) in other) g.addView(v5.row(if (add) v5.icon(I5.PLUS, 22, K5.BLUE, 2.2f) else v5.mark(n, 34), if (add) "Nuovo fornitore «$n»" else n, null, size = 15f) { receiveUnknown(n) })
             list.addView(g, v5.grpLp())
         }
         if (list.childCount == 0) list.addView(v5.empty("Nessun ordine in arrivo"))

@@ -177,6 +177,17 @@ internal class V5(private val a: MainActivity) {
             }.getOrDefault(if (w >= 600) Typeface.DEFAULT_BOLD else Typeface.DEFAULT)
         }
 
+        /** The name in the logo's place: whole words on one or two lines, small enough to fit, without «S.P.A.» and the like. */
+        fun logoName(supplier: String): Pair<String, Float> {
+            val words = supplier.uppercase().replace(COMPANY, " ").trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.ifEmpty { listOf(supplier) }
+            val one = words.first()
+            val two = words.drop(1).firstOrNull { it.length > 1 && it != "&" && it != "E" }.orEmpty()
+            val short = if (one.length + two.length <= 7 && two.isNotEmpty()) "$one $two" else if (two.isNotEmpty()) "$one\n$two" else one
+            val longest = short.split('\n').maxOf { it.length }
+            return short to when { longest <= 8 -> 10f; longest <= 10 -> 9f; longest <= 12 -> 7.5f; else -> 6.5f }
+        }
+        private val COMPANY = Regex("\\b(S\\.?\\s?P\\.?\\s?A|S\\.?\\s?R\\.?\\s?L\\.?\\s?S?|S\\.?\\s?N\\.?\\s?C|S\\.?\\s?A\\.?\\s?S)\\b\\.?")
+
         /** The suppliers' own logos we have (from their scheda); the others show their name. */
         fun logoRes(supplier: String): Int {
             val s = supplier.uppercase()
@@ -313,6 +324,9 @@ internal class V5(private val a: MainActivity) {
         return r
     }
 
+    /** What a row of an order starts with: the supplier's logo; none = nothing, its name is written in full in the row. */
+    fun mark(supplier: String, size: Int = 44): View? = if (logoRes(supplier) != 0) logo(supplier, size) else null
+
     /** The supplier's logo on white, or its name when we have none. */
     fun logo(supplier: String, size: Int = 44): View {
         val f = FrameLayout(a)
@@ -321,25 +335,31 @@ internal class V5(private val a: MainActivity) {
         val id = logoRes(supplier)
         if (id != 0) f.addView(ImageView(a).apply { scaleType = ImageView.ScaleType.FIT_CENTER; setImageResource(id) },
             FrameLayout.LayoutParams(dp(w) * 88 / 100, dp(size) * 72 / 100, Gravity.CENTER))
-        else f.addView(text(supplier, 10f, K5.INK, 800).oneLine().apply { gravity = Gravity.CENTER; maxWidth = dp(w) * 9 / 10 },
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        else {
+            val (name, letters) = logoName(supplier)
+            f.addView(text(name, letters, K5.INK, 800).lines(2).apply { gravity = Gravity.CENTER; maxWidth = dp(w) * 94 / 100 },
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        }
         f.layoutParams = LinearLayout.LayoutParams(dp(w), dp(size))
         return f
     }
 
     /** The product's photo on white (its first letters until it is there). */
-    fun photo(ean: String, name: String, size: Int = 56, radius: Int = 12, zoom: Boolean = false): View {
+    fun photo(ean: String, name: String, size: Int = 56, radius: Int = 12, zoom: Boolean = false, onShown: ((Boolean) -> Unit)? = null): View {
         val f = FrameLayout(a)
         f.background = ui.bg(Color.WHITE, radius)
         f.outlineProvider = ViewOutlineProvider.BACKGROUND
         f.clipToOutline = true
         val letters = name.split(' ', '.', '-').filter { it.isNotEmpty() && it[0].isLetter() }.take(2).joinToString("") { it.take(1) }.uppercase()
-        f.addView(text(letters, if (size >= 48) 15f else 11f, K5.FAINT, 700), FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        // an item we only know the code of: a box, not an empty square
+        if (letters.isEmpty()) f.addView(icon(I5.BOX, size * 2 / 5, K5.FAINT, 1.8f), FrameLayout.LayoutParams(dp(size * 2 / 5), dp(size * 2 / 5), Gravity.CENTER))
+        else f.addView(text(letters, if (size >= 48) 15f else 11f, K5.FAINT, 700), FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         val img = ImageView(a).apply { scaleType = ImageView.ScaleType.FIT_CENTER; setBackgroundColor(Color.WHITE); visibility = View.GONE; val p = dp(if (size >= 48) 4 else 2); setPadding(p, p, p, p) }
         f.addView(img, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         f.layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
         if (ean.isNotEmpty()) ui.images?.into(img, ean, dp(size)) { ok ->
             img.visibility = if (ok) View.VISIBLE else View.GONE
+            onShown?.invoke(ok)
             if (ok && zoom) { f.isClickable = true; f.contentDescription = "Foto di $name"; f.setOnClickListener { ui.zoom(ean, name) } }
         }
         return f
@@ -457,7 +477,23 @@ internal class V5(private val a: MainActivity) {
             ui.tap(c, 99, k == on) { onPick(k) }
             r.addView(c, LinearLayout.LayoutParams(ui.WRAP, dp(34)).apply { if (k > 0) marginStart = dp(8) })
         }
-        return android.widget.HorizontalScrollView(a).apply { isHorizontalScrollBarEnabled = false; addView(r); if (keep != null) keep(keep) }
+        val h = android.widget.HorizontalScrollView(a)
+        h.isHorizontalScrollBarEnabled = false
+        h.addView(r)
+        if (keep != null) h.keep(keep)
+        // a little too long for the screen: the chips come closer; still too long: the chosen one is always seen whole
+        val room = dp(Scale5.WIDTH.toInt())
+        r.measure(0, 0)
+        if (r.measuredWidth > room) for (k in 0 until r.childCount) r.getChildAt(k).apply {
+            setPadding(dp(10), 0, dp(10), 0)
+            if (k > 0) (layoutParams as LinearLayout.LayoutParams).marginStart = dp(6)
+        }
+        h.post {
+            val c = r.getChildAt(on) ?: return@post
+            if (c.right + dp(16) > h.scrollX + h.width) h.scrollTo(c.right + dp(16) - h.width, 0)
+            else if (c.left - dp(16) < h.scrollX) h.scrollTo(maxOf(0, c.left - dp(16)), 0)
+        }
+        return h
     }
 
     /** Two or three choices in one grey bar, the chosen one white. */
@@ -645,6 +681,6 @@ internal fun TextView.px(size: Float) = setTextSize(android.util.TypedValue.COMP
 /** Soft shadow of the design (0 8 30 at 12 %): Android's own, lighter. */
 internal fun View.softShadow(dpUp: Float, color: Int = 0x66000000) {
     elevation = dpUp
-    if (Build.VERSION.SDK_INT >= 28) { outlineSpotShadowColor = color; outlineAmbientShadowColor = 0x33000000 }
+    if (Build.VERSION.SDK_INT >= 28) { outlineSpotShadowColor = color; outlineAmbientShadowColor = 0x1A000000 }
 }
 

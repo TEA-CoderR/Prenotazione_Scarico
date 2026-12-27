@@ -64,7 +64,7 @@ internal fun MainActivity.requestsTab(): View {
         Requests.Filter.ALL -> "Nessuna richiesta\nTocca «Nuova domanda» per chiedere di un articolo che non si può ordinare"
     })) else {
         val g = find.group(v5.grp())
-        for (r in rows) g.addView(find.row(requestRow5(r), r.name, r.ean, Requests.title(r), r.answer))
+        for (r in rows) g.addView(find.row(requestRow5(r), r.name.ifEmpty { catalog?.judge(r.ean)?.item?.name.orEmpty() }, r.ean, Requests.title(r), r.answer))
         body.addView(g, v5.grpLp(12))
         body.addView(find.extra(v5.note("Ultimi 90 giorni · tutti gli scanner del negozio")))
     }
@@ -76,12 +76,14 @@ internal fun MainActivity.requestsTab(): View {
 /** One request: photo · name · when · what the office said (or what we asked) · state · blue dot = not read yet. */
 private fun MainActivity.requestRow5(r: ProductRequest): View {
     val look = Requests.toLook(r)
+    // asked before the item had a name: today's catalogue may know it
+    val name = r.name.ifEmpty { catalog?.judge(r.ean)?.item?.name.orEmpty() }
     val row = ui.row()
     row.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
-    row.addView(v5.photo(r.ean, r.name, 48))
+    row.addView(v5.photo(r.ean, name, 48))
     val c = ui.col()
     val top = ui.row()
-    top.addView(v5.text(r.name.ifEmpty { r.ean }, 16f, K5.INK, if (look) 700 else 600).oneLine(), ui.lp(w = 0, weight = 1f))
+    top.addView(v5.text(name.ifEmpty { r.ean }, 16f, K5.INK, if (look) 700 else 600).oneLine(), ui.lp(w = 0, weight = 1f))
     val answered = r.status != "open" && r.answer.isNotEmpty()
     top.addView(v5.text(when5(if (!answered) r.createdAt else if (r.handledAt > 0) r.handledAt else r.updatedAt), 12.5f, if (look) K5.BLUE else K5.FAINT, 500).oneLine(), ui.lp(w = ui.WRAP, start = 8))
     c.addView(top)
@@ -99,7 +101,7 @@ private fun MainActivity.requestRow5(r: ProductRequest): View {
     c.addView(v5.text(state, 12.5f, color, if (color == K5.GREY) 500 else 600).oneLine(), ui.lp(top = 5))
     row.addView(c, ui.lp(w = 0, weight = 1f, start = 14))
     if (look) row.addView(View(this).apply { background = ui.circle(K5.BLUE) }, ui.fixed(10, 10, 14))
-    row.contentDescription = r.name
+    row.contentDescription = name.ifEmpty { r.ean }
     return ui.tap(row, 0) { openThread(r) }
 }
 
