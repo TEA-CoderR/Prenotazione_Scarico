@@ -616,7 +616,7 @@ export async function cancelTransfers(db: Db, store: number, raw: unknown, by: s
     const todo = rows.filter((t) => t.state !== "cancelled");
     for (const t of todo) {
       if (t.origin !== "scanner") throw new BookingError("CONFLICT", "Questo trasferimento è dell'ufficio acquisti: lo annulla l'ufficio");
-      if (!cancellable(t)) throw new BookingError("CONFLICT", `Il negozio ${t.toCode} ha già il DDT o la merce: non si può più annullare`);
+      if (!cancellable(t)) throw new BookingError("CONFLICT", `${placeName(t.toCode)} ha già il DDT o la merce: non si può più annullare`);
     }
     for (const g of new Set(todo.map((t) => groupOf(t.extId)))) {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"edit:" + g}))`);
@@ -775,8 +775,14 @@ export async function transfersDdtFile(db: Db, store: number, ids: number[], now
 
 // ------------------------------------------------------------------ «Nuovo trasferimento» (made on the store's scanner)
 
-/** The stores a store can send to (the five shops; never itself, never the warehouse). */
-export const SHOPS = [1, 2, 3, 4, 5];
+/** The BMS warehouse. */
+const BMS = 0;
+/**
+ * Where a store can send to (never itself): the five shops and, last, the BMS warehouse to keep the goods there
+ * (2026-12-27, the office: «sometimes it is not for another store but goes to BMS to be stored»).
+ */
+export const TARGETS = [1, 2, 3, 4, 5, BMS];
+const placeName = (code: number) => (code === BMS ? "Il BMS" : `Il negozio ${code}`);
 export const MAX_DRAFT_LINES = 400;
 /** Thrown-away drafts can be restored for so many days. */
 export const DRAFT_KEEP_DAYS = 7;
@@ -787,7 +793,7 @@ export const MADE_DAYS = 30;
 type ScannerDevice = Device & { id?: number };
 type DraftRow = typeof storeTransferDraft.$inferSelect;
 
-const allocSchema = z.record(z.string().regex(/^[1-5]$/), z.number().int().min(0).max(MAX_LINE_QTY));
+const allocSchema = z.record(z.string().regex(/^[0-5]$/), z.number().int().min(0).max(MAX_LINE_QTY));
 const draftId = z.coerce.number().int().positive();
 const draftLineSchema = z
   .object({
@@ -854,7 +860,7 @@ function lockedWhy(group: Row[]): string | null {
   const live = group.filter((t) => t.state !== "cancelled");
   if (!live.length) return "Questo trasferimento è annullato";
   const done = live.find((t) => t.received || t.state === "closed" || t.status === "received" || t.status === "shipped" || t.ddt);
-  if (done) return `Il negozio ${done.toCode} ha già il DDT o la merce: fai un trasferimento nuovo`;
+  if (done) return `${placeName(done.toCode)} ha già il DDT o la merce: fai un trasferimento nuovo`;
   return null;
 }
 
@@ -877,7 +883,7 @@ const draftSummary = (d: DraftRow, device: ScannerDevice) => ({
   edits: d.edits,
   articles: d.lines.length,
   pieces: d.lines.reduce((n, l) => n + Object.values(l.alloc).reduce((a, b) => a + b, 0), 0),
-  stores: SHOPS.filter((s) => d.lines.some((l) => (l.alloc[String(s)] ?? 0) > 0)),
+  stores: TARGETS.filter((s) => d.lines.some((l) => (l.alloc[String(s)] ?? 0) > 0)),
   updatedBy: d.updatedBy,
   updatedAt: d.updatedAt.toISOString(),
   deletedAt: d.deletedAt?.toISOString() ?? null,
@@ -1013,6 +1019,8 @@ export async function transferDraft(db: Db, device: ScannerDevice, id?: number) 
     updatedAt: d?.updatedAt?.toISOString() ?? null,
     /** the registration this draft changes («Modifica»): «Aggiorna» rewrites those same transfers */
     editing,
+    /** this store can send to the BMS warehouse too: the scanner shows its stepper only when the platform says so */
+    bms: code !== BMS,
     /** scanners before 2026-12-13 read this to offer «Continua»: nothing (they use «I miei trasferimenti» now) */
     last: null,
   };
@@ -1051,6 +1059,9 @@ export async function setDraftLine(db: Db, device: ScannerDevice, raw: unknown, 
     if (at >= 0 && l.at && (d.lines[at].at ?? 0) > l.at) return { lines: d.lines.length, draft: d.id, older: true };
     const line: TransferDraftLine = { ean: l.ean, code: l.code, name: l.name, dept: l.dept, alloc, by: l.by, at: l.at ?? now.getTime() };
     const empty = !Object.keys(alloc).length;
+    // a scanner that does not know BMS yet (2026-12-27) changes a product of a shared draft: what goes to BMS stays
+    const toBms = at >= 0 ? (d.lines[at].alloc[String(BMS)] ?? 0) : 0;
+    if (!empty && toBms > 0 && !(String(BMS) in l.alloc)) line.alloc = { ...alloc, [String(BMS)]: toBms };
     // a correction keeps the product's place in the list
     const lines = at < 0 ? (empty ? d.lines : [...d.lines, line]) : empty ? d.lines.filter((_, i) => i !== at) : d.lines.map((x, i) => (i === at ? line : x));
     if (lines.length > MAX_DRAFT_LINES) throw new BookingError("VALIDATION", `Al massimo ${MAX_DRAFT_LINES} articoli in un trasferimento`);
@@ -1192,7 +1203,7 @@ export async function submitDraft(db: Db, device: ScannerDevice, raw: unknown, n
       (eans.length ? await tx.select().from(productInfo).where(inArray(productInfo.ean, eans)) : []).map((p) => [p.ean, p]),
     );
     const out: { id: number; to: number }[] = [];
-    for (const to of SHOPS) {
+    for (const to of TARGETS) {
       if (to === code) continue;
       const rows: TransferLine[] = [];
       for (const l of lines) {
