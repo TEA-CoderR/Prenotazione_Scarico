@@ -592,10 +592,10 @@ internal class V5(private val a: MainActivity) {
             b.addView(twoButtons(cancel, { s.dialog.cancel() }, ok, color) { s.close(); onOk() }, ui.lp(top = 18))
         }
 
-    fun twoButtons(left: String, onLeft: () -> Unit, right: String, color: Int = K5.BLUE, onRight: () -> Unit): View {
+    fun twoButtons(left: String, onLeft: () -> Unit, right: String, color: Int = K5.BLUE, icon: Icons.Spec? = null, onRight: () -> Unit): View {
         val r = ui.row()
         r.addView(btn(left, K5.CARD) { onLeft() }, ui.lp(w = 0, h = dp(52), weight = 1f))
-        r.addView(btn(right, color) { onRight() }, ui.lp(w = 0, h = dp(52), weight = 1.3f, start = 10))
+        r.addView(btn(right, color, icon) { onRight() }, ui.lp(w = 0, h = dp(52), weight = 1.3f, start = 10))
         return r
     }
 
