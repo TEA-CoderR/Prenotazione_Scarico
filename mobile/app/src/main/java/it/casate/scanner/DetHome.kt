@@ -33,22 +33,3 @@ internal fun MainActivity.roundBack(desc: String = "Indietro", onClick: () -> Un
     ui.tap(b, 20) { onClick() }
     return b
 }
-
-/** The round search button of the pages (white, magnifier), like the one of the lists. */
-internal fun MainActivity.searchButton(desc: String, onClick: () -> Unit): View {
-    val f = FrameLayout(this)
-    f.background = ui.bg(C.CARD, 999, C.LINE2)
-    f.elevation = ui.dpf(6f)
-    f.contentDescription = desc
-    f.addView(ui.icon(Icons.SEARCH, C.INK, 20, 2.2f), FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER))
-    return ui.tap(f, 999) { onClick() }
-}
-
-/** Section title with a muted count on the right (design: «Prima di inviare · 3 cose»). */
-internal fun MainActivity.sectionHead(title: String, right: String): View {
-    val r = ui.row(Gravity.BOTTOM)
-    r.setPadding(ui.dp(2), 0, ui.dp(2), 0)
-    r.addView(ui.text(title, 18f, C.INK, ui.bold), ui.lp(w = 0, weight = 1f))
-    if (right.isNotEmpty()) r.addView(ui.text(right, 13f, C.MUTED))
-    return r
-}

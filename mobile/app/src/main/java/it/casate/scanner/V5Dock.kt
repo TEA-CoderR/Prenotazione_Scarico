@@ -273,9 +273,9 @@ private fun MainActivity.showBook(av: ArrivalsView, supplier: String, o: AOrder?
         fun small(label: String, max: Int, get: () -> Int, set: (Int) -> Unit, start: Int) {
             val c = ui.row()
             c.background = ui.bg(K5.CARD, 14)
-            c.setPadding(ui.dp(12), ui.dp(6), ui.dp(6), ui.dp(6))
+            c.setPadding(ui.dp(10), ui.dp(6), ui.dp(4), ui.dp(6))
             c.addView(v5.text(label, 13f, K5.MUT, 600).oneLine(), ui.lp(w = 0, weight = 1f))
-            c.addView(v5.keys(get(), max, 32, 18f, 34, Color.WHITE) { set(it) })
+            c.addView(v5.keys(get(), max, 32, 18f, 28, Color.WHITE) { set(it) })
             two.addView(c, ui.lp(w = 0, weight = 1f, start = start))
         }
         small("Bancali", 33, { pallets }, { pallets = it }, 0)

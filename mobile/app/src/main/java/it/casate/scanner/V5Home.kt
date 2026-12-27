@@ -17,8 +17,6 @@ import java.util.Locale
 
 /** Room the floating bar takes at the bottom of a page. */
 internal const val NAV_ROOM = K5.NAV_ROOM
-/** Pages not redone yet add this over their last row. */
-internal const val NAV_RAISE = 78
 
 /** Bottom bar: Oggi · Acquisti · [scan] · Ordini · Ufficio, white, floating over the page (BMS: Oggi · [scan] · Negozi). */
 internal fun MainActivity.bottomNav(): View {

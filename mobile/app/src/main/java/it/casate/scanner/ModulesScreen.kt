@@ -10,24 +10,6 @@ import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/**
- * The module shell of the new look (design «CASA&TE 门店 App · 新界面设计», 2026-12-07):
- *
- *   Oggi (home) = one tile per module + «Da fare» from every module
- *   Modules: DETERSIVI (the weekly list: the old home, ScanTab) · Ordini e arrivi · Trasferimenti ·
- *            Altri fornitori (later)
- *   Bottom bar on the top-level pages: Oggi · Scansiona · Ufficio
- *
- * A module's colour is only on its icon and name, never used for a state (green = ok, amber = look, red = bad).
- */
-internal enum class Module(val title: String, val icon: Icons.Spec, val fg: Int, val bg: Int) {
-    DET("DETERSIVI", Icons.BOTTLE, C.BLUE_INK, C.BLUE_SOFT),
-    ORD("ORDINI E ARRIVI", Icons.TRUCK, C.TEAL, C.TEAL_SOFT),
-    TRA("TRASFERIMENTI", Icons.SWAP, C.VIOLET_INK, C.VIOLET_SOFT),
-    FOR("ALTRI FORNITORI", Icons.STORE, C.BROWN, C.BROWN_SOFT),
-    UFF("UFFICIO ACQUISTI", Icons.CHAT, C.SLATE, C.SLATE_SOFT),
-}
-
 /** «Ordini e arrivi» is not ready for the stores yet (2026-12-10, the office; 2026-12-19 still off): shown as «In arrivo a breve»
  *  like «Altri fornitori», nothing is downloaded. Only the TEST app («CASA&TE Test», never in the stores) shows the module as built,
  *  so its screenshots can be checked (MainActivity.onCreate sets it from isTest). */
@@ -55,29 +37,6 @@ internal fun MainActivity.loadArrivals(force: Boolean = false) {
             if ((tab == MainActivity.Tab.HOME || tab == MainActivity.Tab.ORDERS) && !fullScreen && !sheet.isOpen && !typing) render()
         }
     }
-}
-
-// ---------------------------------------------------------------- pieces
-private fun MainActivity.moduleBadge(m: Module, size: Int = 40, icon: Int = 22): View =
-    ui.iconBadge(m.icon, m.bg, m.fg, size, icon, 2.2f).also { (it.background as? android.graphics.drawable.GradientDrawable)?.apply { shape = android.graphics.drawable.GradientDrawable.RECTANGLE; cornerRadius = ui.dpf(size * 0.32f) } }
-
-/** Light header of a module page: back to Oggi · module icon and name · big title · a line. */
-internal fun MainActivity.moduleHead(m: Module, title: String, sub: String?, onBack: (() -> Unit)? = { go(MainActivity.Tab.HOME) }): View {
-    val c = ui.col()
-    c.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(6))
-    val r = ui.row()
-    val back = FrameLayout(this)
-    back.background = ui.bg(C.CARD, 999, C.LINE)
-    back.addView(ui.icon(Icons.BACK, C.INK, 20, 2.4f), FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER))
-    back.contentDescription = "Indietro"
-    ui.tap(back, 999) { onBack?.invoke() }
-    if (onBack != null) r.addView(back, ui.fixed(40, 40))
-    r.addView(moduleBadge(m, 28, 16), ui.fixed(28, 28, if (onBack != null) 10 else 0))
-    r.addView(ui.text(m.title, 12f, m.fg, ui.bold).apply { letterSpacing = 0.08f }.oneLine(), ui.lp(w = 0, weight = 1f, start = 8))
-    c.addView(r)
-    c.addView(ui.text(title, 28f, C.INK, ui.bold).oneLine(), ui.lp(top = 14))
-    if (!sub.isNullOrEmpty()) c.addView(ui.text(sub, 14f, C.MUTED).lines(2), ui.lp(top = 4))
-    return c
 }
 
 // ---------------------------------------------------------------- Altri fornitori (later)

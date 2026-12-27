@@ -249,7 +249,7 @@ internal class V5(private val a: MainActivity) {
         r.addView(ib(I5.BACK, "Indietro", 24) { onBack() })
         val t = ui.col()
         t.addView(text(title, 18f, K5.INK, 700).oneLine())
-        if (!sub.isNullOrEmpty()) t.addView(text(sub, 13f, K5.GREY, 500).oneLine())
+        if (!sub.isNullOrEmpty()) t.addView(text(sub, 13f, K5.GREY, 500).lines(2))
         r.addView(t, ui.lp(w = 0, weight = 1f, start = 6))
         if (right != null) r.addView(right, (right.layoutParams as? LinearLayout.LayoutParams ?: ui.lp(w = ui.WRAP)).apply { if (marginStart == 0) marginStart = dp(6) })
         return r

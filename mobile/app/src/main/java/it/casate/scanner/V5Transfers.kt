@@ -153,7 +153,7 @@ private fun MainActivity.fillTransfers(box: LinearLayout, v: TransferView, made:
     val toDo = v5.grp()
     fun add(g: Grp, icon: Icons.Spec, title: String, sub: String, color: Int = K5.MUT, trail: View? = null, tint: Int = K5.BLUE, on: () -> Unit) {
         val hot = color != K5.MUT
-        g.addView(v5.row(v5.icon(icon, 24, tint), title, sub, trail, size = 15.5f, subColor = color, subWeight = if (hot) 600 else 400, onClick = on))
+        g.addView(v5.row(v5.icon(icon, 24, tint), title, sub, trail, size = 15.5f, subColor = color, subWeight = if (hot) 600 else 400, titleLines = 2, onClick = on))
     }
     for (t in v.out.filter { it.status == "approved" }) {
         val d = PickDraft.load(api.pickDraft(t.id), t)
@@ -315,7 +315,7 @@ internal fun MainActivity.showNewTransfer() {
             val got = per[s]
             val c = ui.col()
             c.gravity = Gravity.CENTER_HORIZONTAL
-            c.addView(v5.text(Transfers.store(s), if (NewTransfer.SHOPS.size - 1 > 4) 10f else 11.5f, if (got != null) v5.storeColor(NewTransfer.short(s)).first else 0xFFA0A6B1.toInt(), 800).oneLine(), ui.lp(w = ui.WRAP))
+            c.addView(v5.text(Transfers.store(s), if (NewTransfer.SHOPS.size - 1 > 4 || resources.configuration.screenWidthDp < 380) 10f else 11.5f, if (got != null) v5.storeColor(NewTransfer.short(s)).first else 0xFFA0A6B1.toInt(), 800).oneLine(), ui.lp(w = ui.WRAP))
             c.addView(v5.text(got?.third?.toString() ?: "—", 22f, if (got != null) K5.INK else K5.CHEV, 800), ui.lp(w = ui.WRAP, top = 4))
             c.addView(v5.text(if (got != null) "pz · ${got.second} art." else "niente", 11.5f, K5.GREY, 500).oneLine(), ui.lp(w = ui.WRAP))
             shops.addView(c, ui.lp(w = 0, weight = 1f))

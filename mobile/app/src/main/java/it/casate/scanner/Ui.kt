@@ -285,18 +285,6 @@ class Ui(private val a: Activity) {
         return f
     }
 
-    /** Square with the item's first letters (there are no product photos on the device). */
-    fun initials(name: String, fg: Int, fill: Int = C.CARD, size: Int = 60): View {
-        val letters = name.split(' ', '.', '-').filter { it.isNotEmpty() && it[0].isLetter() }.take(2)
-            .joinToString("") { it.take(1) }.uppercase().ifEmpty { "?" }
-        val t = text(letters, 18f, fg, bold).apply {
-            gravity = Gravity.CENTER
-            background = bg(fill, 14, if (fill == C.CARD) C.LINE else 0)
-        }
-        t.layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
-        return t
-    }
-
     /** One small stat tile: label over a number. */
     fun tile(label: String, value: String, unit: String = "", fill: Int = C.CARD, line: Int = C.LINE, fg: Int = C.INK, labelFg: Int = C.MUTED): View {
         val c = col()

@@ -54,17 +54,6 @@ private fun MainActivity.addVol(v: VolantinoInfo, r: Volantino.Row, boxes: Int, 
     if (!quiet) toast("In lista: ${line.name.take(30)} · ${line.boxes} ${colli(line.boxes)}")
 }
 
-/** A department chip: name + number (selected = dark, like the filters of «Ordini passati»). */
-internal fun MainActivity.catChip(label: String, n: Int, on: Boolean, onClick: () -> Unit): View {
-    val r = ui.row()
-    r.minimumHeight = ui.dp(36)
-    r.background = if (on) ui.bg(C.INK, 999) else ui.bg(C.CARD, 999, C.LINE2)
-    r.setPadding(ui.dp(12), 0, ui.dp(10), 0)
-    r.addView(ui.text(label, 13f, if (on) Color.WHITE else C.INK, if (on) ui.bold else ui.medium).oneLine())
-    r.addView(ui.num("$n", 12f, if (on) 0xFFC9D3E8.toInt() else C.FAINT), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
-    return ui.tap(r, 999) { r.haptic(); onClick() }
-}
-
 /** The VOLANTINO page: what is still to prepare (suggested boxes, «Aggiungi»), what is covered, what is in the list. */
 internal fun MainActivity.volantinoTab(): View {
     val v = catalog?.volantino

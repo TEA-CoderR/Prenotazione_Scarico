@@ -1,11 +1,9 @@
 package it.casate.scanner
 
-import android.graphics.Color
 import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 
 /**
  * «Novità e guida»: after an update the store sees, once, what changed and how to use it — a picture of the real
@@ -44,7 +42,23 @@ object Guide {
         "Scrivi il nome o le ultime cifre del codice, poi tocca l'articolo.",
         "Si apre come dopo una lettura: scegli quanti pezzi dare a ogni negozio. Il tasto giallo funziona sempre."))
 
+    // 2026-12-27: the new look of every page (not of the scan results)
+    private val LOOK = Page("guide_look_oggi", "Nuovo aspetto", listOf(
+        "Le funzioni sono le stesse, le pagine sono più chiare. La scheda che si apre quando scansioni non cambia.",
+        "In alto i moduli: Detersivi, Trasferimenti, Fornitori, Ordini. Il numero dice quante cose ci sono da fare.",
+        "La campanella: tutto quello che è da fare. Tocca il nome del negozio per il menu dello scanner."))
+    private val LOOK_OFFICE = Page("guide_look_ufficio", "Ufficio", listOf(
+        "Il punto blu: una risposta dell'ufficio non ancora letta.",
+        "«Nuova domanda»: scansiona o cerca un articolo che non si può ordinare e scrivi all'ufficio."))
+    private val LOOK_BMS = Page("guide_look_bms", "Nuovo aspetto", listOf(
+        "Le funzioni sono le stesse. La scheda che si apre quando scansioni non cambia.",
+        "Ogni ordine mostra i negozi e quanti pezzi sono già distribuiti.",
+        "Dentro un ordine: verde ✓ = già messo. La lente in basso cerca anche con le ultime cifre del codice."))
+
     val RELEASES = listOf(
+        Release("2026-12-27-aspetto", "Nuovo aspetto", listOf(LOOK, LOOK_OFFICE)),
+        Release("2026-12-27-bms-aspetto", "Nuovo aspetto", listOf(LOOK_BMS), bms = true),
+        Release("2026-12-27-gestione-aspetto", "Nuovo aspetto", listOf(LOOK, LOOK_OFFICE, LOOK_BMS), manager = true),
         Release("2026-12-23-cerca-trasf", "Trasferimenti: cerca un articolo", listOf(NEWTR_SEARCH)),
         Release("2026-12-23-bms-cerca-trasf", "Trasferimenti: cerca un articolo", listOf(NEWTR_SEARCH), bms = true),
         Release("2026-12-23-gestione-cerca-trasf", "Trasferimenti: cerca un articolo", listOf(NEWTR_SEARCH), manager = true),
@@ -274,56 +288,40 @@ internal fun MainActivity.guideNow() = if (isManager) Guide.latestManager else i
 internal fun MainActivity.showGuide(r: Guide.Release, start: Int = 0) {
     val i = start.coerceIn(0, r.pages.size - 1)
     val pg = r.pages[i]
-    val root = ui.col()
-    root.setBackgroundColor(C.CANVAS)
-    root.addView(header("Novità · " + r.title, "${i + 1} di ${r.pages.size} · ${pg.title}", C.YELLOW) {
-        api.guideSeen = r.id; pageBack = null; render()
-    })
-
+    val leave = { api.guideSeen = r.id; pageBack = null; render() }
     val body = ui.col()
-    body.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
     // the picture of the screen (as big as it fits)
     val img = ImageView(this).apply {
         val id = resources.getIdentifier(pg.image, "drawable", packageName)
         if (id != 0) setImageResource(id)
         scaleType = ImageView.ScaleType.FIT_CENTER
         adjustViewBounds = true
-        background = ui.bg(C.CARD, 18, C.LINE)
-        setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6))
+        background = ui.bg(K5.CARD, 18)
+        setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8))
         contentDescription = pg.title
     }
-    val h = (resources.displayMetrics.heightPixels * 0.48).toInt()
-    body.addView(img, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, h))
-    body.addView(ui.text(pg.title, 19f, C.INK, ui.bold), ui.lp(top = 14))
+    body.addView(img, v5.grpLp(8).apply { height = (resources.displayMetrics.heightPixels * 0.48).toInt() })
+    val text = ui.col()
+    text.setPadding(ui.dp(20), ui.dp(16), ui.dp(20), ui.dp(12))
+    text.addView(v5.text(pg.title, 20f, K5.INK, 800))
     for ((n, t) in pg.points.withIndex()) {
         val row = ui.row(Gravity.TOP)
-        val dot = ui.text("${n + 1}", 13f, C.INK, ui.bold).apply {
-            gravity = Gravity.CENTER
-            background = ui.bg(C.AMBER, 999)
-        }
-        row.addView(dot, LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)))
-        row.addView(ui.text(t, 14f, C.INK), ui.lp(w = 0, weight = 1f, start = 10))
-        body.addView(row, ui.lp(top = 10))
+        row.addView(v5.text("${n + 1}", 15f, K5.BLUE, 800), ui.fixed(20, 20))
+        row.addView(v5.text(t, 15f, K5.INK, 500, line = 1.4f), ui.lp(w = 0, weight = 1f, start = 8))
+        text.addView(row, ui.lp(top = 12))
     }
-    root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
+    body.addView(text)
 
     // page dots + Back / Next
-    val bar = ui.col()
-    bar.setBackgroundColor(C.CARD)
-    bar.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(12))
     val dots = ui.row(Gravity.CENTER)
-    for (k in r.pages.indices) dots.addView(View(this).apply { background = ui.bg(if (k == i) C.BLUE else C.LINE2, 999) },
-        LinearLayout.LayoutParams(ui.dp(if (k == i) 18 else 7), ui.dp(7)).apply { marginStart = ui.dp(3); marginEnd = ui.dp(3) })
-    bar.addView(dots, ui.lp(bottom = 10))
+    if (r.pages.size > 1) for (k in r.pages.indices) dots.addView(View(this).apply { background = ui.bg(if (k == i) K5.BLUE else K5.CHEV, 99) },
+        LinearLayout.LayoutParams(ui.dp(if (k == i) 18 else 7), ui.dp(7)).apply { marginStart = ui.dp(3); marginEnd = ui.dp(3); bottomMargin = ui.dp(12) })
     val btns = ui.row()
-    if (i > 0) btns.addView(ui.button("Indietro", 0, C.INK) { showGuide(r, i - 1) }, ui.lp(w = 0, weight = 1f, h = ui.dp(50)))
+    if (i > 0) btns.addView(v5.btn("Indietro", K5.CARD) { showGuide(r, i - 1) }, ui.lp(w = 0, h = ui.dp(52), weight = 1f))
     val last = i == r.pages.size - 1
-    btns.addView(ui.iconButton(if (last) "Ho capito" else "Avanti", if (last) Icons.CHECK else Icons.NEXT, if (last) C.GREEN else C.BLUE, after = !last) {
-        if (last) { api.guideSeen = r.id; pageBack = null; render(); toast("Trovi la guida nel menu: «Novità e guida»") }
-        else showGuide(r, i + 1)
-    }, ui.lp(w = 0, h = ui.dp(50), weight = if (i > 0) 1.4f else 1f, start = if (i > 0) 8 else 0))
-    bar.addView(btns)
-    root.addView(bar)
-    showFull(root, dark = false) { api.guideSeen = r.id; render() }
+    btns.addView(v5.btn(if (last) "Ho capito" else "Avanti") {
+        if (last) { leave(); toast("Trovi la guida nel menu: «Novità e guida»") } else showGuide(r, i + 1)
+    }, ui.lp(w = 0, h = ui.dp(52), weight = 1.3f, start = if (i > 0) 10 else 0))
+    v5.open(v5.page(v5.hdr("Novità · " + r.title, if (r.pages.size > 1) "${i + 1} di ${r.pages.size}" else null) { leave() }, body, v5.dock(dots, btns), bottom = 30)) { leave() }
     Guide.open = true
 }

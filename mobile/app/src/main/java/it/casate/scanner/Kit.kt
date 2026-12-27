@@ -142,23 +142,6 @@ fun Ui.stats(items: List<Stat>): View {
     return r
 }
 
-/** List row: leading view, title (1 line), subtitle (1 line), trailing view. Tap = onClick. */
-fun Ui.listRow(lead: View?, title: CharSequence, sub: CharSequence?, subColor: Int = C.MUTED, trail: View? = null,
-               code: CharSequence? = null, onClick: (() -> Unit)? = null): LinearLayout {
-    val r = row()
-    r.setPadding(dp(4), dp(10), dp(4), dp(10))
-    r.minimumHeight = dp(60)
-    if (lead != null) r.addView(lead)
-    val c = col()
-    c.addView(text(title, 15f, C.INK, medium).lines(if (code != null) 2 else 1))
-    if (!code.isNullOrEmpty()) c.addView(codeText(code), lp(top = 2))
-    if (!sub.isNullOrEmpty()) c.addView(text(sub, 12f, subColor).oneLine(), lp(top = 3))
-    r.addView(c, lp(w = 0, weight = 1f, start = if (lead != null) 12 else 0))
-    if (trail != null) r.addView(trail, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
-    if (onClick != null) tap(r, 12) { onClick() }
-    return r
-}
-
 fun Ui.divider(inset: Int = 0): View = View(this.ctx()).apply {
     setBackgroundColor(0xFFE9EDF3.toInt())
     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply { marginStart = dp(inset) }
@@ -175,15 +158,6 @@ fun Ui.largeTitle(title: String, sub: String?, trailing: View? = null): View {
     c.addView(r)
     if (!sub.isNullOrEmpty()) c.addView(text(sub, 13f, C.MUTED).oneLine(), lp(top = 4))
     return c
-}
-
-/** Round icon button (44 dp). */
-fun Ui.iconTap(spec: Icons.Spec, color: Int, desc: String, onDark: Boolean = false, onClick: () -> Unit): View {
-    val f = FrameLayout(ctx())
-    f.addView(icon(spec, color, 22, 2.2f), FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
-    f.contentDescription = desc
-    f.layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
-    return tap(f, 999, onDark) { onClick() }
 }
 
 /**

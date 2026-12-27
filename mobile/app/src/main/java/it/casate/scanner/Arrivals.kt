@@ -109,9 +109,6 @@ object Arrivals {
     fun loadedText(on: String?, invoices: List<String>): String =
         listOfNotNull(on?.let { "Caricato " + day(it) }, invoices.takeIf { it.isNotEmpty() }?.let { "Fattura " + it.joinToString(", ") }).joinToString(" · ")
 
-    /** «Arrivati 2/4 · Mancano 2» (boxes, as on the delivery note). */
-    fun lineText(l: AGoodsLine): String = "Arrivati ${n(l.got)}/${n(l.ordered)}" + if (l.missing > 0) " · Mancano ${n(l.missing)}" else ""
-
     private fun n(v: Double): String = if (v == Math.floor(v)) v.toLong().toString() else String.format(java.util.Locale.ITALY, "%.1f", v)
 
     private fun strings(a: JSONArray?): List<String> = (0 until (a?.length() ?: 0)).mapNotNull { a!!.optString(it).ifEmpty { null } }

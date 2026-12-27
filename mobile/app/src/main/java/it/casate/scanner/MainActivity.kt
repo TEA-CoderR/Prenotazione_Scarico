@@ -332,7 +332,7 @@ class MainActivity : Activity() {
         // the error and where it happened in this app's code (what is worth a photo)
         val ours = lines.filter { it.contains("it.casate.scanner") }.take(6)
         val short = (lines.take(2) + ours).joinToString("\n").take(1200)
-        ui.notice("L'app si era chiusa per un errore", "Fai una foto a questa schermata e mandala all'ufficio acquisti:\n\n$short")
+        v5.notice("L'app si era chiusa per un errore", "Fai una foto a questa schermata e mandala all'ufficio acquisti:\n\n$short")
     }
 
     override fun onResume() {
@@ -648,15 +648,6 @@ class MainActivity : Activity() {
     internal fun dayTime(ms: Long): String =
         Instant.ofEpochMilli(ms).atZone(rome).format(DateTimeFormatter.ofPattern("dd/MM HH:mm", Locale.ITALIAN))
 
-    internal fun countdown(deadline: Long): String {
-        val left = (deadline - System.currentTimeMillis()) / 60_000
-        if (left <= 0) return "chiusa"
-        val d = left / (60 * 24)
-        val h = (left / 60) % 24
-        val m = left % 60
-        return when { d > 0 -> "$d g $h h"; h > 0 -> "$h h $m min"; else -> "$m min" }
-    }
-
     internal fun eur(v: Double?): String = if (v == null || v <= 0) "–" else "€ " + String.format(Locale.ITALY, "%.2f", v)
     internal fun n(v: Double?): String = when {
         v == null -> "–"
@@ -678,13 +669,6 @@ class MainActivity : Activity() {
         Kind.UNKNOWN -> C.FAINT
     }
 
-    internal fun lineColor(kind: String) = when (kind) {
-        "sub" -> C.BLUE
-        "urgent" -> C.ORANGE
-        "remind" -> C.AMBER
-        else -> C.GREEN
-    }
-
     internal fun showKeyboard(v: View) {
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(v, InputMethodManager.SHOW_IMPLICIT)
     }
@@ -699,8 +683,6 @@ class MainActivity : Activity() {
         catalog?.imageUrl?.takeIf { it.contains("{ean}") }?.let { ui.images?.template = it }
         catalog?.imageBackupUrl?.let { ui.images?.backup = it }       // "" = the office switched backup photos off
     }
-
-    internal fun catalogDate(): String = runCatching { dayTime(Instant.parse(catalog!!.publishedAt).toEpochMilli()).substring(0, 5) }.getOrDefault("")
 
     // ================================================================== server
     /** Sends this scanner's changes and picks up the other scanners' ones. */
@@ -769,16 +751,16 @@ class MainActivity : Activity() {
     }
 
     internal fun menu() {
-        ui.choose(api.deviceName.ifEmpty { "Scanner" }, "$store · app " + Updater.installedName(this), null, listOfNotNull(
-            if (isManager) Opt("Cambia negozio", "Lavora per un altro negozio o per il BMS", Icons.SWAP, C.VIOLET, C.VIOLET_SOFT) { switchSheet() } else null,
-            Opt("Aggiorna catalogo", "Scarica subito le ultime novità dall'ufficio", Icons.REFRESH, C.BLUE, C.BLUE_SOFT) { refreshCatalog(true); sync(false) },
-            Opt("Aggiorna l'app", "Installa la nuova versione se c'è", Icons.DOWN, C.GREEN, C.GREEN_SOFT) { checkUpdate(true) },
-            Opt("Novità e guida", "Cosa c'è di nuovo e come si usa", Icons.SPARK, C.VIOLET, C.VIOLET_SOFT) { showGuide(guideNow()) },
-            Opt("Stato scanner", "Se il lettore non legge i codici", Icons.SCAN, C.SLATE, C.SLATE_SOFT) { scannerStatus() },
-            Opt("Scollega scanner", "Servirà un nuovo codice dall'ufficio", Icons.CLOSE, danger = true) {
-                ui.ask("Scollegare lo scanner?", "Servirà un nuovo codice dall'ufficio acquisti." +
+        v5.choose(api.deviceName.ifEmpty { "Scanner" }, "$store · app " + Updater.installedName(this), listOfNotNull(
+            if (isManager) Opt("Cambia negozio", "Lavora per un altro negozio o per il BMS", I5.SWAP) { switchSheet() } else null,
+            Opt("Aggiorna catalogo", "Scarica subito le ultime novità dall'ufficio", Icons.REFRESH) { refreshCatalog(true); sync(false) },
+            Opt("Aggiorna l'app", "Installa la nuova versione se c'è", I5.DROP_IN) { checkUpdate(true) },
+            Opt("Novità e guida", "Cosa c'è di nuovo e come si usa", Icons.SPARK) { showGuide(guideNow()) },
+            Opt("Stato scanner", "Se il lettore non legge i codici", I5.SCAN) { scannerStatus() },
+            Opt("Scollega scanner", "Servirà un nuovo codice dall'ufficio", I5.X, danger = true) {
+                v5.ask("Scollegare lo scanner?", "Servirà un nuovo codice dall'ufficio acquisti." +
                     (if (list.pending.isNotEmpty()) "\n${list.pending.size} modifiche non ancora inviate andranno perse." else ""),
-                    "Scollega", C.RED, Icons.CLOSE) { unpaired() }
+                    "Scollega", K5.RED) { unpaired() }
             },
         ))
     }
@@ -804,7 +786,7 @@ class MainActivity : Activity() {
             append("\nLetture: ").append(scansIntent).append(" dirette · ").append(scansKeys).append(" da tastiera · ")
                 .append(scansField).append(" scritte nel campo")
         }
-        ui.ask("Stato dello scanner", msg, "Ripristina lo scanner", C.NAVY, Icons.REFRESH, "Chiudi") {
+        v5.ask("Stato dello scanner", msg, "Ripristina", cancel = "Chiudi") {
                 dwTries = 0; dwResult = null; dwActive = null; api.dwOk = false
                 if (Scanners.isHoneywell) { Scanners.release(this); main.postDelayed({ Scanners.claim(this) }, 500) }
                 else DataWedge.configure(this)
@@ -871,18 +853,16 @@ class MainActivity : Activity() {
         if (sheet.isOpen) sheet.close()
         val c = ui.col(24)
         c.gravity = Gravity.CENTER
-        c.setBackgroundColor(C.CANVAS)
+        c.setBackgroundColor(Color.WHITE)
         c.isClickable = true                      // nothing under it can be touched
-        c.addView(ui.iconBadge(Icons.DOWN, C.AMBER_SOFT, C.AMBER_INK, 72, 36), LinearLayout.LayoutParams(ui.dp(72), ui.dp(72)))
-        c.addView(ui.text("Aggiornamento obbligatorio", 22f, C.INK, ui.bold).apply { gravity = Gravity.CENTER }, ui.lp(top = 18))
-        c.addView(ui.text("L'ufficio ha pubblicato una versione che serve a tutti gli scanner. " +
-            "Aggiorna per continuare: ci vuole un minuto, la lista e il collegamento restano.", 15f, C.MUTED)
-            .apply { gravity = Gravity.CENTER }, ui.lp(top = 10))
-        val to = u?.versionName ?: "1.0.${api.forcedMin}"
-        c.addView(ui.text("Versione ${Updater.installedName(this)} → $to", 14f, C.INK, ui.medium).apply { gravity = Gravity.CENTER }, ui.lp(top = 16))
-        if (offline) c.addView(ui.text("Nessuna connessione: collega lo scanner al Wi-Fi.", 13f, C.RED_INK).apply { gravity = Gravity.CENTER }, ui.lp(top = 8))
-        c.addView(ui.iconButton("Aggiorna ora", Icons.DOWN, C.BLUE) { if (u != null) startUpdate(u) else checkUpdate(true) },
-            ui.lp(h = ui.dp(52), top = 24))
+        fun line(t: String, size: Float, color: Int, weight: Int, top: Int) = c.addView(v5.text(t, size, color, weight, line = 1.4f).apply { gravity = Gravity.CENTER }, ui.lp(top = top))
+        c.addView(v5.icon(I5.DROP_IN, 44, K5.BLUE, 1.8f), LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)))
+        line("Aggiornamento obbligatorio", 22f, K5.INK, 800, 18)
+        line("L'ufficio ha pubblicato una versione che serve a tutti gli scanner. " +
+            "Aggiorna per continuare: ci vuole un minuto, la lista e il collegamento restano.", 15f, K5.MUT, 500, 10)
+        line("Versione ${Updater.installedName(this)} → ${u?.versionName ?: "1.0.${api.forcedMin}"}", 14f, K5.INK, 600, 16)
+        if (offline) line("Nessuna connessione: collega lo scanner al Wi-Fi.", 13f, K5.RED, 600, 8)
+        c.addView(v5.btn("Aggiorna ora", icon = I5.DROP_IN) { if (u != null) startUpdate(u) else checkUpdate(true) }, ui.lp(h = ui.dp(52), top = 24))
         // under the windows (permission, progress) so they stay usable
         root.addView(c, root.indexOfChild(sheet.layer).coerceAtLeast(0),
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -892,18 +872,18 @@ class MainActivity : Activity() {
 
     internal fun startUpdate(u: AppUpdate) {
         if (!Updater.canInstall(this)) {
-            ui.ask("Permetti gli aggiornamenti", "Solo la prima volta: attiva «Consenti da questa fonte», poi torna qui e tocca di nuovo «Aggiorna».",
-                "Apri impostazioni", C.BLUE) { Updater.openInstallPermission(this) }
+            v5.ask("Permetti gli aggiornamenti", "Solo la prima volta: attiva «Consenti da questa fonte», poi torna qui e tocca di nuovo «Aggiorna».",
+                "Apri impostazioni") { Updater.openInstallPermission(this) }
             return
         }
         api.savePending(list)
         val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-        val pct = ui.text("0%", 13f, C.MUTED)
-        val c = ui.col()
-        c.addView(ui.text("Versione ${Updater.installedName(this)} → ${u.versionName}", 14f, C.INK, ui.medium))
-        c.addView(bar, ui.lp(top = 14))
-        c.addView(pct, ui.lp(top = 6))
-        val dlg = ui.busy("Aggiornamento", c)
+        bar.progressTintList = android.content.res.ColorStateList.valueOf(K5.BLUE)
+        val pct = v5.text("0%", 13f, K5.GREY, 600)
+        val dlg = v5.sheet("Aggiornamento", "Versione ${Updater.installedName(this)} → ${u.versionName}", cancelable = false) { b, _ ->
+            b.addView(bar, ui.lp(top = 16))
+            b.addView(pct, ui.lp(top = 6))
+        }
         Thread {
             val r = runCatching {
                 val f = Updater.download(this, api.baseUrl, u, isTest) { p -> main.post { bar.progress = p; pct.text = "$p%" } }
@@ -912,7 +892,7 @@ class MainActivity : Activity() {
             }
             main.post {
                 dlg.close()
-                r.exceptionOrNull()?.let { e -> ui.notice("Aggiornamento non riuscito", (e.message ?: "Errore") + "\nRiprova con il Wi-Fi.") }
+                r.exceptionOrNull()?.let { e -> v5.notice("Aggiornamento non riuscito", (e.message ?: "Errore") + "\nRiprova con il Wi-Fi.") }
             }
         }.start()
     }

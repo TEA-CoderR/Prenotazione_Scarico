@@ -175,22 +175,6 @@ internal class Finder(private val a: MainActivity, private val key: String) {
         return v
     }
 
-    /** The docked search field: always a field («Cerca nella lista»), ✕ while something is typed. */
-    fun dockField(): View {
-        makePill()
-        open = true
-        pill.background = ui.bg(C.CARD, 14, C.LINE2)
-        pill.elevation = 0f
-        field.hint = "Cerca nella lista"
-        field.visibility = View.VISIBLE
-        field.alpha = 1f
-        clear.visibility = if (query.isNotEmpty()) View.VISIBLE else View.GONE
-        return pill
-    }
-
-    /** Docked, little room (a long «Invia modifiche»): only the magnifier, no words. */
-    fun dockCompact(on: Boolean) { field.hint = if (on) "" else "Cerca nella lista" }
-
     private fun makePill(): View {
         pill = FrameLayout(a)
         pill.background = ui.bg(C.CARD, 999, C.LINE2)
