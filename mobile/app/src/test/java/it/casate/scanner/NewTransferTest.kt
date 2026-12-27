@@ -62,6 +62,24 @@ class NewTransferTest {
     }
 
     @Test
+    fun theBmsWarehouseIsTheLastPlaceAStoreSendsTo() {
+        val old = NewTransfer.parse(JSONObject(json))
+        assertEquals(listOf(1, 2, 4, 5), old.targets)            // a platform that does not take BMS yet: as before
+        val d = NewTransfer.parse(JSONObject("""{"store":3,"bms":true,"lines":[{"ean":"8001090213465","alloc":{"0":24,"2":6},"stock":40}]}"""))
+        assertEquals(listOf(1, 2, 4, 5, 0), d.targets)
+        assertEquals(listOf(Triple(2, 1, 6), Triple(0, 1, 24)), d.perStore())
+        assertEquals(10.0, d.lines[0].left!!, 0.0)
+        assertEquals(listOf(1, 2, 3, 4, 5), NewTransfer.parse(JSONObject("""{"store":0,"bms":true}""")).targets)   // never to itself
+        assertEquals("BMS", NewTransfer.short(0))
+        assertEquals("2 negozi + BMS", NewTransfer.whoGets(listOf(2, 4, 0)))
+        assertEquals("BMS", NewTransfer.whoGets(listOf(0)))
+        assertEquals("1 negozio", NewTransfer.whoGets(listOf(2)))
+        // BMS back to 0 is said (else the platform keeps it); «Togli dal trasferimento» sends nothing at all
+        assertEquals("{\"0\":0}", NewTransfer.lineBody("8001090213465", "", "", "", mapOf(2 to 0, 0 to 0), "Anna").getJSONObject("alloc").toString())
+        assertEquals("{}", NewTransfer.lineBody("8001090213465", "", "", "", emptyMap(), "Anna").getJSONObject("alloc").toString())
+    }
+
+    @Test
     fun warnsAboutMoreThanTheStockOrAbsurdNumbers() {
         assertNull(NewTransfer.check(36.0, mapOf(2 to 10, 4 to 10)))
         assertNull(NewTransfer.check(null, mapOf(2 to 100)))

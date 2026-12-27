@@ -121,14 +121,14 @@ STORE = [3]   # the store of the last pairing (0 = the BMS warehouse); a manager
 
 
 def new_draft(store=3):
-    """«Nuovo trasferimento»: the draft of S.FILIPPO (3), three products for MARLIA and S.MARCO; from BMS (0): to all five"""
+    """«Nuovo trasferimento»: the draft of S.FILIPPO (3), three products for MARLIA, S.MARCO and the BMS warehouse; from BMS (0): to all five"""
     if store == 0:
         return {"store": 0, "updatedBy": "Luca", "updatedAt": TODAY.isoformat(), "lines": [
             {"ean": "8000000000017", "code": "173783", "name": "SVELTO PIATTI LIMONE 1L", "dept": "DETERSIVI", "alloc": {"1": 12, "2": 24, "5": 12}, "by": "Luca", "stock": 120},
             {"ean": "8050878947350", "code": "345052", "name": "TELECOMANDO UNIVERSALE 5 IN 1", "dept": "CASA", "alloc": {"2": 10, "3": 5, "4": 5}, "by": "Luca", "stock": 40}]}
-    return {"store": 3, "updatedBy": "Marco", "updatedAt": TODAY.isoformat(), "lines": [
+    return {"store": 3, "bms": True, "updatedBy": "Marco", "updatedAt": TODAY.isoformat(), "lines": [
         {"ean": "8000000000017", "code": "173783", "name": "SVELTO PIATTI LIMONE 1L", "dept": "DETERSIVI", "alloc": {"2": 6, "4": 4}, "by": "Marco", "stock": 14},
-        {"ean": "8000000000055", "code": "59047", "name": "DOTS C/6 BICCH.ACQUA 25 CL", "dept": "CASA", "alloc": {"2": 12}, "by": "Marco", "stock": 16},
+        {"ean": "8000000000055", "code": "59047", "name": "DOTS C/6 BICCH.ACQUA 25 CL", "dept": "CASA", "alloc": {"2": 8, "0": 4}, "by": "Marco", "stock": 16},
         {"ean": "8000000000031", "code": "192671", "name": "STENDINO JOLLY SILVER MT.18", "dept": "CASA", "alloc": {"2": 8, "4": 10}, "by": "Marco", "stock": 15}]}
 
 
@@ -143,7 +143,7 @@ def made(store=3):
             "drafts": [d(41, "Riordino Natale", "Marco", True, 3, 40, [2, 4]), d(42, "", "Anna", False, 5, 32, [1, 5])],
             "made": [
                 {"key": "APP-3-k1-", "name": "Scaffale candele", "by": "Ronaldo", "at": iso(NOW - timedelta(hours=2)), "changedAt": iso(NOW - timedelta(minutes=30)),
-                 "pieces": 205, "stores": [st(51, 1, "ddt", 23, 165, stale=True), st(52, 2, "ddt", 9, 40)], "locked": None, "editing": None},
+                 "pieces": 205, "stores": [st(51, 1, "ddt", 23, 165, stale=True), st(52, 2, "ddt", 9, 30), st(55, 0, "ddt", 2, 10)], "locked": None, "editing": None},
                 {"key": "APP-3-k2-", "name": "", "by": "Marco", "at": iso(NOW - timedelta(days=1, hours=3)), "changedAt": None,
                  "pieces": 64, "stores": [st(53, 4, "shipped", 6, 30, ddt="2603/112"), st(54, 5, "received", 4, 34)],
                  "locked": "Il negozio 5 ha già il DDT o la merce: fai un trasferimento nuovo", "editing": None},

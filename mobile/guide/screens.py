@@ -865,6 +865,26 @@ SCREENS["guide_newtr_search"] = (
     + ln("DA", "", "DASH LIQUIDO 23 LAV", "8001090213465 · Detersivi", "", '<div style="color:#8A93A6;font-size:20px">›</div>') + '</div>'
 )
 
+_BMS_DARK = ("#0B1220", "#E4E8F0")
+
+
+# 2026-12-27 · «Nuovo trasferimento»: the BMS warehouse as the last place to send to (goods kept there)
+SCREENS["guide_newtr_bms"] = (
+    '<div style="background:#fff;padding:12px 14px;border-bottom:1px solid #E1E6EF;display:flex;gap:10px;align-items:center">'
+    '<div class="back" style="background:#F3F5F9;color:#0B1220">‹</div><div><div class="t">Nuovo trasferimento</div><div class="sb">Da S.FILIPPO · leggi il prossimo articolo</div></div></div>'
+    '<div style="padding:12px 14px">'
+    '<div style="background:#fff;border:1px solid #E1E6EF;border-radius:16px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center">'
+    '<span style="font-weight:600">Resta a S.FILIPPO</span><span class="mono" style="font-weight:700;font-size:20px">72 pz</span></div>'
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px"><span style="font-size:12px;font-weight:700;letter-spacing:.06em;color:#5B6478">DAI AI NEGOZI</span>'
+    + _seg2(1).replace(' data-mk="1"', "") + '</div>'
+    + "".join(f'<div style="display:flex;align-items:center;gap:10px;padding:6px 10px;margin-top:6px;border-radius:12px;background:{bg if n else "#fff"};border:1px solid {fg if n else "#E1E6EF"}"{mk}>'
+              f'<div class="grow"><div style="font-weight:700;color:{fg}">{nm}</div><div class="sb">{sub}</div></div>{_cstep(n, "collo" if n == 1 else "colli")}</div>'
+              for (fg, bg), mk, nm, sub, n in [(_NT[1], "", "FOIANO", "ha 6 · venduti 30", 0), (_NT[2], "", "MARLIA", "ha 0 · venduti 9", 2),
+                                               (_NT[4], "", "S.MARCO", "ha 22 · venduti 6", 0), (_NT[5] if 5 in _NT else _NT[4], "", "S.CONCORDIO", "ha 3 · venduti 2", 0),
+                                               (_BMS_DARK, ' data-mk="1"', "BMS", "magazzino · ha 120", 4)])
+    + '</div><div class="foot"><div data-mk="2" class="btn" style="background:#6D3FD1">Registra · 1 negozio + BMS</div></div>'
+)
+
 
 def render(names=None):
     from playwright.sync_api import sync_playwright
