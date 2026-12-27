@@ -185,6 +185,7 @@ internal fun MainActivity.testHook(i: Intent?) {
                                     "bad" -> showReceive(o, test = false)
                                     "bad3" -> { showReceive(o, test = false); main.postDelayed({ testRetakeBad() }, 9000); main.postDelayed({ testRetakeBad() }, 18000) }
                                     "name" -> { showReceive(o, test = true); main.postDelayed({ testTypeReceiver("RONA") }, 9000) }
+                                    "zoom" -> { showReceive(o, test = true); main.postDelayed({ PhotoViewer.show(this, "Bolla", listOf(Ocr.testNote(true), Ocr.testNote(true)), 0) }, 9000) }
                                     else -> showReceive(o, test = true)
                                 }
                             }

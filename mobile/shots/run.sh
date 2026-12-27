@@ -35,6 +35,7 @@ start --es page dockbolla --es open name; shot 21f-ricevuto-da-RONA 16
 start --es page dockbooked; shot 20d-prenotato 5
 start --es page dockreceive; shot 21a-merce-arrivata 5
 start --es page dockbolla --es open ok;   shot 21b-bolla-leggibile 14
+start --es page dockbolla --es open zoom; shot 21g-bolla-ingrandita 14
 start --es page dockbolla --es open bad;  shot 21c-bolla-non-leggibile 14
 start --es page dockbolla --es open bad3; shot 21d-bolla-3-tentativi-registra-dal-sito 32
 adb shell wm size 1080x2160; adb shell wm density 480

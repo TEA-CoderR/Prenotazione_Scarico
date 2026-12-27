@@ -95,9 +95,9 @@ internal fun MainActivity.bottomNav(): View {
     val wrap = FrameLayout(this)
     val bg = ui.col()
     // 2026-12-26 «原生设计感»: the bar in navy with round top corners, the chosen tab lit up
-    bg.background = android.graphics.drawable.GradientDrawable().apply {
-        setColor(C.NAVY); val r = ui.dpf(22f); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-    }
+    // 2026-12-27: white again (the design the store chose), a thin line on top, the chosen tab in a light-blue pill
+    bg.setBackgroundColor(C.CARD)
+    bg.addView(View(this).apply { setBackgroundColor(C.LINE) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1))
     // no elevation here: it would draw the bar over its own tabs (only the scan button is raised)
     bg.isClickable = true      // the bar itself takes the touches (not the page under it)
     wrap.addView(bg, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(NAV_BAR), Gravity.BOTTOM))
@@ -107,16 +107,16 @@ internal fun MainActivity.bottomNav(): View {
         val c = ui.col()
         c.gravity = Gravity.CENTER_HORIZONTAL
         val pill = FrameLayout(this)
-        if (on) pill.background = ui.bg(0x2EFFFFFF, 999)
-        pill.addView(ui.icon(icon, if (on) Color.WHITE else C.ON_NAVY_MUTED, 22, 2f), FrameLayout.LayoutParams(ui.dp(22), ui.dp(22), Gravity.CENTER))
+        if (on) pill.background = ui.bg(C.BLUE_SOFT, 999)
+        pill.addView(ui.icon(icon, if (on) C.BLUE else C.FAINT, 22, 2f), FrameLayout.LayoutParams(ui.dp(22), ui.dp(22), Gravity.CENTER))
         if (badge > 0) pill.addView(ui.text("$badge", 10f, Color.WHITE, ui.bold).apply {
             gravity = Gravity.CENTER; background = ui.bg(0xFFE5484D.toInt(), 999); setPadding(ui.dp(4), 0, ui.dp(4), 0); minWidth = ui.dp(16)
         }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, ui.dp(16), Gravity.TOP or Gravity.END).apply { marginEnd = ui.dp(10) })
         c.addView(pill, LinearLayout.LayoutParams(ui.dp(56), ui.dp(30)))
         if (on && tabChanged) Motion.pop(pill, 0)
-        c.addView(ui.text(label, 11f, if (on) Color.WHITE else C.ON_NAVY_MUTED, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 4))
+        c.addView(ui.text(label, 11f, if (on) C.BLUE else C.FAINT, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 4))
         c.contentDescription = label
-        ui.tap(c, 16, onDark = true) { onClick() }
+        ui.tap(c, 16) { onClick() }
         return c
     }
     // Oggi · Acquisti · [Scansiona] · Ordini · Ufficio: the same words as the desktop program («采购», «订单»), 2026-12-10
@@ -126,7 +126,7 @@ internal fun MainActivity.bottomNav(): View {
     // under the raised button: only its label
     val mid = ui.col()
     mid.gravity = Gravity.CENTER_HORIZONTAL
-    mid.addView(ui.text("Scansiona", 11f, C.ON_NAVY_MUTED, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 30 + 4))     // same line as the other labels
+    mid.addView(ui.text("Scansiona", 11f, C.FAINT, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 30 + 4))     // same line as the other labels
     bar.addView(item(Icons.HOME, "Oggi", tab == MainActivity.Tab.HOME, 0) { go(MainActivity.Tab.HOME) }, ui.lp(w = 0, weight = 1f))
     if (isBms) {
         // the BMS warehouse (2026-12-11): Oggi · [Scansiona] · Negozi
@@ -142,8 +142,8 @@ internal fun MainActivity.bottomNav(): View {
     wrap.addView(bar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(NAV_BAR - 1), Gravity.BOTTOM))
     // the yellow key scans everywhere (each module its own result); the button opens the scan page
     val b = FrameLayout(this)
-    b.background = ui.bg(C.BLUE, 18, C.NAVY, 3)
-    b.elevation = ui.dpf(14f)
+    b.background = ui.bg(C.INK, 16)
+    b.elevation = ui.dpf(6f)
     b.addView(ui.icon(Icons.SCAN, Color.WHITE, 26, 2.2f), FrameLayout.LayoutParams(ui.dp(26), ui.dp(26), Gravity.CENTER))
     b.contentDescription = "Scansiona"
     ui.tap(b, 22, true) { if (isBms) { DataWedge.softScan(this); toast("Punta lo scanner sul codice a barre") } else showScanPage() }
@@ -206,10 +206,39 @@ internal fun MainActivity.updateBanner(): View? {
     return b
 }
 
+/**
+ * The dark «Oggi» card at the top of Oggi (2026-12-27, «B»): arrivals today · late · to book, big, and the two
+ * buttons «Prenota scarico» (white) · «Merce arrivata».
+ */
+private fun MainActivity.todayCard(av: ArrivalsView?): View {
+    val c = ui.col()
+    c.background = ui.bg(C.NAVY, 16)
+    c.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(16))
+    c.addView(ui.text("OGGI", 11.5f, C.ON_NAVY_MUTED, ui.bold).apply { letterSpacing = 0.1f })
+    val n = ui.row(Gravity.TOP)
+    val toBook = av?.open?.count { it.booking == null } ?: 0
+    listOf(Triple(av?.arrivingToday?.let { Dock.groups(it).size }, "arrivi", Color.WHITE), Triple(av?.lateCount, "in ritardo", C.CORAL),
+        Triple(av?.let { toBook }, "da prenotare", Color.WHITE)).forEachIndexed { k, (v, label, fg) ->
+        if (k > 0) n.addView(View(this).apply { setBackgroundColor(0x26FFFFFF) }, LinearLayout.LayoutParams(ui.dp(1), ui.dp(44)).apply { topMargin = ui.dp(4) })
+        val t = ui.col()
+        t.setPadding(if (k > 0) ui.dp(14) else 0, 0, 0, 0)
+        t.addView(ui.text(v?.toString() ?: "–", 32f, if (v == null || v == 0) Color.WHITE else fg, ui.bold).apply { includeFontPadding = false })
+        t.addView(ui.text(label, 12.5f, C.ON_NAVY).oneLine(), ui.lp(top = 4))
+        n.addView(t, ui.lp(w = 0, weight = 1f))
+    }
+    c.addView(n, ui.lp(top = 8))
+    val b = ui.row()
+    b.addView(ui.iconButton("Prenota scarico", Icons.CALENDAR, Color.WHITE, C.INK, size = 14.5f) { showBookSearch() }, ui.lp(w = 0, h = ui.dp(46), weight = 1f))
+    b.addView(ui.iconButton("Merce arrivata", Icons.CAMERA, 0x1FFFFFFF, Color.WHITE, size = 14.5f) { showReceivePick() }, ui.lp(w = 0, h = ui.dp(46), weight = 1f, start = 8))
+    c.addView(b, ui.lp(top = 16))
+    if (av == null && arrivalsErr != null) c.addView(ui.text(arrivalsErr ?: "", 12f, C.CORAL).lines(2), ui.lp(top = 10))
+    return c
+}
+
 internal fun MainActivity.homeTab(): View {
     loadArrivals()
     val body = ui.col()
-    body.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(NAV_RAISE + 24))
+    body.setPadding(ui.dp(12), ui.dp(14), ui.dp(12), ui.dp(NAV_RAISE + 24))
 
     // store · date (offline / test only when it is so) · search; the store's name opens the scanner's menu
     val top = ui.row()
@@ -235,76 +264,70 @@ internal fun MainActivity.homeTab(): View {
     ui.tap(who, 8) { if (isManager) switchSheet() else menu() }
     body.addView(top)
     updateBanner()?.let { body.addView(it, ui.lp(top = 14)) }
-    // «Prenota scarico» · «Merce arrivata» first: the cash desk finds them at once (2026-12-20, DockScreen.kt)
-    if (ORDERS_LIVE) { loadArrivals(); body.addView(dockButtons(), ui.lp(top = 14)) }
-
-    // one tile per module
+    // 2026-12-27 (the store chose «B»): a dark «Oggi» card with today's numbers and the two dock buttons, the modules as
+    // four small tiles, then «Arrivano oggi» and «Da fare»
     val sv = list.server
     val av = arrivals
-    fun tile(m: Module, big: String, unit: String, line: String, lineFg: Int, soon: Boolean = false, onClick: () -> Unit): View {
-        val c = ui.col()
-        c.background = if (soon) ui.dashed(0xFFD5C3A8.toInt(), C.CARD, 22) else ui.bg(C.CARD, 22, C.LINE)
-        c.setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(14))
-        c.minimumHeight = ui.dp(132)
-        val h = ui.row()
-        h.addView(moduleBadge(m), ui.fixed(40, 40))
-        h.addView(View(this), ui.lp(w = 0, h = 1, weight = 1f))
-        if (soon) h.addView(ui.chip("PRESTO", C.BROWN, C.BROWN_SOFT, 10f)) else h.addView(ui.icon(Icons.NEXT, C.FAINT, 18, 2f))
-        c.addView(h)
-        c.addView(ui.text(m.title, 11f, m.fg, ui.bold).apply { letterSpacing = 0.07f }.oneLine(), ui.lp(top = 12))
-        if (big.isNotEmpty() || unit.isNotEmpty()) {
-            val n = ui.row(Gravity.BOTTOM)
-            if (big.isNotEmpty()) n.addView(ui.text(big, 26f, C.INK, ui.bold).apply { letterSpacing = -0.02f; includeFontPadding = false })
-            if (unit.isNotEmpty()) n.addView(ui.text(unit, 13f, C.MUTED).oneLine(), ui.lp(w = 0, weight = 1f, start = if (big.isEmpty()) 0 else 6))
-            c.addView(n, ui.lp(top = 4))
-        }
-        if (line.isNotEmpty()) c.addView(ui.text(line, 12f, lineFg, ui.bold).oneLine(), ui.lp(top = 2))
-        ui.tap(c, 22) { onClick() }
+    if (ORDERS_LIVE) body.addView(todayCard(av), ui.lp(top = 14))
+
+    // the modules: four small tiles (icon · name · one line)
+    fun tile(m: Module, name: String, line: String, lineFg: Int = C.MUTED, soon: Boolean = false, onClick: () -> Unit): View {
+        val c = ui.row()
+        c.background = if (soon) ui.dashed(0xFFD5C3A8.toInt(), C.CARD, 14) else ui.bg(C.CARD, 14, C.LINE)
+        c.setPadding(ui.dp(12), ui.dp(12), ui.dp(10), ui.dp(12))
+        c.minimumHeight = ui.dp(66)
+        c.addView(moduleBadge(m, 38, 20), ui.fixed(38, 38))
+        val t = ui.col()
+        t.addView(ui.text(name, 15f, C.INK, ui.bold).oneLine())
+        if (line.isNotEmpty()) t.addView(ui.text(line, 12f, lineFg, if (lineFg != C.MUTED) ui.bold else null).oneLine(), ui.lp(top = 2))
+        c.addView(t, ui.lp(w = 0, weight = 1f, start = 10))
+        c.contentDescription = name
+        ui.tap(c, 14) { onClick() }
         return c
-    }
-    val det = when {
-        sv == null -> tile(Module.DET, "—", "", "", C.MUTED) { go(MainActivity.Tab.SCAN) }
-        list.submitted && !list.changedSinceSubmit -> tile(Module.DET, "${list.boxes}", colli(list.boxes), "Lista inviata", C.GREEN_INK) { go(MainActivity.Tab.SCAN) }
-        else -> tile(Module.DET, leftShort(sv.deadline), "", "Chiude " + shortDay(sv.deadline), C.AMBER_INK) { go(MainActivity.Tab.SCAN) }
-    }
-    val ord = when {
-        !ORDERS_LIVE -> tile(Module.ORD, "", "In arrivo a breve", "", C.MUTED, soon = true) { go(MainActivity.Tab.ORDERS) }
-        av == null -> tile(Module.ORD, "–", "", "", C.MUTED) { go(MainActivity.Tab.ORDERS) }
-        else -> tile(Module.ORD, "${av.todayCount}", "oggi",
-            if (av.lateCount > 0) "${av.lateCount} in ritardo" else "", C.RED_INK) { go(MainActivity.Tab.ORDERS) }
     }
     val toPick = sv?.toPick ?: 0
     val toRecv = sv?.toReceive ?: 0
-    val tra = tile(Module.TRA, "$toPick", "da preparare", if (toRecv > 0) "$toRecv in arrivo" else "", C.MUTED) { showTransfers() }
-    // «Ordini e arrivi» and «Altri fornitori» live in the bottom bar now (Ordini, Acquisti): only the tiles with
-    // something to do here, transfers are reached only from Oggi (2026-12-10)
-    val tiles = mutableListOf(det to tra)
-    if (ORDERS_LIVE) tiles += ord to View(this)
-    for ((a, b) in tiles) {
+    val toRead = Requests.counts(list.server?.requests.orEmpty())[Requests.Filter.TODO] ?: 0
+    val det = when {
+        sv == null -> tile(Module.DET, "Detersivi", "") { go(MainActivity.Tab.SCAN) }
+        list.submitted && !list.changedSinceSubmit -> tile(Module.DET, "Detersivi", "Lista inviata · ${list.boxes} ${colli(list.boxes)}", C.GREEN_INK) { go(MainActivity.Tab.SCAN) }
+        else -> tile(Module.DET, "Detersivi", "chiude " + shortDay(sv.deadline) + " · " + leftShort(sv.deadline), C.AMBER_INK) { go(MainActivity.Tab.SCAN) }
+    }
+    val ord = when {
+        !ORDERS_LIVE -> tile(Module.ORD, "Ordini", "In arrivo a breve", soon = true) { go(MainActivity.Tab.ORDERS) }
+        av == null -> tile(Module.ORD, "Ordini", "") { go(MainActivity.Tab.ORDERS) }
+        else -> tile(Module.ORD, "Ordini", "${av.open.size} in corso") { go(MainActivity.Tab.ORDERS) }
+    }
+    val tra = tile(Module.TRA, "Trasferimenti", listOfNotNull(toPick.takeIf { it > 0 }?.let { "$it da preparare" }, toRecv.takeIf { it > 0 }?.let { "$it in arrivo" })
+        .joinToString(" · ").ifEmpty { "niente da fare" }) { showTransfers() }
+    val uff = tile(Module.UFF, "Ufficio", when (toRead) { 0 -> "richieste e risposte"; 1 -> "1 risposta nuova"; else -> "$toRead risposte nuove" },
+        if (toRead > 0) C.RED_INK else C.MUTED) { reqFilter = null; go(MainActivity.Tab.REQUESTS) }
+    body.addView(ui.caption("Moduli").apply { textSize = 11.5f; setPadding(ui.dp(4), 0, 0, 0) }, ui.lp(top = 18))
+    val grid = if (ORDERS_LIVE) listOf(ord to det, tra to uff) else listOf(det to tra, uff to ord)
+    for ((k, pair) in grid.withIndex()) {
         val r = ui.row(Gravity.TOP)
-        r.addView(a, ui.lp(w = 0, weight = 1f))
-        r.addView(b, ui.lp(w = 0, weight = 1f, start = 10))
-        body.addView(r, ui.lp(top = 10))
+        r.addView(pair.first, ui.lp(w = 0, weight = 1f))
+        r.addView(pair.second, ui.lp(w = 0, weight = 1f, start = 8))
+        body.addView(r, ui.lp(top = if (k == 0) 8 else 8))
     }
 
     // «Arrivano oggi»: the trucks booked for today (tap: register the delivery)
-    if (ORDERS_LIVE && av != null) arrivingToday(body, av) { t, n -> sectionTitle(t, n) }
+    if (ORDERS_LIVE && av != null) arrivingToday(body, av)
 
     // «Da fare»: only what needs doing (the icon says the module)
-    body.addView(sectionTitle("Da fare"), ui.lp(top = 24))
-    val todo = ui.col()
+    val todo = ui.box(14)
     fun row(m: Module, title: String, sub: String, onClick: () -> Unit) {
         val r = ui.row()
-        r.background = ui.bg(C.CARD, 18, C.LINE)
-        r.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12))
-        r.addView(moduleBadge(m, 40, 20), ui.fixed(40, 40))
+        if (todo.childCount > 0) todo.addView(ui.divider(64))
+        r.setPadding(ui.dp(12), ui.dp(11), ui.dp(12), ui.dp(11))
+        r.addView(moduleBadge(m, 38, 20), ui.fixed(38, 38))
         val t = ui.col()
         t.addView(ui.text(title, 15f, C.INK, ui.bold).oneLine())
         if (sub.isNotEmpty()) t.addView(ui.text(sub, 13f, C.MUTED).oneLine(), ui.lp(top = 1))
         r.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
         r.addView(ui.icon(Icons.NEXT, C.FAINT, 18, 2f))
-        ui.tap(r, 18) { onClick() }
-        todo.addView(r, ui.lp(top = 8))
+        ui.tap(r, 0) { onClick() }
+        todo.addView(r)
     }
     if (ORDERS_LIVE && av != null) {
         // today's deliveries are in «Arrivano oggi» above
@@ -316,13 +339,13 @@ internal fun MainActivity.homeTab(): View {
     if (nCheck > 0) row(Module.DET, "$nCheck da controllare", "") { go(MainActivity.Tab.TASKS) }
     if (toPick > 0) row(Module.TRA, "Prepara $toPick " + (if (toPick == 1) "trasferimento" else "trasferimenti"), "") { showTransfers() }
     if (toRecv > 0) row(Module.TRA, "Ricevi $toRecv " + (if (toRecv == 1) "trasferimento" else "trasferimenti"), "") { showTransfers() }
-    val toRead = Requests.counts(list.server?.requests.orEmpty())[Requests.Filter.TODO] ?: 0
     if (toRead > 0) row(Module.UFF, if (toRead == 1) "Una risposta dell'ufficio" else "$toRead risposte dell'ufficio",
         list.requestsToShow().firstOrNull()?.name ?: "") { reqFilter = null; go(MainActivity.Tab.REQUESTS) }
     if (todo.childCount == 0) todo.addView(ui.text("Niente da fare", 14f, C.MUTED).apply {
-        gravity = Gravity.CENTER; background = ui.bg(C.CARD, 18, C.LINE); setPadding(0, ui.dp(18), 0, ui.dp(18))
-    }, ui.lp(top = 8))
-    body.addView(todo)
+        gravity = Gravity.CENTER; setPadding(0, ui.dp(16), 0, ui.dp(16))
+    })
+    body.addView(ui.caption("Da fare").apply { textSize = 11.5f; setPadding(ui.dp(4), 0, 0, 0) }, ui.lp(top = 18))
+    body.addView(todo, ui.lp(top = 8))
     return ScrollView(this).keep("home").apply { isFillViewport = true; addView(body) }
 }
 
@@ -334,36 +357,42 @@ internal fun MainActivity.ordersTab(): View {
     val root = ui.col()
     val av = arrivals
     val toBook = av?.open?.count { it.booking == null } ?: 0
-    root.addView(moduleHead(Module.ORD, "Ordini e arrivi", "Quello che arriva a $store" + if (toBook > 0) " · $toBook da prenotare" else "", onBack = null))
+    // 2026-12-27 (the store chose the design): plain title like «Scheda prodotto», the order cards with the number row of
+    // the scan results; «Prenota scarico» · «Merce arrivata» are on Oggi (a tap on an order does both)
+    val head = ui.col()
+    head.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(10))
+    head.addView(ui.text("Ordini e arrivi", 26f, C.INK, ui.bold).apply { letterSpacing = -0.01f }.oneLine())
+    head.addView(ui.text(listOfNotNull(store.ifEmpty { null }, av?.let { "${it.open.size} in corso" }, toBook.takeIf { it > 0 }?.let { "$it da prenotare" })
+        .joinToString(" · "), 13.5f, C.MUTED).oneLine(), ui.lp(top = 2))
+    root.addView(head)
     val body = ui.col()
-    body.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(NAV_RAISE + 24))
-    // segmented: In corso · Arrivati
+    body.setPadding(ui.dp(12), ui.dp(2), ui.dp(12), ui.dp(NAV_RAISE + 24))
+    // segmented: In corso · Arrivati · Non arrivati (grey track, the chosen one white with blue text, as on the scan results)
     val seg = ui.row()
-    seg.background = ui.bg(0xFFE6E8EE.toInt(), 12)
+    seg.background = ui.bg(0xFFE9ECF1.toInt(), 11)
     seg.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3))
     listOf("In corso" + (av?.let { " · ${it.open.size}" } ?: ""), "Arrivati",
         "Non arrivati" + (av?.notArrived?.takeIf { it.isNotEmpty() }?.let { " · ${it.size}" } ?: "")).forEachIndexed { i, label ->
         val on = ordersSeg == i
-        val t = ui.text(label, 13f, if (on) C.INK else C.MUTED, ui.bold).apply {
-            gravity = Gravity.CENTER; minHeight = ui.dp(36)
-            if (on) background = ui.bg(C.CARD, 10)
+        val t = ui.text(label, 13f, if (on) C.BLUE_INK else C.MUTED, ui.bold).apply {
+            gravity = Gravity.CENTER; minHeight = ui.dp(34)
+            if (on) { background = ui.bg(C.CARD, 9); elevation = ui.dpf(1f) }
         }
-        ui.tap(t, 10) { ordersSeg = i; render() }
+        ui.tap(t, 9) { ordersSeg = i; render() }
         seg.addView(t, ui.lp(w = 0, weight = 1f))
     }
-    body.addView(dockButtons(), ui.lp(bottom = 14).apply { topMargin = 0 })
     body.addView(seg)
-    if (av != null) {
+    fun addRow() {
         val add = ui.row()
-        add.background = ui.bg(C.CARD, 16, C.LINE)
+        add.background = ui.bg(C.CARD, 14, C.LINE)
         add.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10))
         add.addView(ui.iconBadge(Icons.PLUS, C.TEAL_SOFT, C.TEAL, 34, 18, 2.4f), ui.fixed(34, 34))
         val at = ui.col()
         at.addView(ui.text("Aggiungi ordine", 15f, C.INK, ui.bold).oneLine())
         at.addView(ui.text("Non è in elenco? Aggiungilo per prenotarlo e registrarlo", 12f, C.MUTED).oneLine(), ui.lp(top = 1))
         add.addView(at, ui.lp(w = 0, weight = 1f, start = 12))
-        ui.tap(add, 16) { addArrivalOrder() }
-        body.addView(add, ui.lp(top = 12))
+        ui.tap(add, 14) { addArrivalOrder() }
+        body.addView(add, ui.lp(top = 18))
     }
     if (av == null) {
         body.addView(ui.text(arrivalsErr ?: "Caricamento…", 14f, if (arrivalsErr != null) C.RED_INK else C.MUTED), ui.lp(top = 20))
@@ -372,13 +401,14 @@ internal fun MainActivity.ordersTab(): View {
         fun section(title: String, color: Int, items: List<AOrder>) {
             if (items.isEmpty()) return
             val h = ui.row()
-            h.addView(ui.caption(title, color), ui.lp(w = 0, weight = 1f))
-            h.addView(ui.num("${items.size}", 13f, color))
-            body.addView(h, ui.lp(top = 20))
+            h.setPadding(ui.dp(4), 0, ui.dp(4), 0)
+            h.addView(ui.caption(title, color).apply { textSize = 11.5f }, ui.lp(w = 0, weight = 1f))
+            h.addView(ui.text("${items.size}", 12.5f, color, ui.bold))
+            body.addView(h, ui.lp(top = 18))
             for (o in items) body.addView(orderCard(o, av.today), ui.lp(top = 8))
         }
         if (ordersSeg == 0) {
-            section("Oggi", C.MUTED, av.open.filter { it.expected == av.today && !it.late })
+            section("Oggi · " + Arrivals.day(av.today).substringBefore('/'), C.MUTED, av.open.filter { it.expected == av.today && !it.late })
             section("In ritardo", C.RED_INK, av.open.filter { it.late })
             section("Prossimi giorni", C.MUTED, av.open.filter { it.expected != av.today && !it.late })
             if (av.open.isEmpty()) body.addView(ui.text("Nessun ordine in arrivo", 14f, C.MUTED), ui.lp(top = 20))
@@ -388,56 +418,48 @@ internal fun MainActivity.ordersTab(): View {
         } else {
             notArrivedPage(body, av)
         }
+        if (ordersSeg == 0) addRow()
         if (ordersSeg != 2)                     // «Non arrivati» lists items, not orders to book
-            body.addView(ui.text("Tocca un ordine per prenotare lo scarico o registrare l'arrivo", 12f, C.FAINT).apply { gravity = Gravity.CENTER }, ui.lp(top = 24))
+            body.addView(ui.text("Tocca un ordine per prenotare lo scarico o registrare l'arrivo", 12f, C.FAINT).apply { gravity = Gravity.CENTER }, ui.lp(top = 18))
     }
     root.addView(ScrollView(this).keep("orders").apply { addView(body) }, ui.lp(h = 0, weight = 1f))
     return root
 }
 
+/**
+ * One order (2026-12-27, the design the store chose): letters · supplier · order number · state on the right, then
+ * the number row Articoli · Colli · Scarico (amber «—» = to book). No progress line («进度条感觉没有什么必要»).
+ */
 private fun MainActivity.orderCard(o: AOrder, today: String): View {
-    val c = ui.card(20, line = if (o.late) 0xFFF3B8B2.toInt() else C.LINE)
-    c.setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(14))
-    val r = ui.row()
-    r.addView(ui.initials(o.supplier, C.SLATE, 0xFFEEF2F8.toInt(), 46))
+    val c = ui.box(14)
+    if (o.late) c.background = ui.bg(C.CARD, 14, 0xFFF3B8B2.toInt())
+    val r = ui.row(Gravity.TOP)
+    r.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(10))
+    r.addView(ui.initials(o.supplier, C.GREEN, C.CARD, 48).apply { (this as android.widget.TextView).textSize = 15f })
     val t = ui.col()
     val nr = ui.row()
     nr.addView(ui.text(o.supplier, 16f, C.INK, ui.bold).oneLine(), ui.lp(w = 0, weight = 1f))
-    if (o.manual) nr.addView(ui.chip("AGGIUNTO", C.VIOLET_INK, C.VIOLET_SOFT, 10f))
+    val (chip, level) = Arrivals.chip(o, today)
+    nr.addView(ui.status(chip.substringBefore(" · "), when (level) { 1 -> 1; 2 -> 2; 3 -> 3; else -> 0 }), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
     t.addView(nr)
-    val meta = listOfNotNull(
-        if (o.lines > 0) "${o.lines} " + (if (o.lines == 1) "articolo" else "articoli") else null,
-        if (o.boxes > 0) "${o.boxes} ${colli(o.boxes)}" else null,
-        o.orderedOn?.let { (if (o.manual) "aggiunto " else "ordinato ") + Arrivals.day(it) },
-    ).joinToString(" · ")
-    t.addView(ui.text(meta, 13f, C.MUTED).oneLine(), ui.lp(top = 2))
+    val meta = listOfNotNull(o.orderNo?.let { "Ordine $it" }, if (o.entityCode >= 0 && arrivals?.home?.let { it != o.entityCode } == true) o.store.ifEmpty { null } else null,
+        o.orderedOn?.let { (if (o.manual) "aggiunto " else "ord. ") + Arrivals.day(it) }).joinToString(" · ")
+    t.addView(ui.text(meta.ifEmpty { "Ordine" }, 12.5f, C.MUTED).oneLine(), ui.lp(top = 3))
+    if (o.manual) t.addView(ui.chip("AGGIUNTO", C.VIOLET_INK, C.VIOLET_SOFT, 10f), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 6))
     r.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
     c.addView(r)
-    // progress line: Ordinato · Confermato · In viaggio · Arrivato
-    val line = ui.row()
-    val on = if (o.late) C.RED else C.TEAL
-    for (i in 1..4) {
-        line.addView(View(this).apply { background = ui.circle(if (i <= o.step) on else C.LINE2) }, ui.fixed(10, 10))
-        if (i < 4) line.addView(View(this).apply { setBackgroundColor(if (i < o.step) on else C.LINE2) }, ui.lp(w = 0, h = ui.dp(2), weight = 1f))
+    c.addView(ui.divider())
+    val b = o.booking
+    val scarico = when {
+        !o.isOpen -> Cell("Arrivato", if (o.lastAt > 0) dayTime(o.lastAt).substringBefore(' ') else "—")
+        b != null && b.date == today -> Cell("Scarico", "oggi", "", C.GREEN_INK)
+        b != null -> Cell("Scarico", Arrivals.day(b.date))
+        else -> Cell("Da prenotare", "—", "", C.AMBER_INK, C.AMBER_SOFT)
     }
-    c.addView(line, ui.lp(top = 14))
-    val labels = ui.row()
-    listOf("Ordinato", "Confermato", "In viaggio", "Arrivato").forEachIndexed { i, s ->
-        labels.addView(ui.text(s, 11f, C.MUTED).apply { gravity = when (i) { 0 -> Gravity.START; 3 -> Gravity.END; else -> Gravity.CENTER } }, ui.lp(w = 0, weight = 1f))
-    }
-    c.addView(labels, ui.lp(top = 6))
-    val (chip, level) = Arrivals.chip(o, today)
-    val cr = ui.row()
-    cr.addView(when (level) {
-        1 -> ui.chip(chip, C.GREEN_INK, C.GREEN_SOFT)
-        2 -> ui.chip(chip, C.AMBER_INK, C.AMBER_SOFT)
-        3 -> ui.chip(chip, C.RED_INK, C.RED_SOFT)
-        else -> ui.chip(chip, 0xFF3D4556.toInt(), 0xFFEEF0F4.toInt())
-    })
+    c.addView(ui.strip(listOf(Cell("Articoli", if (o.lines > 0) "${o.lines}" else "—"), Cell("Colli", if (o.boxes > 0) "${o.boxes}" else "—"), scarico)))
     val who = if (o.lastBy != null && o.lastAt > 0) o.lastBy + " · " + dayTime(o.lastAt) else o.note.orEmpty()
-    if (who.isNotEmpty()) cr.addView(ui.text(who, 12f, C.MUTED).oneLine(), ui.lp(w = 0, weight = 1f, start = 8))
-    c.addView(cr, ui.lp(top = 10))
-    bookingChip(o)?.let { c.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(10) }) }
+    val foot = ui.col()
+    if (who.isNotEmpty()) foot.addView(ui.text(who, 12f, C.MUTED).oneLine())
     o.goodsIn?.let { g ->                    // what the gestionale loaded (2026-12-19): «Caricato 30/11 · Fattura …» · «Mancano 2 articoli»
         val gr = ui.row()
         gr.addView(ui.icon(Icons.CHECK, C.MUTED, 14, 2.2f), ui.fixed(14, 14))
@@ -445,10 +467,26 @@ private fun MainActivity.orderCard(o: AOrder, today: String): View {
             ui.lp(w = 0, weight = 1f, start = 6))
         val miss = o.missing.size
         if (miss > 0) gr.addView(ui.chip(mancano(miss), C.AMBER_INK, C.AMBER_SOFT, 11f))
-        c.addView(gr, ui.lp(top = 10))
+        foot.addView(gr, ui.lp(top = if (who.isNotEmpty()) 6 else 0))
     }
-    if (o.isOpen) ui.tap(c, 20) { arrivalActions(o) }
-    else if (o.goodsIn != null) ui.tap(c, 20) { showGoodsIn(o.supplier, o.orderNo, o.goodsIn.on, o.goodsIn.invoices, o.goodsIn.lines) }
+    if (foot.childCount > 0) {
+        c.addView(ui.divider())
+        foot.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(9))
+        c.addView(foot)
+    }
+    if (o.isOpen) {
+        // the two ways in, on every open order (2026-12-27: «订单页的每个订单也要有预约卸货和确认收货的入口»)
+        c.addView(ui.divider())
+        val act = ui.row()
+        act.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(10))
+        act.addView(ui.iconButton(if (b != null) "Sposta scarico" else "Prenota scarico", Icons.CALENDAR, if (b != null) 0 else C.BLUE,
+            if (b != null) C.INK else Color.WHITE, size = 14f) { showBookDay(o.supplier, listOf(o)) }, ui.lp(w = 0, h = ui.dp(42), weight = 1f))
+        act.addView(ui.iconButton("Merce arrivata", Icons.CAMERA, C.INK, Color.WHITE, size = 14f) { showReceive(o, autoCamera = true) },
+            ui.lp(w = 0, h = ui.dp(42), weight = 1f, start = 8))
+        c.addView(act)
+        ui.tap(c, 14) { arrivalActions(o) }
+    }
+    else if (o.goodsIn != null) ui.tap(c, 14) { showGoodsIn(o.supplier, o.orderNo, o.goodsIn.on, o.goodsIn.invoices, o.goodsIn.lines) }
     return c
 }
 
