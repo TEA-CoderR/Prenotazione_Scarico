@@ -291,15 +291,14 @@ internal fun MainActivity.homeTab(): View {
     val det = when {
         sv == null -> tile(Module.DET, "Detersivi", "") { go(MainActivity.Tab.SCAN) }
         list.submitted && !list.changedSinceSubmit -> tile(Module.DET, "Detersivi", "Lista inviata · ${list.boxes} ${colli(list.boxes)}", C.GREEN_INK) { go(MainActivity.Tab.SCAN) }
-        else -> tile(Module.DET, "Detersivi", "chiude " + shortDay(sv.deadline) + " · " + leftShort(sv.deadline), C.AMBER_INK) { go(MainActivity.Tab.SCAN) }
+        else -> tile(Module.DET, "Detersivi", "chiude " + shortDay(sv.deadline), C.AMBER_INK) { go(MainActivity.Tab.SCAN) }
     }
     val ord = when {
         !ORDERS_LIVE -> tile(Module.ORD, "Ordini", "In arrivo a breve", soon = true) { go(MainActivity.Tab.ORDERS) }
         av == null -> tile(Module.ORD, "Ordini", "") { go(MainActivity.Tab.ORDERS) }
         else -> tile(Module.ORD, "Ordini", "${av.open.size} in corso") { go(MainActivity.Tab.ORDERS) }
     }
-    val tra = tile(Module.TRA, "Trasferimenti", listOfNotNull(toPick.takeIf { it > 0 }?.let { "$it da preparare" }, toRecv.takeIf { it > 0 }?.let { "$it in arrivo" })
-        .joinToString(" · ").ifEmpty { "niente da fare" }) { showTransfers() }
+    val tra = tile(Module.TRA, "Trasferimenti", when { toPick > 0 -> "$toPick da preparare"; toRecv > 0 -> "$toRecv in arrivo"; else -> "niente da fare" }) { showTransfers() }
     val uff = tile(Module.UFF, "Ufficio", when (toRead) { 0 -> "richieste e risposte"; 1 -> "1 risposta nuova"; else -> "$toRead risposte nuove" },
         if (toRead > 0) C.RED_INK else C.MUTED) { reqFilter = null; go(MainActivity.Tab.REQUESTS) }
     body.addView(ui.caption("Moduli").apply { textSize = 11.5f; setPadding(ui.dp(4), 0, 0, 0) }, ui.lp(top = 18))
