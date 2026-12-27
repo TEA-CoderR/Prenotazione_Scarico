@@ -142,23 +142,6 @@ fun Ui.stats(items: List<Stat>): View {
     return r
 }
 
-/** List row: leading view, title (1 line), subtitle (1 line), trailing view. Tap = onClick. */
-fun Ui.listRow(lead: View?, title: CharSequence, sub: CharSequence?, subColor: Int = C.MUTED, trail: View? = null,
-               code: CharSequence? = null, onClick: (() -> Unit)? = null): LinearLayout {
-    val r = row()
-    r.setPadding(dp(4), dp(10), dp(4), dp(10))
-    r.minimumHeight = dp(60)
-    if (lead != null) r.addView(lead)
-    val c = col()
-    c.addView(text(title, 15f, C.INK, medium).lines(if (code != null) 2 else 1))
-    if (!code.isNullOrEmpty()) c.addView(codeText(code), lp(top = 2))
-    if (!sub.isNullOrEmpty()) c.addView(text(sub, 12f, subColor).oneLine(), lp(top = 3))
-    r.addView(c, lp(w = 0, weight = 1f, start = if (lead != null) 12 else 0))
-    if (trail != null) r.addView(trail, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
-    if (onClick != null) tap(r, 12) { onClick() }
-    return r
-}
-
 fun Ui.divider(inset: Int = 0): View = View(this.ctx()).apply {
     setBackgroundColor(0xFFE9EDF3.toInt())
     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply { marginStart = dp(inset) }
@@ -175,15 +158,6 @@ fun Ui.largeTitle(title: String, sub: String?, trailing: View? = null): View {
     c.addView(r)
     if (!sub.isNullOrEmpty()) c.addView(text(sub, 13f, C.MUTED).oneLine(), lp(top = 4))
     return c
-}
-
-/** Round icon button (44 dp). */
-fun Ui.iconTap(spec: Icons.Spec, color: Int, desc: String, onDark: Boolean = false, onClick: () -> Unit): View {
-    val f = FrameLayout(ctx())
-    f.addView(icon(spec, color, 22, 2.2f), FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
-    f.contentDescription = desc
-    f.layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
-    return tap(f, 999, onDark) { onClick() }
 }
 
 /**
@@ -352,3 +326,55 @@ fun Ui.codeText(s: CharSequence): TextView = text(s, 12f, C.MUTED, mono).oneLine
 
 /** «12345 · 8001234567890» (empty parts left out). */
 fun codeEan(code: String?, ean: String?): String = listOfNotNull(code?.ifEmpty { null }, ean?.ifEmpty { null }).joinToString(" · ")
+
+/**
+ * One cell of [strip]: a small label over a big number (the «In negozio · Venduti 30g · In arrivo · Basta per» row of
+ * the scan results, 2026-12-27: the order pages use the same look). `fill` colours the whole cell (red = late).
+ */
+data class Cell(val label: String, val value: String, val unit: String = "", val color: Int = C.INK, val fill: Int = 0)
+
+/** A row of [Cell]s with thin lines between them (put it at the bottom of a card, under a divider). */
+fun Ui.strip(cells: List<Cell>): LinearLayout {
+    val r = row(Gravity.TOP)
+    for ((i, c) in cells.withIndex()) {
+        if (i > 0) r.addView(View(r.context).apply { setBackgroundColor(C.LINE) }, LinearLayout.LayoutParams(dp(1), LinearLayout.LayoutParams.MATCH_PARENT))
+        val k = col()
+        k.setPadding(dp(10), dp(8), dp(6), dp(9))
+        if (c.fill != 0) k.setBackgroundColor(c.fill)
+        k.addView(text(c.label, 11.5f, if (c.color == C.INK) C.INK else c.color, medium).oneLine())
+        val v = row(Gravity.BOTTOM)
+        v.addView(text(c.value, 20f, c.color, bold).oneLine().apply { includeFontPadding = false })
+        if (c.unit.isNotEmpty()) v.addView(text(" " + c.unit, 11f, if (c.color == C.INK) C.MUTED else c.color).oneLine())
+        k.addView(v, lp(top = 3))
+        r.addView(k, lp(w = 0, h = LinearLayout.LayoutParams.MATCH_PARENT, weight = 1f))
+    }
+    return r
+}
+
+/** A white card with a thin line (the cards of the order pages, 2026-12-27), its children clipped to the corners. */
+fun Ui.box(radius: Int = 14): LinearLayout = col().apply {
+    background = bg(C.CARD, radius, C.LINE)
+    outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+    clipToOutline = true
+}
+
+/** Small round status label (Prenotato · Da prenotare · In ritardo …): 1 green, 2 amber, 3 red, 4 blue, else grey. */
+fun Ui.status(label: String, level: Int, size: Float = 11.5f): TextView {
+    val (fg, fill) = when (level) {
+        1 -> C.GREEN_INK to C.GREEN_SOFT
+        2 -> C.AMBER_INK to C.AMBER_SOFT
+        3 -> C.RED_INK to C.RED_SOFT
+        4 -> C.BLUE_INK to C.BLUE_SOFT
+        else -> C.SLATE to C.SLATE_SOFT
+    }
+    return text(label, size, fg, bold).oneLine().apply { background = bg(fill, 999); setPadding(dp(9), dp(4), dp(9), dp(4)) }
+}
+
+/** Grey caps label with an optional count / word on the right (the «DA PRENOTARE · 4» of a card). */
+fun Ui.cardHead(title: String, right: String = "", rightColor: Int = C.MUTED): LinearLayout {
+    val r = row()
+    r.setPadding(dp(14), dp(12), dp(14), dp(6))
+    r.addView(caption(title).apply { textSize = 11.5f }, lp(w = 0, weight = 1f))
+    if (right.isNotEmpty()) r.addView(text(right, 12.5f, rightColor, bold).oneLine())
+    return r
+}

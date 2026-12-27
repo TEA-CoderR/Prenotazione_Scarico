@@ -46,12 +46,17 @@ class MainActivity : Activity() {
     internal lateinit var ui: Ui
     internal var catalog: Catalog? = null
     internal lateinit var list: StoreList
-    internal val io = Executors.newSingleThreadExecutor()
+    // one background thread; work handed to it after the page is gone (a redraw posted just before onDestroy) is dropped
+    // instead of closing the app (2026-12-26: RejectedExecutionException from loadArrivals on the screenshots)
+    internal val io = java.util.concurrent.ThreadPoolExecutor(1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+        java.util.concurrent.LinkedBlockingQueue(), java.util.concurrent.ThreadPoolExecutor.DiscardPolicy())
     internal val main = Handler(Looper.getMainLooper())
     private var tones: ToneGenerator? = null
 
     /** STORES = «Negozi» of the BMS warehouse scanner (BmsScreen.kt). */
     internal enum class Tab { HOME, ORDERS, SUPPLIERS, SCAN, LIST, TASKS, REQUESTS, VOLANTINO, HISTORY, STORES }
+    /** The pieces of the look of 2026-12-27 (V5.kt). */
+    internal val v5 by lazy { V5(this) }
     internal var tab = Tab.HOME
     /** «Ordini e arrivi» (ModulesScreen.kt): last answer of the server, when, and why it failed. */
     internal var arrivals: ArrivalsView? = null
@@ -327,7 +332,7 @@ class MainActivity : Activity() {
         // the error and where it happened in this app's code (what is worth a photo)
         val ours = lines.filter { it.contains("it.casate.scanner") }.take(6)
         val short = (lines.take(2) + ours).joinToString("\n").take(1200)
-        ui.notice("L'app si era chiusa per un errore", "Fai una foto a questa schermata e mandala all'ufficio acquisti:\n\n$short")
+        v5.notice("L'app si era chiusa per un errore", "Fai una foto a questa schermata e mandala all'ufficio acquisti:\n\n$short")
     }
 
     override fun onResume() {
@@ -348,7 +353,8 @@ class MainActivity : Activity() {
             askStillHere()
         }
         // every 30 minutes (was 3 hours): a forced update must block the old scanners soon
-        if (System.currentTimeMillis() - updateAt > 30 * 60_000L) checkUpdate(false)
+        // (TEST app: every 2 minutes, so a new test build shows up while it is being tried)
+        if (System.currentTimeMillis() - updateAt > (if (isTest) 2 else 30) * 60_000L) checkUpdate(false)
         main.removeCallbacks(tick)
         main.postDelayed(tick, 60_000)
     }
@@ -393,6 +399,7 @@ class MainActivity : Activity() {
 
     // ================================================================== frame: tabs + bottom navigation
     internal fun go(t: Tab) {
+        if (t != tab) ordersQuery = ""
         if (t != tab) Lists.forget()        // another page: its lists start at the top, no search left on
         tab = t
         render()
@@ -401,6 +408,7 @@ class MainActivity : Activity() {
     /** Redraws the current tab (cheap: the screens are small). */
     internal fun render() {
         if (!api.paired) return
+        val wasFull = fullScreen
         fullScreen = false
         Guide.open = false
         pageBack = null
@@ -408,11 +416,11 @@ class MainActivity : Activity() {
         finder = null
         imeHook = null
         val col = ui.col()
-        col.setBackgroundColor(C.CANVAS)
+        col.setBackgroundColor(Color.WHITE)
         // a manager scanner that has not chosen a store yet: «In quale negozio sei?» (ManagerSwitch.kt)
         if (isManager && api.store < 0) {
             navParts = null
-            col.addView(chooseStorePage(), ui.lp(h = 0, weight = 1f))
+            col.addView(Scale5(this, chooseStorePage()), ui.lp(h = 0, weight = 1f))
             statusBar(dark = false)
             page.removeAllViews()
             page.addView(col)
@@ -420,6 +428,8 @@ class MainActivity : Activity() {
         }
         // the BMS warehouse has its own app: the orders to split among the stores (BmsScreen.kt)
         if (isBms && tab != Tab.HOME && tab != Tab.STORES) tab = Tab.HOME
+        val shown = if (isBms) "bms$tab" else "$tab"
+        tabChanged = shown != lastShown
         val content = if (isBms) (if (tab == Tab.STORES) bmsStoresTab() else bmsHome()) else when (tab) {
             Tab.HOME, Tab.STORES -> homeTab()
             Tab.ORDERS -> ordersTab()
@@ -431,22 +441,26 @@ class MainActivity : Activity() {
             Tab.VOLANTINO -> volantinoTab()
             Tab.HISTORY -> historyTab()
         }
-        val light = tab == Tab.HOME || tab == Tab.STORES || tab == Tab.ORDERS || tab == Tab.SUPPLIERS || tab == Tab.SCAN || tab == Tab.LIST
+        val light = tab == Tab.HOME || tab == Tab.STORES || tab == Tab.ORDERS || tab == Tab.SUPPLIERS || tab == Tab.SCAN
         if (light || tab == Tab.REQUESTS) {
-            // the bar lies over the bottom of the page: the raised scan button sticks out over the page
+            // the bar floats over the bottom of the page (V5Home.bottomNav): the page leaves room under its last row
             val f = FrameLayout(this)
-            f.addView(content, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply { bottomMargin = if (imeOpen) 0 else ui.dp(NAV_BAR) })
+            f.addView(content, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
             val nav = bottomNav()
             if (imeOpen) nav.visibility = View.GONE
             f.addView(nav)
             navParts = content to nav
-            col.addView(f, ui.lp(h = 0, weight = 1f))
-        } else { navParts = null; col.addView(content, ui.lp(h = 0, weight = 1f)) }
+            col.addView(Scale5(this, f), ui.lp(h = 0, weight = 1f))
+        } else { navParts = null; col.addView(Scale5(this, content), ui.lp(h = 0, weight = 1f)) }
         statusBar(dark = false)
+        window.statusBarColor = Color.WHITE
         saveScrolls(page)
         page.removeAllViews()
         page.addView(col)
         restoreScrolls(col)
+        // back from a page: slides in from the left; another tab: rises (a redraw of the same tab stays still)
+        if (wasFull) Motion.enter(col, forward = false) else if (tabChanged) { Motion.rise(col); Motion.stagger(col) }
+        lastShown = shown
         afterRender?.invoke()
         afterRender = null
         main.post { focusSink() }
@@ -454,6 +468,9 @@ class MainActivity : Activity() {
     }
 
     internal var afterRender: (() -> Unit)? = null
+    private var lastShown = ""
+    /** This redraw shows another tab (the bar's lit tab pops, ModulesScreen.bottomNav). */
+    internal var tabChanged = false
 
     // ---- the keyboard is up: the bottom bar and the raised scan button go away (2026-12-10, the store: with the
     // keyboard, the bar and the button the list had a few lines left). The page takes their room back.
@@ -470,14 +487,13 @@ class MainActivity : Activity() {
         if (open == imeOpen) return
         imeOpen = open
         imeHook?.invoke(open)
-        val (content, nav) = navParts ?: return
+        val (_, nav) = navParts ?: return
         nav.visibility = if (open) View.GONE else View.VISIBLE
-        (content.layoutParams as? FrameLayout.LayoutParams)?.let { it.bottomMargin = if (open) 0 else ui.dp(NAV_BAR); content.layoutParams = it }
     }
     /** The search of the list on screen (ListFind.kt), null on pages without one. */
     internal var finder: Finder? = null
     /** Not now: the store is typing in a search field (a redraw would close the keyboard). */
-    internal val typing get() = finder?.typing == true || search.isNotEmpty()
+    internal val typing get() = finder?.typing == true || search.isNotEmpty() || (tab == Tab.ORDERS && ordersQuery.isNotEmpty())
 
     /**
      * Full-screen page without tabs. `back` = where the back key goes, the same as the page's ← arrow (null only
@@ -496,6 +512,8 @@ class MainActivity : Activity() {
         navParts = null
         page.removeAllViews()
         page.addView(v)
+        Motion.enter(v)
+        Motion.stagger(v)
     }
 
     internal fun statusBar(dark: Boolean) {
@@ -544,7 +562,7 @@ class MainActivity : Activity() {
         val t = ui.row()
         if (onBack != null) t.addView(roundBack { onBack() }, ui.fixed(40, 40))
         val tc = ui.col()
-        tc.addView(ui.text(title, 22f, C.INK, ui.bold).apply { letterSpacing = -0.01f }.oneLine())
+        tc.addView(ui.text(title, 24f, C.INK, ui.bold).apply { letterSpacing = -0.02f }.oneLine())
         val fg = when (subColor) { C.YELLOW -> C.AMBER_INK; C.ON_NAVY_MUTED, C.ON_NAVY -> C.MUTED; else -> subColor }
         if (!sub.isNullOrEmpty()) tc.addView(ui.text(sub, 13f, fg, ui.medium).oneLine(), ui.lp(top = 1))
         t.addView(tc, ui.lp(w = 0, weight = 1f, start = if (onBack != null) 12 else 2))
@@ -630,15 +648,6 @@ class MainActivity : Activity() {
     internal fun dayTime(ms: Long): String =
         Instant.ofEpochMilli(ms).atZone(rome).format(DateTimeFormatter.ofPattern("dd/MM HH:mm", Locale.ITALIAN))
 
-    internal fun countdown(deadline: Long): String {
-        val left = (deadline - System.currentTimeMillis()) / 60_000
-        if (left <= 0) return "chiusa"
-        val d = left / (60 * 24)
-        val h = (left / 60) % 24
-        val m = left % 60
-        return when { d > 0 -> "$d g $h h"; h > 0 -> "$h h $m min"; else -> "$m min" }
-    }
-
     internal fun eur(v: Double?): String = if (v == null || v <= 0) "–" else "€ " + String.format(Locale.ITALY, "%.2f", v)
     internal fun n(v: Double?): String = when {
         v == null -> "–"
@@ -660,13 +669,6 @@ class MainActivity : Activity() {
         Kind.UNKNOWN -> C.FAINT
     }
 
-    internal fun lineColor(kind: String) = when (kind) {
-        "sub" -> C.BLUE
-        "urgent" -> C.ORANGE
-        "remind" -> C.AMBER
-        else -> C.GREEN
-    }
-
     internal fun showKeyboard(v: View) {
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(v, InputMethodManager.SHOW_IMPLICIT)
     }
@@ -681,8 +683,6 @@ class MainActivity : Activity() {
         catalog?.imageUrl?.takeIf { it.contains("{ean}") }?.let { ui.images?.template = it }
         catalog?.imageBackupUrl?.let { ui.images?.backup = it }       // "" = the office switched backup photos off
     }
-
-    internal fun catalogDate(): String = runCatching { dayTime(Instant.parse(catalog!!.publishedAt).toEpochMilli()).substring(0, 5) }.getOrDefault("")
 
     // ================================================================== server
     /** Sends this scanner's changes and picks up the other scanners' ones. */
@@ -751,16 +751,16 @@ class MainActivity : Activity() {
     }
 
     internal fun menu() {
-        ui.choose(api.deviceName.ifEmpty { "Scanner" }, "$store · app " + Updater.installedName(this), null, listOfNotNull(
-            if (isManager) Opt("Cambia negozio", "Lavora per un altro negozio o per il BMS", Icons.SWAP, C.VIOLET, C.VIOLET_SOFT) { switchSheet() } else null,
-            Opt("Aggiorna catalogo", "Scarica subito le ultime novità dall'ufficio", Icons.REFRESH, C.BLUE, C.BLUE_SOFT) { refreshCatalog(true); sync(false) },
-            Opt("Aggiorna l'app", "Installa la nuova versione se c'è", Icons.DOWN, C.GREEN, C.GREEN_SOFT) { checkUpdate(true) },
-            Opt("Novità e guida", "Cosa c'è di nuovo e come si usa", Icons.SPARK, C.VIOLET, C.VIOLET_SOFT) { showGuide(guideNow()) },
-            Opt("Stato scanner", "Se il lettore non legge i codici", Icons.SCAN, C.SLATE, C.SLATE_SOFT) { scannerStatus() },
-            Opt("Scollega scanner", "Servirà un nuovo codice dall'ufficio", Icons.CLOSE, danger = true) {
-                ui.ask("Scollegare lo scanner?", "Servirà un nuovo codice dall'ufficio acquisti." +
+        v5.choose(api.deviceName.ifEmpty { "Scanner" }, "$store · app " + Updater.installedName(this), listOfNotNull(
+            if (isManager) Opt("Cambia negozio", "Lavora per un altro negozio o per il BMS", I5.SWAP) { switchSheet() } else null,
+            Opt("Aggiorna catalogo", "Scarica subito le ultime novità dall'ufficio", Icons.REFRESH) { refreshCatalog(true); sync(false) },
+            Opt("Aggiorna l'app", "Installa la nuova versione se c'è", I5.DROP_IN) { checkUpdate(true) },
+            Opt("Novità e guida", "Cosa c'è di nuovo e come si usa", Icons.SPARK) { showGuide(guideNow()) },
+            Opt("Stato scanner", "Se il lettore non legge i codici", I5.SCAN) { scannerStatus() },
+            Opt("Scollega scanner", "Servirà un nuovo codice dall'ufficio", I5.X, danger = true) {
+                v5.ask("Scollegare lo scanner?", "Servirà un nuovo codice dall'ufficio acquisti." +
                     (if (list.pending.isNotEmpty()) "\n${list.pending.size} modifiche non ancora inviate andranno perse." else ""),
-                    "Scollega", C.RED, Icons.CLOSE) { unpaired() }
+                    "Scollega", K5.RED) { unpaired() }
             },
         ))
     }
@@ -786,7 +786,7 @@ class MainActivity : Activity() {
             append("\nLetture: ").append(scansIntent).append(" dirette · ").append(scansKeys).append(" da tastiera · ")
                 .append(scansField).append(" scritte nel campo")
         }
-        ui.ask("Stato dello scanner", msg, "Ripristina lo scanner", C.NAVY, Icons.REFRESH, "Chiudi") {
+        v5.ask("Stato dello scanner", msg, "Ripristina", cancel = "Chiudi") {
                 dwTries = 0; dwResult = null; dwActive = null; api.dwOk = false
                 if (Scanners.isHoneywell) { Scanners.release(this); main.postDelayed({ Scanners.claim(this) }, 500) }
                 else DataWedge.configure(this)
@@ -801,7 +801,7 @@ class MainActivity : Activity() {
 
     internal fun checkUpdate(manual: Boolean) {
         updateAt = System.currentTimeMillis()
-        if (isTest) { if (manual) toast("Versione di prova: si aggiorna a mano"); return }
+        if (isTest) { checkTestUpdate(manual); return }
         Thread {
             val u = Updater.latest(api.baseUrl)
             val mine = Updater.installed(this)
@@ -822,6 +822,25 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    /** TEST app (2026-12-27, user: «not every time from the site»): the newest test build, offered like a normal update;
+     *  never forced, never installed by itself at night. */
+    private fun checkTestUpdate(manual: Boolean) {
+        Thread {
+            val u = Updater.latest(api.baseUrl, test = true)
+            val mine = Updater.installed(this)
+            main.post {
+                val had = update
+                update = if (AppUpdate.isNewer(u, mine)) u else null
+                if (had?.versionCode != update?.versionCode && api.paired && !fullScreen && !sheet.isOpen) render()
+                if (manual) {
+                    val nu = update
+                    if (nu != null) startUpdate(nu)
+                    else toast(if (u == null) "Nessuna connessione: riprova più tardi" else "Versione di prova aggiornata · ${Updater.installedName(this)}")
+                }
+            }
+        }.start()
+    }
+
     // ---- forced update (2026-12-26, user: «a version all scanners must install before they can be used»)
     internal var forcedView: View? = null
         private set
@@ -834,18 +853,16 @@ class MainActivity : Activity() {
         if (sheet.isOpen) sheet.close()
         val c = ui.col(24)
         c.gravity = Gravity.CENTER
-        c.setBackgroundColor(C.CANVAS)
+        c.setBackgroundColor(Color.WHITE)
         c.isClickable = true                      // nothing under it can be touched
-        c.addView(ui.iconBadge(Icons.DOWN, C.AMBER_SOFT, C.AMBER_INK, 72, 36), LinearLayout.LayoutParams(ui.dp(72), ui.dp(72)))
-        c.addView(ui.text("Aggiornamento obbligatorio", 22f, C.INK, ui.bold).apply { gravity = Gravity.CENTER }, ui.lp(top = 18))
-        c.addView(ui.text("L'ufficio ha pubblicato una versione che serve a tutti gli scanner. " +
-            "Aggiorna per continuare: ci vuole un minuto, la lista e il collegamento restano.", 15f, C.MUTED)
-            .apply { gravity = Gravity.CENTER }, ui.lp(top = 10))
-        val to = u?.versionName ?: "1.0.${api.forcedMin}"
-        c.addView(ui.text("Versione ${Updater.installedName(this)} → $to", 14f, C.INK, ui.medium).apply { gravity = Gravity.CENTER }, ui.lp(top = 16))
-        if (offline) c.addView(ui.text("Nessuna connessione: collega lo scanner al Wi-Fi.", 13f, C.RED_INK).apply { gravity = Gravity.CENTER }, ui.lp(top = 8))
-        c.addView(ui.iconButton("Aggiorna ora", Icons.DOWN, C.BLUE) { if (u != null) startUpdate(u) else checkUpdate(true) },
-            ui.lp(h = ui.dp(52), top = 24))
+        fun line(t: String, size: Float, color: Int, weight: Int, top: Int) = c.addView(v5.text(t, size, color, weight, line = 1.4f).apply { gravity = Gravity.CENTER }, ui.lp(top = top))
+        c.addView(v5.icon(I5.DROP_IN, 44, K5.BLUE, 1.8f), LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)))
+        line("Aggiornamento obbligatorio", 22f, K5.INK, 800, 18)
+        line("L'ufficio ha pubblicato una versione che serve a tutti gli scanner. " +
+            "Aggiorna per continuare: ci vuole un minuto, la lista e il collegamento restano.", 15f, K5.MUT, 500, 10)
+        line("Versione ${Updater.installedName(this)} → ${u?.versionName ?: "1.0.${api.forcedMin}"}", 14f, K5.INK, 600, 16)
+        if (offline) line("Nessuna connessione: collega lo scanner al Wi-Fi.", 13f, K5.RED, 600, 8)
+        c.addView(v5.btn("Aggiorna ora", icon = I5.DROP_IN) { if (u != null) startUpdate(u) else checkUpdate(true) }, ui.lp(h = ui.dp(52), top = 24))
         // under the windows (permission, progress) so they stay usable
         root.addView(c, root.indexOfChild(sheet.layer).coerceAtLeast(0),
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -855,27 +872,27 @@ class MainActivity : Activity() {
 
     internal fun startUpdate(u: AppUpdate) {
         if (!Updater.canInstall(this)) {
-            ui.ask("Permetti gli aggiornamenti", "Solo la prima volta: attiva «Consenti da questa fonte», poi torna qui e tocca di nuovo «Aggiorna».",
-                "Apri impostazioni", C.BLUE) { Updater.openInstallPermission(this) }
+            v5.ask("Permetti gli aggiornamenti", "Solo la prima volta: attiva «Consenti da questa fonte», poi torna qui e tocca di nuovo «Aggiorna».",
+                "Apri impostazioni") { Updater.openInstallPermission(this) }
             return
         }
         api.savePending(list)
         val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-        val pct = ui.text("0%", 13f, C.MUTED)
-        val c = ui.col()
-        c.addView(ui.text("Versione ${Updater.installedName(this)} → ${u.versionName}", 14f, C.INK, ui.medium))
-        c.addView(bar, ui.lp(top = 14))
-        c.addView(pct, ui.lp(top = 6))
-        val dlg = ui.busy("Aggiornamento", c)
+        bar.progressTintList = android.content.res.ColorStateList.valueOf(K5.BLUE)
+        val pct = v5.text("0%", 13f, K5.GREY, 600)
+        val dlg = v5.sheet("Aggiornamento", "Versione ${Updater.installedName(this)} → ${u.versionName}", cancelable = false) { b, _ ->
+            b.addView(bar, ui.lp(top = 16))
+            b.addView(pct, ui.lp(top = 6))
+        }
         Thread {
             val r = runCatching {
-                val f = Updater.download(this, api.baseUrl, u) { p -> main.post { bar.progress = p; pct.text = "$p%" } }
+                val f = Updater.download(this, api.baseUrl, u, isTest) { p -> main.post { bar.progress = p; pct.text = "$p%" } }
                 main.post { pct.text = "Installazione…" }
                 Updater.install(this, f)
             }
             main.post {
                 dlg.close()
-                r.exceptionOrNull()?.let { e -> ui.notice("Aggiornamento non riuscito", (e.message ?: "Errore") + "\nRiprova con il Wi-Fi.") }
+                r.exceptionOrNull()?.let { e -> v5.notice("Aggiornamento non riuscito", (e.message ?: "Errore") + "\nRiprova con il Wi-Fi.") }
             }
         }.start()
     }

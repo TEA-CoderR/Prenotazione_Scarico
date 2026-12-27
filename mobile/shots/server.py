@@ -250,10 +250,16 @@ GI_FACCO = goods_in(day(-1), ["FT 2291"], "diff", [
     ("8000000000468", "100468", "SPUGNA ABRASIVA VERDE 3 PZ", 12, 0), ("8000000000017", "100017", "DASH PODS 3IN1 ALPINE 31 PZ", 2, 2)])
 
 
+ORDER_ITEMS = [{"ean": e, "name": nm, "boxes": b} for e, nm, b in [
+    ("8000000000017", "DASH PODS 3IN1 ALPINE 31 PZ", 2), ("8000000000079", "AJAX PAVIMENTI LIMONE 1 L", 1), ("8000000000116", "SVELTO PIATTI LIMONE 930 ML", 3),
+    ("8000000000123", "PRIL GEL LIMONE 1 L", 1), ("8000000000222", "SCOTTEX CARTA CUCINA 4 ROTOLI", 2), ("8000000000345", "TENDERLY FAZZOLETTI 10 PZ", 1),
+    ("8000000000468", "SPUGNA ABRASIVA VERDE 3 PZ", 1), ("8000000000093", "LYSOFORM CLASSICO 1 L", 1)]]
+
+
 def arrivals():
     def o(i, sup, exp, status, late=False, boxes=12, n=8, is_open=True, rec=None, booking=None, manual=False, no=None, gi=None, ent=3):
         return {"id": i, "supplier": sup, "orderedOn": day(-5), "expected": exp, "status": status, "isOpen": is_open, "late": late, "boxes": boxes,
-                "lines": [{} for _ in range(n)], "note": None, "receipts": [rec] if rec else [], "booking": booking, "manual": manual, "orderNo": no,
+                "lines": [dict(ORDER_ITEMS[k % len(ORDER_ITEMS)]) for k in range(n)], "note": None, "receipts": [rec] if rec else [], "booking": booking, "manual": manual, "orderNo": no,
                 "goodsIn": gi, "entityCode": ent, "store": "BMS" if ent == 0 else "SAN FILIPPO"}
 
     def missing(oid, sup, no, gi):

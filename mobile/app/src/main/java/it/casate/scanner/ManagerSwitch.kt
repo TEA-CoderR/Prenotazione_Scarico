@@ -78,23 +78,8 @@ internal fun MainActivity.loadStoreLines(then: () -> Unit) {
     }
 }
 
-private fun MainActivity.storeBadge(code: Int, size: Int, on: Boolean = false): View =
-    ui.text(ManagerState.short(code), if (code == Bms.STORE) 13f else 16f, if (on) Color.WHITE else if (code == Bms.STORE) C.BLUE_INK else C.VIOLET_INK, ui.bold).apply {
-        gravity = Gravity.CENTER
-        background = ui.bg(if (on) C.VIOLET_INK else if (code == Bms.STORE) C.BLUE_SOFT else C.VIOLET_SOFT, 13)
-        layoutParams = LinearLayout.LayoutParams(ui.dp(size), ui.dp(size))
-    }
-
-/** Oggi of a manager scanner: the store's letters on violet with a small ⇄ (a store scanner never has it). */
-internal fun MainActivity.managerBadge(): View {
-    val f = android.widget.FrameLayout(this)
-    f.addView(storeBadge(api.store, 44).apply { layoutParams = android.widget.FrameLayout.LayoutParams(ui.dp(44), ui.dp(44)) })
-    val b = ui.iconBadge(Icons.SWAP, C.VIOLET_INK, Color.WHITE, 20, 12, 2.4f)
-    f.addView(b, android.widget.FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.BOTTOM or Gravity.END))
-    f.layoutParams = LinearLayout.LayoutParams(ui.dp(50), ui.dp(50))
-    f.contentDescription = "Menu dello scanner"
-    return f
-}
+/** The icon of a store (shop front) or of the BMS warehouse. */
+private fun MainActivity.storeIcon(code: Int): View = v5.icon(if (code == Bms.STORE) I5.PALLET else I5.STORE, 22, K5.INK, 1.8f)
 
 /** The stores the device may use, the office's order (stores first, BMS last as on the desktop program). */
 private fun MainActivity.myStores(): List<Int> = api.stores.ifEmpty { listOf(1, 2, 3, 4, 5, 0) }
@@ -106,77 +91,44 @@ private fun MainActivity.myStores(): List<Int> = api.stores.ifEmpty { listOf(1, 
 internal fun MainActivity.chooseStorePage(): View {
     if (ManagerState.lines == null && !ManagerState.busy) loadStoreLines { if (isManager && api.store < 0) render() }
     val body = ui.col()
-    body.setPadding(ui.dp(18), ui.dp(18), ui.dp(18), ui.dp(24))
-    val top = ui.row()
-    top.addView(ui.iconBadge(Icons.STORE, C.VIOLET_SOFT, C.VIOLET_INK, 48, 24, 2.2f), ui.fixed(48, 48))
     val who = ui.col()
-    who.addView(ui.text("Ciao ${api.deviceName.substringAfter("·").trim().ifEmpty { api.deviceName }}", 22f, C.INK, ui.bold).oneLine())
-    who.addView(ui.text("Scanner di gestione", 13f, C.MUTED).oneLine(), ui.lp(top = 1))
-    top.addView(who, ui.lp(w = 0, weight = 1f, start = 12))
-    ui.tap(top, 14) { menu() }
-    body.addView(top)
-    body.addView(ui.text("In quale negozio sei?", 18f, C.INK, ui.bold), ui.lp(top = 22))
+    who.setPadding(ui.dp(22), ui.dp(14), ui.dp(12), 0)
+    who.addView(v5.text("Scanner di gestione", 14f, K5.GREY, 500).oneLine())
+    who.addView(v5.big("Ciao ${api.deviceName.substringAfter("·").trim().ifEmpty { api.deviceName }}"))
+    ui.tap(who, 12) { menu() }
+    body.addView(who)
+    body.addView(v5.sec("In quale negozio sei?"))
     val lines = ManagerState.lines?.associateBy { it.store }
-    for (code in myStores()) {
-        val r = ui.row()
-        r.background = ui.bg(C.CARD, 18, C.LINE)
-        r.setPadding(ui.dp(14), ui.dp(12), ui.dp(12), ui.dp(12))
-        r.minimumHeight = ui.dp(68)
-        r.addView(storeBadge(code, 44))
-        val t = ui.col()
-        t.addView(ui.text(ManagerState.name(code), 16f, C.INK, ui.bold).oneLine())
-        val sub = ManagerState.summary(lines?.get(code), api.pendingCount(code)) { shortDay(it) }
-        if (sub.isNotEmpty()) t.addView(ui.text(sub, 12.5f, C.MUTED).oneLine(), ui.lp(top = 2))
-        r.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
-        r.addView(ui.icon(Icons.NEXT, C.FAINT, 18, 2f), ui.fixed(18, 18))
-        r.contentDescription = ManagerState.name(code)
-        ui.tap(r, 18) { switchTo(code) }
-        body.addView(r, ui.lp(top = 10))
-    }
-    body.addView(ui.text("Puoi cambiare negozio quando vuoi toccando il suo nome. Quello che fai conta per il negozio scelto, a nome «${api.deviceName}».",
-        13f, C.MUTED).apply { setLineSpacing(0f, 1.15f) }, ui.lp(top = 16))
-    return ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(body) }
+    val g = v5.grp()
+    for (code in myStores()) g.addView(v5.row(storeIcon(code), ManagerState.name(code),
+        ManagerState.summary(lines?.get(code), api.pendingCount(code)) { shortDay(it) }, size = 15f) { switchTo(code) })
+    body.addView(g, v5.grpLp())
+    body.addView(v5.note("Puoi cambiare negozio quando vuoi toccando il suo nome. Quello che fai conta per il negozio scelto, a nome «${api.deviceName}»."))
+    return v5.page(null, body, bottom = 24)
 }
 
 /** The line under the store's name on Oggi: «Gestione · Luca · sab 12 dic» (manager) instead of only the date. */
 internal fun MainActivity.managerSubtitle(today: String): CharSequence {
     val name = api.deviceName.substringAfter("·").trim().ifEmpty { api.deviceName }
     val s = android.text.SpannableString("Gestione · $name · $today")
-    s.setSpan(android.text.style.ForegroundColorSpan(C.VIOLET_INK), 0, "Gestione · $name".length, 0)
-    s.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, "Gestione · $name".length, 0)
+    s.setSpan(android.text.style.ForegroundColorSpan(K5.INK), 0, "Gestione · $name".length, 0)
     return s
 }
 
-/** «Cambia negozio»: one row per store, the current one marked; fresh numbers are loaded while it is open. */
+/** «Cambia negozio»: one row per store, the current one ticked; changes not sent yet are said under their store. */
 internal fun MainActivity.switchSheet() {
     if (!isManager) return menu()
-    val s = Sheet(ui, "Cambia negozio", "Lista, trasferimenti e richieste passano al negozio che scegli.")
-    fun fill() {
-        s.body.removeAllViews()
-        val lines = ManagerState.lines?.associateBy { it.store }
+    v5.sheet("Cambia negozio") { b, s ->
+        b.addView(v5.text("Lista, trasferimenti e richieste passano al negozio che scegli.", 13f, K5.GREY, 500, line = 1.25f), ui.lp(top = 2, bottom = 12))
+        val g = v5.grp()
         for (code in myStores()) {
             val cur = code == api.store
-            val r = ui.row()
-            r.background = if (cur) ui.bg(0xFFF6F3FF.toInt(), 16, C.VIOLET_INK, 2) else ui.bg(C.CARD, 16, C.LINE)
-            r.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
-            r.minimumHeight = ui.dp(62)
-            r.addView(storeBadge(code, 42))
-            val t = ui.col()
-            t.addView(ui.text(ManagerState.name(code), 16f, C.INK, ui.bold).oneLine())
-            val sub = ManagerState.summary(lines?.get(code), if (cur) list.pending.size else api.pendingCount(code)) { shortDay(it) }
-            val line = if (cur) "Sei qui" + (if (sub.isNotEmpty()) " · $sub" else "") else sub
-            if (line.isNotEmpty()) t.addView(ui.text(line, 12.5f, C.MUTED).oneLine(), ui.lp(top = 2))
-            r.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
-            if (cur) r.addView(ui.chip("ADESSO", Color.WHITE, C.VIOLET_INK, 10f))
-            r.contentDescription = ManagerState.name(code)
-            ui.tap(r, 16) { s.close(); if (!cur) switchTo(code) }
-            s.body.addView(r, ui.lp(top = if (s.body.childCount == 0) 0 else 8))
+            val n = if (cur) list.pending.size else api.pendingCount(code)
+            g.addView(v5.row(storeIcon(code), ManagerState.name(code), if (n > 0) "$n " + (if (n == 1) "modifica non inviata" else "modifiche non inviate") else null,
+                size = 15f, subColor = K5.AMBER, trail = if (cur) v5.icon(I5.CHECK, 22, K5.BLUE, 2.6f) else null, chevron = false) { s.close(); if (!cur) switchTo(code) })
         }
+        b.addView(g)
     }
-    fill()
-    s.foot.addView(ui.spacer(6))
-    s.show()
-    if (System.currentTimeMillis() - ManagerState.at > 30_000) loadStoreLines { if (s.dialog.isShowing) fill() }
 }
 
 /**
@@ -190,16 +142,16 @@ internal fun MainActivity.switchTo(to: Int) {
     if (waiting == 0) return doSwitch(to)
     val fromName = Api.STORES[from] ?: ""
     val toName = Api.STORES[to] ?: ""
-    ui.choose("$fromName ha $waiting " + (if (waiting == 1) "modifica non inviata" else "modifiche non inviate"),
-        "Restano salvate su questo scanner, sotto $fromName: le ritrovi quando torni.", null, listOf(
-            Opt("Invia a $fromName e vai a $toName", "Prima manda le modifiche all'ufficio", Icons.SEND, C.BLUE, C.BLUE_SOFT) { sendThenSwitch(to) },
-            Opt("Tienile e vai a $toName", "Le invii quando torni a $fromName", Icons.SWAP, C.VIOLET, C.VIOLET_SOFT) { doSwitch(to) },
+    v5.choose("$fromName ha $waiting " + (if (waiting == 1) "modifica non inviata" else "modifiche non inviate"),
+        "Restano salvate su questo scanner, sotto $fromName: le ritrovi quando torni.", listOf(
+            Opt("Invia a $fromName e vai a $toName", "Prima manda le modifiche all'ufficio", I5.SEND) { sendThenSwitch(to) },
+            Opt("Tienile e vai a $toName", "Le invii quando torni a $fromName", I5.SWAP) { doSwitch(to) },
         ))
 }
 
 private fun MainActivity.sendThenSwitch(to: Int) {
     val sent = list.pending.values.toList()
-    val wait = ui.busy("Invio a ${Api.STORES[api.store]}…")
+    val wait = v5.busy("Invio a ${Api.STORES[api.store]}…")
     val from = api.store
     io.execute {
         val r = runCatching { api.pushLines(sent) }
@@ -212,8 +164,8 @@ private fun MainActivity.sendThenSwitch(to: Int) {
                 list.applied(r.getOrThrow(), sent)
                 api.savePending(list)
                 doSwitch(to)
-            } else ui.ask("Non inviate", "Nessuna connessione: le modifiche restano su questo scanner, sotto ${Api.STORES[from]}. Cambiare lo stesso?",
-                "Cambia", C.VIOLET, Icons.SWAP) { doSwitch(to) }
+            } else v5.ask("Non inviate", "Nessuna connessione: le modifiche restano su questo scanner, sotto ${Api.STORES[from]}. Cambiare lo stesso?",
+                "Cambia") { doSwitch(to) }
         }
     }
 }
@@ -256,10 +208,8 @@ internal fun MainActivity.askStillHere() {
     if (last > 0 && Instant.ofEpochMilli(last).atZone(rome).format(day) == Instant.now().atZone(rome).format(day)) return
     val name = Api.STORES[api.store] ?: ""
     val sub = if (last > 0) "L'ultima volta: " + Instant.ofEpochMilli(last).atZone(rome).format(DateTimeFormatter.ofPattern("EEEE HH:mm", Locale.ITALIAN)) else null
-    val s = Sheet(ui, if (api.store == Bms.STORE) "Sei ancora al magazzino BMS?" else "Sei ancora a $name?", sub, storeBadge(api.store, 48), cancelable = false)
-    s.foot.addView(ui.primary(if (api.store == Bms.STORE) "Sì, resto al BMS" else "Sì, resto a $name", C.VIOLET_INK, true, Icons.CHECK) {
-        s.close(); api.storeAt = System.currentTimeMillis()
-    }, ui.lp(h = ui.dp(56), top = 8))
-    s.foot.addView(ui.outline("Cambia negozio", C.INK) { s.close(); api.storeAt = System.currentTimeMillis(); switchSheet() }, ui.lp(h = ui.dp(52), top = 10))
-    s.show()
+    v5.sheet(if (api.store == Bms.STORE) "Sei ancora al magazzino BMS?" else "Sei ancora a $name?", sub, cancelable = false) { b, s ->
+        b.addView(v5.btn(if (api.store == Bms.STORE) "Sì, resto al BMS" else "Sì, resto a $name", icon = I5.CHECK) { s.close(); api.storeAt = System.currentTimeMillis() }, ui.lp(h = ui.dp(52), top = 18))
+        b.addView(v5.btn("Cambia negozio", K5.CARD) { s.close(); api.storeAt = System.currentTimeMillis(); switchSheet() }, ui.lp(h = ui.dp(52), top = 10))
+    }
 }

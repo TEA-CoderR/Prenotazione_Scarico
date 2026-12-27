@@ -147,6 +147,7 @@ class Ui(private val a: Activity) {
         v.isClickable = true
         v.isFocusable = true
         v.setOnClickListener { onClick() }
+        Motion.press(v)
         return v
     }
 
@@ -282,18 +283,6 @@ class Ui(private val a: Activity) {
         f.addView(t, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         f.layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
         return f
-    }
-
-    /** Square with the item's first letters (there are no product photos on the device). */
-    fun initials(name: String, fg: Int, fill: Int = C.CARD, size: Int = 60): View {
-        val letters = name.split(' ', '.', '-').filter { it.isNotEmpty() && it[0].isLetter() }.take(2)
-            .joinToString("") { it.take(1) }.uppercase().ifEmpty { "?" }
-        val t = text(letters, 18f, fg, bold).apply {
-            gravity = Gravity.CENTER
-            background = bg(fill, 14, if (fill == C.CARD) C.LINE else 0)
-        }
-        t.layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
-        return t
     }
 
     /** One small stat tile: label over a number. */

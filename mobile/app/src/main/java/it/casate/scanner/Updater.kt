@@ -54,6 +54,8 @@ object Updater {
     const val ACTION = "it.casate.scanner.INSTALL_RESULT"
     const val EXTRA_AUTO = "auto"
     const val GITHUB = "https://github.com/TEA-CoderR/Prenotazione_Scarico/releases/download/scanner-latest/"
+    /** The TEST app («CASA&TE Test», 2026-12-27) updates itself from the pre-release «scanner-test» (never from the real one). */
+    const val GITHUB_TEST = "https://github.com/TEA-CoderR/Prenotazione_Scarico/releases/download/scanner-test/"
 
     @Suppress("DEPRECATION")
     fun installed(ctx: Context): Long {
@@ -73,8 +75,9 @@ object Updater {
     }
 
     /** Latest version: from the platform (<site>/app/version), else straight from GitHub. null = none / offline. */
-    fun latest(baseUrl: String): AppUpdate? {
-        for (u in listOf("$baseUrl/app/version", GITHUB + "version.json")) {
+    fun latest(baseUrl: String, test: Boolean = false): AppUpdate? {
+        val urls = if (test) listOf(GITHUB_TEST + "version.json") else listOf("$baseUrl/app/version", GITHUB + "version.json")
+        for (u in urls) {
             val r = runCatching {
                 val c = get(u)
                 try {
@@ -88,12 +91,13 @@ object Updater {
     }
 
     /** Downloads the APK into the app's cache and checks it; progress 0–100. */
-    fun download(ctx: Context, baseUrl: String, u: AppUpdate, progress: (Int) -> Unit): File {
+    fun download(ctx: Context, baseUrl: String, u: AppUpdate, test: Boolean = false, progress: (Int) -> Unit): File {
         val out = File(ctx.cacheDir, "update-${u.versionCode}.apk")
         ctx.cacheDir.listFiles()?.filter { it.name.startsWith("update-") && it != out }?.forEach { it.delete() }
         if (out.exists() && u.sha256.isNotEmpty() && sha256(out) == u.sha256) return out
         var last: Exception? = null
-        for (url in listOf("$baseUrl/app", GITHUB + "casate-scanner.apk")) {
+        val urls = if (test) listOf(GITHUB_TEST + "casate-scanner-test.apk") else listOf("$baseUrl/app", GITHUB + "casate-scanner.apk")
+        for (url in urls) {
             try {
                 val c = get(url)
                 try {

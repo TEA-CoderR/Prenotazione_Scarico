@@ -71,6 +71,12 @@ object Dock {
             .sortedWith(compareBy<DockGroup>({ it.toBook == 0 }, { it.orders.minOf { o -> o.expected ?: "9999" } }, { it.supplier }))
 
     /**
+     * One line per open order (2026-12-26: «把几个订单都放一块去选择预约时间这个设计太sb了，很容易选错！»): a booking is
+     * always for one order; the same order as [groups].
+     */
+    fun singles(open: List<AOrder>): List<DockGroup> = groups(open).flatMap { g -> g.orders.map { DockGroup(g.supplier, listOf(it)) } }
+
+    /**
      * The groups matching what the cashier typed: a name that starts with it first, then a word that starts with it,
      * then anywhere in the name or in an order number. Empty query = all.
      */
@@ -149,9 +155,6 @@ object Dock {
 
     /** The next [n] days with a half day open (weekends and holidays are left out). */
     fun quickDays(days: List<CalDay>, n: Int = QUICK_DAYS): List<CalDay> = days.filter { it.slots.isNotEmpty() }.take(n)
-
-    /** «lunedì 22 dicembre» with a capital letter, for the page to read out to the supplier. */
-    fun sayDay(iso: String): String = Arrivals.longDay(iso).replaceFirstChar { it.uppercase() }
 
     /** «Mattina · 9:00 – 13:00» */
     fun sayHalf(slot: String?, time: String, end: String): String =
@@ -297,25 +300,5 @@ object Dock {
         if (n == 0 || !"EPAL".startsWith(w)) return emptyList()
         val s = "$n EPAL"
         return if (q == s) emptyList() else listOf(s)
-    }
-
-    /** The parts of the «Merce arrivata» list, in this order. */
-    enum class Part(val title: String) { TODAY("Oggi"), LATE("In ritardo"), NEXT("Prossimi giorni"), NONE("Senza data") }
-
-    /** The day a supplier is coming: its booking, else the expected day of its first order. */
-    fun dayOf(g: DockGroup): String? = g.booking?.date ?: g.orders.mapNotNull { it.expected }.minOrNull()
-
-    /** Today's (booked or expected today), late (an earlier day), the next days (by day) and those without a day. */
-    fun receiveParts(groups: List<DockGroup>, todayKeys: Set<String>, today: String): List<Pair<Part, List<DockGroup>>> {
-        val part = { g: DockGroup ->
-            val d = dayOf(g)
-            when {
-                norm(g.supplier) in todayKeys || d == today -> Part.TODAY
-                d == null -> Part.NONE
-                d < today -> Part.LATE
-                else -> Part.NEXT
-            }
-        }
-        return Part.values().map { p -> p to groups.filter { part(it) == p }.sortedBy { dayOf(it) ?: "9" } }
     }
 }
