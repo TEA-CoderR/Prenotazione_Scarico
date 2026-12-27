@@ -358,7 +358,8 @@ class MainActivity : Activity() {
             askStillHere()
         }
         // every 30 minutes (was 3 hours): a forced update must block the old scanners soon
-        if (System.currentTimeMillis() - updateAt > 30 * 60_000L) checkUpdate(false)
+        // (TEST app: every 2 minutes, so a new test build shows up while it is being tried)
+        if (System.currentTimeMillis() - updateAt > (if (isTest) 2 else 30) * 60_000L) checkUpdate(false)
         main.removeCallbacks(tick)
         main.postDelayed(tick, 60_000)
     }
@@ -839,7 +840,7 @@ class MainActivity : Activity() {
 
     internal fun checkUpdate(manual: Boolean) {
         updateAt = System.currentTimeMillis()
-        if (isTest) { if (manual) toast("Versione di prova: si aggiorna a mano"); return }
+        if (isTest) { checkTestUpdate(manual); return }
         Thread {
             val u = Updater.latest(api.baseUrl)
             val mine = Updater.installed(this)
@@ -855,6 +856,25 @@ class MainActivity : Activity() {
                     val nu = update
                     if (nu != null) startUpdate(nu)
                     else toast(if (u == null) "Nessuna connessione: riprova più tardi" else "App aggiornata · ${Updater.installedName(this)}")
+                }
+            }
+        }.start()
+    }
+
+    /** TEST app (2026-12-27, user: «not every time from the site»): the newest test build, offered like a normal update;
+     *  never forced, never installed by itself at night. */
+    private fun checkTestUpdate(manual: Boolean) {
+        Thread {
+            val u = Updater.latest(api.baseUrl, test = true)
+            val mine = Updater.installed(this)
+            main.post {
+                val had = update
+                update = if (AppUpdate.isNewer(u, mine)) u else null
+                if (had?.versionCode != update?.versionCode && api.paired && !fullScreen && !sheet.isOpen) render()
+                if (manual) {
+                    val nu = update
+                    if (nu != null) startUpdate(nu)
+                    else toast(if (u == null) "Nessuna connessione: riprova più tardi" else "Versione di prova aggiornata · ${Updater.installedName(this)}")
                 }
             }
         }.start()
@@ -907,7 +927,7 @@ class MainActivity : Activity() {
         val dlg = ui.busy("Aggiornamento", c)
         Thread {
             val r = runCatching {
-                val f = Updater.download(this, api.baseUrl, u) { p -> main.post { bar.progress = p; pct.text = "$p%" } }
+                val f = Updater.download(this, api.baseUrl, u, isTest) { p -> main.post { bar.progress = p; pct.text = "$p%" } }
                 main.post { pct.text = "Installazione…" }
                 Updater.install(this, f)
             }
