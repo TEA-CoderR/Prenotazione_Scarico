@@ -876,7 +876,7 @@ SCREENS["guide_newtr_bms"] = (
     '<div style="background:#fff;border:1px solid #E1E6EF;border-radius:16px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center">'
     '<span style="font-weight:600">Resta a S.FILIPPO</span><span class="mono" style="font-weight:700;font-size:20px">72 pz</span></div>'
     '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px"><span style="font-size:12px;font-weight:700;letter-spacing:.06em;color:#5B6478">DAI AI NEGOZI</span>'
-    + _seg2(1) + '</div>'
+    + _seg2(1).replace(' data-mk="1"', "") + '</div>'
     + "".join(f'<div style="display:flex;align-items:center;gap:10px;padding:6px 10px;margin-top:6px;border-radius:12px;background:{bg if n else "#fff"};border:1px solid {fg if n else "#E1E6EF"}"{mk}>'
               f'<div class="grow"><div style="font-weight:700;color:{fg}">{nm}</div><div class="sb">{sub}</div></div>{_cstep(n, "collo" if n == 1 else "colli")}</div>'
               for (fg, bg), mk, nm, sub, n in [(_NT[1], "", "FOIANO", "ha 6 · venduti 30", 0), (_NT[2], "", "MARLIA", "ha 0 · venduti 9", 2),
