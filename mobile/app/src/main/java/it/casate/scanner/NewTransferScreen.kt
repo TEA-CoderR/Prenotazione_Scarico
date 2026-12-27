@@ -298,9 +298,10 @@ internal fun MainActivity.showNewTransfer() {
         // what each store gets
         body.addView(ui.caption("Per negozio"), ui.lp(top = 14))
         val grid = ui.col()
-        val others = NewTransfer.SHOPS.filter { it != d.store }
+        // the stores two by two, the BMS warehouse on a line of its own
+        val (bms, others) = d.targets.partition { it == Bms.STORE }
         val per = d.perStore().associateBy { it.first }
-        for (pair in others.chunked(2)) {
+        for (pair in others.chunked(2) + bms.map { listOf(it) }) {
             val r = ui.row(Gravity.TOP)
             for ((k, s) in pair.withIndex()) {
                 val (ink, soft, strong) = NewTransfer.colors(s)
@@ -311,7 +312,7 @@ internal fun MainActivity.showNewTransfer() {
                 c.addView(ui.text(if (got != null) "${got.second} articoli · ${got.third} pz" else "niente", 13f, if (got != null) C.INK else C.FAINT).oneLine(), ui.lp(top = 2))
                 r.addView(c, ui.lp(w = 0, weight = 1f, start = if (k > 0) 8 else 0))
             }
-            if (pair.size == 1) r.addView(View(this), ui.lp(w = 0, weight = 1f, start = 8))
+            if (pair.size == 1 && pair[0] != Bms.STORE) r.addView(View(this), ui.lp(w = 0, weight = 1f, start = 8))
             grid.addView(r, ui.lp(top = if (grid.childCount > 0) 8 else 0))
         }
         body.addView(grid, ui.lp(top = 8))
@@ -353,7 +354,7 @@ internal fun MainActivity.showNewTransfer() {
                 }
             }, ui.lp(top = 14))
         }
-        bar.addView(ui.primary("${if (d.editing != null) "Aggiorna" else "Registra"} · ${d.perStore().size} negozi", C.VIOLET, d.lines.isNotEmpty() && NtPending.count(d.id) == 0,
+        bar.addView(ui.primary("${if (d.editing != null) "Aggiorna" else "Registra"} · ${NewTransfer.whoGets(d.perStore().map { it.first })}", C.VIOLET, d.lines.isNotEmpty() && NtPending.count(d.id) == 0,
             whyDisabled = { toast(if (NtPending.count(d.id) > 0) "Aspetta: ci sono pezzi non ancora inviati (Wi-Fi)" else "Scansiona almeno un articolo") }) { askRegister(d) }, ui.lp(w = 0, weight = 1f))
     }
 
@@ -395,7 +396,7 @@ private fun MainActivity.lineRow(d: NDraft, l: NLine): View {
     c.addView(ui.text(l.name.ifEmpty { l.ean }, 15f, C.INK, ui.bold).oneLine())
     c.addView(ui.codeText(l.ean), ui.lp(top = 2))
     val chips = ui.row()
-    for (s in NewTransfer.SHOPS) {
+    for (s in NewTransfer.SHOPS + Bms.STORE) {
         val n = l.alloc[s] ?: 0
         if (n <= 0) continue
         val (ink, soft, _) = NewTransfer.colors(s)
@@ -469,7 +470,7 @@ private fun MainActivity.showAlloc(ean: String, card: ProductCard?, old: NLine?,
     val mySold = (card?.sales?.firstOrNull { it.mine } ?: card?.sales?.firstOrNull { it.code == d.store })?.d30
     val pack = boxSize(ean, card)
     val vals = LinkedHashMap<Int, Int>()
-    for (s in NewTransfer.SHOPS) if (s != d.store) vals[s] = old?.alloc?.get(s) ?: 0
+    for (s in d.targets) vals[s] = old?.alloc?.get(s) ?: 0
 
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
@@ -505,7 +506,7 @@ private fun MainActivity.showAlloc(ean: String, card: ProductCard?, old: NLine?,
     body.addView(hero, ui.lp(top = 6))
 
     // what stays here
-    // 5 stores (BMS gives to all of them): a tighter list, so the last store stays above «Fatto» on a short screen
+    // 5 stores (BMS gives to all of them; a store: the other four and BMS): a tighter list, so the last store stays above «Fatto» on a short screen
     val tight = vals.size >= 5
     val stay = ui.card(18)
     stay.setPadding(ui.dp(14), ui.dp(if (tight) 7 else 10), ui.dp(14), ui.dp(if (tight) 7 else 10))
@@ -601,7 +602,8 @@ private fun MainActivity.showAlloc(ean: String, card: ProductCard?, old: NLine?,
             lc.addView(ui.text(Transfers.store(st), 15f, ink, ui.bold).oneLine())
             val has = card?.stock?.firstOrNull { it.code == st }?.qty
             val sold = card?.sales?.firstOrNull { it.code == st }?.d30
-            val subText = "ha ${has?.let { n(it) } ?: "?"} · venduti ${sold?.let { n(it) } ?: "0"}"
+            val hasText = "ha ${has?.let { n(it) } ?: "?"}"
+            val subText = if (st == Bms.STORE) "magazzino · $hasText" else "$hasText · venduti ${sold?.let { n(it) } ?: "0"}"
             val sub = ui.text(subText, 12f, C.MUTED).oneLine()
             lc.addView(sub)
             val bx = ui.text("", 11f, ink, ui.bold).oneLine()

@@ -23,10 +23,12 @@ data class NEdit(val at: Long, val by: String?, val stores: List<Int>, val piece
  */
 data class NDraft(val store: Int, val lines: List<NLine>, val updatedBy: String?,
                   val id: Int? = null, val name: String = "", val owner: String? = null, val mine: Boolean = true,
-                  val editing: NEdit? = null) {
+                  val editing: NEdit? = null, val bms: Boolean = false) {
     val pieces get() = lines.sumOf { it.pieces }
-    /** Per receiving store: (products, pieces), only stores that get something, in store order. */
-    fun perStore(): List<Triple<Int, Int, Int>> = NewTransfer.SHOPS.filter { it != store }.mapNotNull { s ->
+    /** Where this store can send: the other stores and, last, the BMS warehouse (`bms`: the platform takes it). */
+    val targets: List<Int> get() = NewTransfer.SHOPS.filter { it != store } + if (bms && store != Bms.STORE) listOf(Bms.STORE) else emptyList()
+    /** Per receiving store: (products, pieces), only stores that get something, in store order (BMS last). */
+    fun perStore(): List<Triple<Int, Int, Int>> = targets.mapNotNull { s ->
         val ls = lines.filter { (it.alloc[s] ?: 0) > 0 }
         if (ls.isEmpty()) null else Triple(s, ls.size, ls.sumOf { it.alloc[s] ?: 0 })
     }
@@ -66,15 +68,23 @@ object NewTransfer {
     /** Most pieces on one line (as the server: MAX_LINE_QTY). */
     const val MAX = 5000
 
-    /** Every store keeps its colour (ink, soft fill, strong). */
+    /** Every store keeps its colour (ink, soft fill, strong); the BMS warehouse is dark grey. */
     fun colors(s: Int): Triple<Int, Int, Int> = when (s) {
+        Bms.STORE -> Triple(C.INK, C.BMS_SOFT, C.INK)
         1 -> Triple(C.BLUE_INK, C.BLUE_SOFT, C.BLUE)
         2 -> Triple(C.ORANGE, C.ORANGE_SOFT, C.ORANGE)
         3 -> Triple(C.BROWN, C.BROWN_SOFT, C.BROWN)
         4 -> Triple(C.VIOLET_INK, C.VIOLET_SOFT, C.VIOLET)
         else -> Triple(C.TEAL, C.TEAL_SOFT, C.TEAL)
     }
-    fun short(s: Int) = Bms.short(s.toString())
+    fun short(s: Int) = if (s == Bms.STORE) "BMS" else Bms.short(s.toString())
+
+    /** «2 negozi», «2 negozi + BMS», «BMS»: who gets something, on the «Registra» button. */
+    fun whoGets(stores: List<Int>): String {
+        val n = stores.count { it != Bms.STORE }
+        val shops = if (n == 1) "1 negozio" else "$n negozi"
+        return if (Bms.STORE !in stores) shops else if (n == 0) "BMS" else "$shops + BMS"
+    }
 
     private fun str(o: JSONObject, k: String): String? = if (!o.has(k) || o.isNull(k)) null else o.optString(k).ifEmpty { null }
 
@@ -87,7 +97,7 @@ object NewTransfer {
                 if (x.isNull("stock") || !x.has("stock")) null else x.optDouble("stock").takeIf { !it.isNaN() })
         }
         return NDraft(o.optInt("store"), lines, str(o, "updatedBy"), if (o.isNull("id") || !o.has("id")) null else o.optInt("id"),
-            o.optString("name"), str(o, "owner"), o.optBoolean("mine", true), edit(o.optJSONObject("editing")))
+            o.optString("name"), str(o, "owner"), o.optBoolean("mine", true), edit(o.optJSONObject("editing")), o.optBoolean("bms"))
     }
 
     private fun time(s: String?): Long = if (s.isNullOrEmpty()) 0 else runCatching { java.time.Instant.parse(s).toEpochMilli() }.getOrDefault(0L)
@@ -122,7 +132,8 @@ object NewTransfer {
     fun lineBody(ean: String, code: String, name: String, dept: String, alloc: Map<Int, Int>, by: String,
                  draft: Int? = null, at: Long = System.currentTimeMillis()): JSONObject {
         val a = JSONObject()
-        for ((s, n) in alloc) if (n > 0) a.put(s.toString(), n)
+        // BMS is written also when it is 0: without it the platform keeps what was going to BMS (a scanner of before)
+        for ((s, n) in alloc) if (n > 0 || s == Bms.STORE) a.put(s.toString(), n)
         val o = JSONObject().put("ean", ean).put("code", code.take(40)).put("name", name.take(200)).put("dept", dept.take(80))
             .put("alloc", a).put("by", by).put("at", at)
         if (draft != null) o.put("draft", draft)

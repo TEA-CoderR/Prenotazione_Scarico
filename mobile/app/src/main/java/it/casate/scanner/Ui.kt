@@ -61,6 +61,8 @@ object C {
     // module colours (only on a module's icon and name, never for a state)
     const val TEAL = 0xFF0F6E66.toInt()
     const val TEAL_SOFT = 0xFFD9F2EE.toInt()
+    /** the BMS warehouse among the stores of «Nuovo trasferimento» */
+    const val BMS_SOFT = 0xFFE4E8F0.toInt()
     const val BROWN = 0xFF9A4A00.toInt()
     const val BROWN_SOFT = 0xFFFDEBD3.toInt()
     const val SLATE = 0xFF334155.toInt()

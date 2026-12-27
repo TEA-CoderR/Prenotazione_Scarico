@@ -44,7 +44,14 @@ object Guide {
         "Scrivi il nome o le ultime cifre del codice, poi tocca l'articolo.",
         "Si apre come dopo una lettura: scegli quanti pezzi dare a ogni negozio. Il tasto giallo funziona sempre."))
 
+    // 2026-12-27: goods sent to the BMS warehouse to be kept there (stores and manager scanners)
+    private val NEWTR_BMS = Page("guide_newtr_bms", "Manda merce al BMS", listOf(
+        "In «Nuovo trasferimento», sotto i negozi c'è il BMS: scegli quanti pezzi (o colli) mandare in magazzino.",
+        "«Registra» crea anche il trasferimento per il BMS. La lista per ITO e il DDT si fanno come per i negozi."))
+
     val RELEASES = listOf(
+        Release("2026-12-27-trasf-bms", "Trasferimenti: anche al BMS", listOf(NEWTR_BMS)),
+        Release("2026-12-27-gestione-trasf-bms", "Trasferimenti: anche al BMS", listOf(NEWTR_BMS), manager = true),
         Release("2026-12-23-cerca-trasf", "Trasferimenti: cerca un articolo", listOf(NEWTR_SEARCH)),
         Release("2026-12-23-bms-cerca-trasf", "Trasferimenti: cerca un articolo", listOf(NEWTR_SEARCH), bms = true),
         Release("2026-12-23-gestione-cerca-trasf", "Trasferimenti: cerca un articolo", listOf(NEWTR_SEARCH), manager = true),
