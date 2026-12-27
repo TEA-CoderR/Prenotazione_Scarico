@@ -44,6 +44,8 @@ jobs:
           [[ "$MIN" =~ ^[0-9]+$ ]] || MIN=0
           if [[ "$LAST" =~ ^[0-9]+$ ]]; then NEXT=$((LAST + 1)); else NEXT=${{ github.run_number }}; echo "::warning::published version not readable, using the run number $NEXT"; fi
           echo "BUILD_NUMBER=$NEXT" >> "$GITHUB_ENV"
+          # the TEST app's number: minutes since 1970, goes up at every build (it updates itself to the newest test build)
+          echo "TEST_BUILD_NUMBER=$(( $(date +%s) / 60 ))" >> "$GITHUB_ENV"
           # 强制更新 (forced, 2026-12-26): the merged pull request has the label «强制更新» or «强制更新» in its title
           # (the merge commit message), or the run was started by hand with force → this version becomes the oldest
           # one allowed: older scanners show «Aggiornamento obbligatorio» and can't be used until they update.
@@ -94,6 +96,13 @@ jobs:
             --arg notes "$(git log -1 --pretty=%s | head -c 200)" \
             '{versionCode: $code, versionName: ("1.0." + ($code|tostring)), sha256: $sha, size: $size, notes: $notes, signed: $signed, minVersionCode: $min}' > version.json
           cat version.json
+          # the same for the TEST app (pre-release «scanner-test»): what «CASA&TE Test» asks to update itself
+          TSHA=$(sha256sum casate-scanner-test.apk | cut -d' ' -f1)
+          TSIZE=$(stat -c%s casate-scanner-test.apk)
+          jq -n --argjson code "$TEST_BUILD_NUMBER" --arg name "1.0.${BUILD_NUMBER}-test.${TEST_BUILD_NUMBER}" --arg sha "$TSHA" --argjson size "$TSIZE" \
+            --arg notes "$(git log -1 --pretty=%s | head -c 200)" \
+            '{versionCode: $code, versionName: $name, sha256: $sha, size: $size, notes: $notes, minVersionCode: 0}' > version-test.json
+          cat version-test.json
       - uses: actions/upload-artifact@v4
         with:
           name: casate-scanner
@@ -101,6 +110,7 @@ jobs:
             casate-scanner.apk
             casate-scanner-test.apk
             version.json
+            version-test.json
       - name: Publish release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
@@ -120,10 +130,11 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           gh release delete scanner-test --yes --cleanup-tag || true
-          gh release create scanner-test casate-scanner-test.apk \
+          mkdir -p test-version && cp version-test.json test-version/version.json
+          gh release create scanner-test casate-scanner-test.apk test-version/version.json \
             --target "${{ github.event.pull_request.head.sha }}" \
             --title "CASA&TE Test 1.0.${BUILD_NUMBER} (PR #${PR})" \
-            --notes "Versione di PROVA (si installa accanto all'app vera, non si aggiorna da sola). Non per i negozi." \
+            --notes "Versione di PROVA (si installa accanto all'app vera; si aggiorna da sola alla prova più nuova). Non per i negozi." \
             --prerelease --latest=false
 
   # screenshots of the TEST app on an emulator with a fake platform (mobile/shots): to compare with the design
