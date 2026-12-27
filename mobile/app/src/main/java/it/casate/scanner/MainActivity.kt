@@ -420,7 +420,7 @@ class MainActivity : Activity() {
         // a manager scanner that has not chosen a store yet: «In quale negozio sei?» (ManagerSwitch.kt)
         if (isManager && api.store < 0) {
             navParts = null
-            col.addView(chooseStorePage(), ui.lp(h = 0, weight = 1f))
+            col.addView(Scale5(this, chooseStorePage()), ui.lp(h = 0, weight = 1f))
             statusBar(dark = false)
             page.removeAllViews()
             page.addView(col)
@@ -450,8 +450,8 @@ class MainActivity : Activity() {
             if (imeOpen) nav.visibility = View.GONE
             f.addView(nav)
             navParts = content to nav
-            col.addView(f, ui.lp(h = 0, weight = 1f))
-        } else { navParts = null; col.addView(content, ui.lp(h = 0, weight = 1f)) }
+            col.addView(Scale5(this, f), ui.lp(h = 0, weight = 1f))
+        } else { navParts = null; col.addView(Scale5(this, content), ui.lp(h = 0, weight = 1f)) }
         statusBar(dark = false)
         window.statusBarColor = Color.WHITE
         saveScrolls(page)

@@ -266,7 +266,7 @@ internal fun MainActivity.officeThread(target: String, name: String, v: Verdict,
     root.addView(v5.dock(bar))
 
     d = android.app.Dialog(this, android.R.style.Theme_Material_Light_NoActionBar)
-    d.setContentView(root)
+    d.setContentView(Scale5(this, root))
     d.window?.apply {
         statusBarColor = Color.WHITE
         navigationBarColor = Color.WHITE

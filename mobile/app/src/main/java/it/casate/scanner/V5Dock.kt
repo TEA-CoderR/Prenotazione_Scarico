@@ -338,9 +338,9 @@ internal fun V5.keys(value: Int, max: Int, key: Int, size: Float, minW: Int, fil
         layoutParams = LinearLayout.LayoutParams(ui.dp(key), ui.dp(key))
         background = ui.ripple(ui.bg(fill, 10), 10)
         setTextColor(K5.INK)
-        textSize = if (key >= 34) 20f else 18f
+        px(if (key >= 34) 20f else 18f)
     }
-    (r.getChildAt(1) as android.widget.TextView).apply { textSize = size; minWidth = ui.dp(minW); if (spread) layoutParams = ui.lp(w = 0, weight = 1f) }
+    (r.getChildAt(1) as android.widget.TextView).apply { px(size); minWidth = ui.dp(minW); if (spread) layoutParams = ui.lp(w = 0, weight = 1f) }
     if (spread) r.layoutParams = ui.lp()
     return r
 }

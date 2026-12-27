@@ -137,7 +137,7 @@ internal class Sheet5(private val v: V5, cancelable: Boolean = true) {
         scroll.isVerticalScrollBarEnabled = false
         scroll.addView(body)
         root.addView(scroll)
-        dialog.setContentView(root)
+        dialog.setContentView(Scale5(v.ui.ctx(), root))
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -195,7 +195,7 @@ internal class V5(private val a: MainActivity) {
     fun text(s: CharSequence, size: Float = 15f, color: Int = K5.INK, weight: Int = 500, spacing: Float = 0f, line: Float = 0f) =
         TextView(a).apply {
             text = s
-            textSize = size
+            px(size)
             setTextColor(color)
             typeface = face(a, weight)
             includeFontPadding = false
@@ -236,7 +236,7 @@ internal class V5(private val a: MainActivity) {
 
     /** Shows a full page of this look (white, also behind the clock). */
     fun open(v: View, back: (() -> Unit)?) {
-        a.showFull(v, dark = false, back = back)
+        a.showFull(Scale5(a, v), dark = false, back = back)
         a.window.statusBarColor = Color.WHITE
         a.window.navigationBarColor = Color.WHITE
     }
@@ -423,7 +423,7 @@ internal class V5(private val a: MainActivity) {
         this.hint = hint
         setHintTextColor(0xFF8A8F99.toInt())
         setTextColor(K5.INK)
-        textSize = size
+        px(size)
         typeface = face(a, weight)
         background = null
         includeFontPadding = false
@@ -541,10 +541,10 @@ internal class V5(private val a: MainActivity) {
     /** − [ n ] + as wide as the window, 56 high (how many boxes / pieces). */
     fun wide(value: Int, min: Int = 0, max: Int = 9999, step: Int = 1, onChange: (Int) -> Unit): LinearLayout {
         val r = stepper(value, min, max, big = true, step = step, onChange = onChange)
-        for (k in listOf(0, 2)) (r.getChildAt(k) as TextView).apply { layoutParams = LinearLayout.LayoutParams(dp(56), dp(56)); background = ui.ripple(ui.bg(K5.CARD, 16), 16); textSize = 28f }
+        for (k in listOf(0, 2)) (r.getChildAt(k) as TextView).apply { layoutParams = LinearLayout.LayoutParams(dp(56), dp(56)); background = ui.ripple(ui.bg(K5.CARD, 16), 16); px(28f) }
         (r.getChildAt(1) as TextView).apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(56), 1f).apply { marginStart = dp(10); marginEnd = dp(10) }
-            background = ui.bg(K5.CARD, 16); textSize = 30f; typeface = face(a, 800)
+            background = ui.bg(K5.CARD, 16); px(30f); typeface = face(a, 800)
         }
         return r
     }
@@ -638,6 +638,9 @@ internal class V5(private val a: MainActivity) {
             e.requestFocus()
         }
 }
+
+/** Letters of the design's size, whatever «font size» the scanner is set to (large letters broke every line). */
+internal fun TextView.px(size: Float) = setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size * resources.displayMetrics.density)
 
 /** Soft shadow of the design (0 8 30 at 12 %): Android's own, lighter. */
 internal fun View.softShadow(dpUp: Float, color: Int = 0x66000000) {
