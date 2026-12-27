@@ -55,6 +55,8 @@ class MainActivity : Activity() {
 
     /** STORES = «Negozi» of the BMS warehouse scanner (BmsScreen.kt). */
     internal enum class Tab { HOME, ORDERS, SUPPLIERS, SCAN, LIST, TASKS, REQUESTS, VOLANTINO, HISTORY, STORES }
+    /** The pieces of the look of 2026-12-27 (V5.kt). */
+    internal val v5 by lazy { V5(this) }
     internal var tab = Tab.HOME
     /** «Ordini e arrivi» (ModulesScreen.kt): last answer of the server, when, and why it failed. */
     internal var arrivals: ArrivalsView? = null
@@ -397,6 +399,7 @@ class MainActivity : Activity() {
 
     // ================================================================== frame: tabs + bottom navigation
     internal fun go(t: Tab) {
+        if (t != tab) ordersQuery = ""
         if (t != tab) Lists.forget()        // another page: its lists start at the top, no search left on
         tab = t
         render()
@@ -413,7 +416,7 @@ class MainActivity : Activity() {
         finder = null
         imeHook = null
         val col = ui.col()
-        col.setBackgroundColor(C.CANVAS)
+        col.setBackgroundColor(Color.WHITE)
         // a manager scanner that has not chosen a store yet: «In quale negozio sei?» (ManagerSwitch.kt)
         if (isManager && api.store < 0) {
             navParts = null
@@ -440,9 +443,9 @@ class MainActivity : Activity() {
         }
         val light = tab == Tab.HOME || tab == Tab.STORES || tab == Tab.ORDERS || tab == Tab.SUPPLIERS || tab == Tab.SCAN || tab == Tab.LIST
         if (light || tab == Tab.REQUESTS) {
-            // the bar lies over the bottom of the page: the raised scan button sticks out over the page
+            // the bar floats over the bottom of the page (V5Home.bottomNav): the page leaves room under its last row
             val f = FrameLayout(this)
-            f.addView(content, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply { bottomMargin = if (imeOpen) 0 else ui.dp(NAV_BAR) })
+            f.addView(content, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
             val nav = bottomNav()
             if (imeOpen) nav.visibility = View.GONE
             f.addView(nav)
@@ -450,6 +453,7 @@ class MainActivity : Activity() {
             col.addView(f, ui.lp(h = 0, weight = 1f))
         } else { navParts = null; col.addView(content, ui.lp(h = 0, weight = 1f)) }
         statusBar(dark = false)
+        window.statusBarColor = Color.WHITE
         saveScrolls(page)
         page.removeAllViews()
         page.addView(col)
@@ -483,14 +487,13 @@ class MainActivity : Activity() {
         if (open == imeOpen) return
         imeOpen = open
         imeHook?.invoke(open)
-        val (content, nav) = navParts ?: return
+        val (_, nav) = navParts ?: return
         nav.visibility = if (open) View.GONE else View.VISIBLE
-        (content.layoutParams as? FrameLayout.LayoutParams)?.let { it.bottomMargin = if (open) 0 else ui.dp(NAV_BAR); content.layoutParams = it }
     }
     /** The search of the list on screen (ListFind.kt), null on pages without one. */
     internal var finder: Finder? = null
     /** Not now: the store is typing in a search field (a redraw would close the keyboard). */
-    internal val typing get() = finder?.typing == true || search.isNotEmpty()
+    internal val typing get() = finder?.typing == true || search.isNotEmpty() || (tab == Tab.ORDERS && ordersQuery.isNotEmpty())
 
     /**
      * Full-screen page without tabs. `back` = where the back key goes, the same as the page's ← arrow (null only

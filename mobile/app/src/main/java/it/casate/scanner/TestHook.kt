@@ -209,7 +209,7 @@ internal fun MainActivity.testHook(i: Intent?) {
                             "actions" -> { render(); arrivalActions(o) }
                             "book" -> v.open.getOrNull(1)?.let { showBookDay(it.supplier, listOf(it)) }
                             "book2" -> { TestHook.open = "pick"; showBookDay(o.supplier, listOf(o)) }
-                            "register" -> registerTest(o)
+                            "register" -> showReceive(o, test = true)
                         }
                     }
                 }

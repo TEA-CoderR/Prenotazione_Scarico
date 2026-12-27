@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the search field of «Ordini» (keeps the cursor when the page is drawn again) -->
+    <item name="orders_search" type="id" />
+</resources>

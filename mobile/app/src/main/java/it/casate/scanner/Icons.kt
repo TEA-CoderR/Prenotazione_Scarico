@@ -23,6 +23,30 @@ object Icons {
         return Spec(p)
     }
 
+    /** An icon from its SVG path, arcs drawn round (V5.kt draws the icons of the 2026-12-27 design with it). */
+    fun make(d: String, vararg circles: FloatArray): Spec {
+        val p = parse(d, arcs = true)
+        for (c in circles) p.addCircle(c[0], c[1], c[2], Path.Direction.CW)
+        return Spec(p)
+    }
+
+    /** SVG arc of a circle (rx = ry, no rotation) from (x0, y0) to (x, y). */
+    private fun arc(p: Path, x0: Float, y0: Float, r0: Float, large: Boolean, sweep: Boolean, x: Float, y: Float) {
+        val dx = ((x0 - x) / 2).toDouble()
+        val dy = ((y0 - y) / 2).toDouble()
+        val half = Math.hypot(dx, dy)
+        if (half < 1e-6) return
+        val r = maxOf(r0.toDouble(), half)
+        val k = Math.sqrt(maxOf(0.0, r * r - half * half)) / half * (if (large != sweep) 1 else -1)
+        val cx = (x0 + x) / 2 + k * dy
+        val cy = (y0 + y) / 2 - k * dx
+        val a0 = Math.toDegrees(Math.atan2(y0 - cy, x0 - cx))
+        var da = Math.toDegrees(Math.atan2(y - cy, x - cx)) - a0
+        if (sweep && da < 0) da += 360.0
+        if (!sweep && da > 0) da -= 360.0
+        p.arcTo(RectF((cx - r).toFloat(), (cy - r).toFloat(), (cx + r).toFloat(), (cy + r).toFloat()), a0.toFloat(), da.toFloat(), false)
+    }
+
     val CHECK = spec("M5 12.5l4.5 4.5L19 7.5")
     val SWAP = spec("M4 8h13l-3-3M20 16H7l3 3")
     val CLOCK = spec("M12 7.5V12l3 2", floatArrayOf(12f, 12f, 8.5f))
@@ -65,7 +89,7 @@ object Icons {
     val EDIT = spec("M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4")
 
     /** A small SVG path reader: M L H V C Z (absolute and relative). Enough for line icons. */
-    fun parse(d: String, p: Path = Path()): Path {
+    fun parse(d: String, p: Path = Path(), arcs: Boolean = false): Path {
         val tok = Regex("[MmLlHhVvCcZzAa]|-?\\d*\\.?\\d+").findAll(d).map { it.value }.toList()
         var i = 0
         var cx = 0f
@@ -100,10 +124,12 @@ object Icons {
                     p.cubicTo(a, b, c, e, cx, cy)
                 }
                 'A', 'a' -> {
-                    // arcs: only used for the euro sign; drawn as a straight line to the end point
-                    repeat(5) { num() }
+                    // arcs: in the older icons only for the euro sign, drawn as a straight line to the end point
+                    val r = num(); num(); num()
+                    val large = num() != 0f; val sweep = num() != 0f
+                    val x0 = cx; val y0 = cy
                     if (cmd == 'A') { cx = num(); cy = num() } else { cx += num(); cy += num() }
-                    p.lineTo(cx, cy)
+                    if (arcs) arc(p, x0, y0, r, large, sweep, cx, cy) else p.lineTo(cx, cy)
                 }
                 else -> i++
             }
