@@ -250,6 +250,11 @@ class Api(private val ctx: Context) {
         get() = prefs.getString("recent_searches", "") ?: ""
         set(v) = prefs.edit().putString("recent_searches", v).apply()
 
+    /** Words typed in the search page, newest first, one per line. */
+    var searchWords: String
+        get() = prefs.getString("search_words", "") ?: ""
+        set(v) = prefs.edit().putString("search_words", v).apply()
+
     /** Quick sentences for the office, learned from what this scanner sends (JSON sentence → uses; see Phrases). */
     var phrases: String
         get() = prefs.getString("phrases", "") ?: ""

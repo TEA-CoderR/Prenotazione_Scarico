@@ -441,7 +441,7 @@ class MainActivity : Activity() {
             Tab.VOLANTINO -> volantinoTab()
             Tab.HISTORY -> historyTab()
         }
-        val light = tab == Tab.HOME || tab == Tab.STORES || tab == Tab.ORDERS || tab == Tab.SUPPLIERS || tab == Tab.SCAN || tab == Tab.LIST
+        val light = tab == Tab.HOME || tab == Tab.STORES || tab == Tab.ORDERS || tab == Tab.SUPPLIERS || tab == Tab.SCAN
         if (light || tab == Tab.REQUESTS) {
             // the bar floats over the bottom of the page (V5Home.bottomNav): the page leaves room under its last row
             val f = FrameLayout(this)

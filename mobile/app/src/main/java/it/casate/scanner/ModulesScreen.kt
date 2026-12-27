@@ -80,77 +80,27 @@ internal fun MainActivity.moduleHead(m: Module, title: String, sub: String?, onB
     return c
 }
 
-/**
- * Top of «Acquisti» (2026-12-10): the store's order lists, DETERSIVI and (later) the other suppliers, like «采购» on
- * the desktop program.
- */
-internal fun MainActivity.buyTabs(onDet: Boolean): View {
-    val seg = ui.row()
-    seg.background = ui.bg(0xFFE6E8EE.toInt(), 14)
-    seg.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3))
-    fun half(on: Boolean, label: String, soon: Boolean, onClick: () -> Unit) {
-        val c = ui.row(Gravity.CENTER)
-        c.minimumHeight = ui.dp(40)
-        if (on) { c.background = ui.bg(C.CARD, 11); c.elevation = ui.dpf(1f) }
-        if (on && !soon) c.addView(ui.iconBadge(Icons.BOTTLE, C.BLUE_SOFT, C.BLUE_INK, 22, 13, 2.2f), ui.fixed(22, 22))
-        c.addView(ui.text(label, 14f, if (on) C.INK else C.MUTED, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = if (on && !soon) 7 else 0))
-        if (soon) c.addView(ui.chip("PRESTO", C.BROWN, C.BROWN_SOFT, 9f), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
-        c.contentDescription = label
-        if (!on) ui.tap(c, 11) { onClick() }
-        seg.addView(c, ui.lp(w = 0, weight = 1f))
-    }
-    half(onDet, "DETERSIVI", false) { go(MainActivity.Tab.SCAN) }
-    half(!onDet, "Altri fornitori", true) { go(MainActivity.Tab.SUPPLIERS) }
-    return seg
-}
-
 // ---------------------------------------------------------------- Altri fornitori (later)
 internal fun MainActivity.suppliersTab(): View {
-    val root = ui.col()
-    root.addView(buyTabs(onDet = false), ui.lp(top = 12, bottom = 4).apply { marginStart = ui.dp(16); marginEnd = ui.dp(16) })
-    root.addView(moduleHead(Module.FOR, "Altri fornitori", "Fornitori che ordina il negozio, ognuno con la sua lista come DETERSIVI", onBack = null))
     val body = ui.col()
-    body.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(NAV_ROOM))
-    val how = ui.card(20, 0xFFFFF8EE.toInt(), 0xFFF3DDBD.toInt())
-    how.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16))
-    val steps = ui.row(Gravity.TOP)
-    listOf("Scansiona", "Lista del fornitore", "Invia").forEachIndexed { i, s ->
-        val c = ui.col()
-        c.gravity = Gravity.CENTER_HORIZONTAL
-        c.addView(ui.text("${i + 1}", 14f, C.BROWN, ui.bold).apply { gravity = Gravity.CENTER; background = ui.bg(C.CARD, 999, 0xFFE9C99A.toInt(), 2) }, ui.fixed(32, 32))
-        c.addView(ui.text(s, 12f, 0xFF3D4556.toInt(), ui.medium).apply { gravity = Gravity.CENTER }, ui.lp(top = 6))
-        steps.addView(c, ui.lp(w = 0, weight = 1f))
+    body.addView(buyHead(onDet = false))
+    body.addView(v5.text("Fornitori che ordina il negozio, ognuno con la sua lista come DETERSIVI", 14f, K5.MUT, 400).lines(3), ui.lp(top = 14, start = 20).apply { marginEnd = ui.dp(20) })
+    val c = box5()
+    c.addView(v5.text("In arrivo a breve", 17f, K5.INK, 700))
+    c.addView(v5.text("Stiamo preparando le liste degli altri fornitori: appena è pronto lo trovi qui, con un aggiornamento dell'app.", 13.5f, K5.GREY, 500, line = 1.3f), ui.lp(top = 4))
+    val steps = ui.row()
+    listOf("Scansiona" to I5.SCAN, "Lista del fornitore" to I5.EDIT, "Invia" to I5.SEND).forEachIndexed { k, (t, i) ->
+        val s = ui.col()
+        s.gravity = Gravity.CENTER_HORIZONTAL
+        s.background = ui.bg(android.graphics.Color.WHITE, 14)
+        s.setPadding(ui.dp(4), ui.dp(10), ui.dp(4), ui.dp(10))
+        s.addView(v5.icon(i, 22, K5.BLUE, 2f))
+        s.addView(v5.text(t, 12.5f, K5.INK, 600).apply { gravity = Gravity.CENTER }.lines(2), ui.lp(top = 6))
+        steps.addView(s, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { if (k > 0) marginStart = ui.dp(8) })
     }
-    how.addView(steps)
-    how.addView(ui.text("Stesse schermate di DETERSIVI: niente di nuovo da imparare", 13f, 0xFF7A4A10.toInt()).apply { gravity = Gravity.CENTER }, ui.lp(top = 12))
-    body.addView(how)
-    body.addView(soonCard("Stiamo preparando le liste degli altri fornitori: appena è pronto lo trovi qui, con un aggiornamento dell'app."), ui.lp(top = 12))
-    if (ORDERS_LIVE) body.addView(ui.text("Gli arrivi di tutti i fornitori sono già in «Ordini e arrivi».", 13f, C.MUTED), ui.lp(top = 14))
-    root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
-    return root
-}
-
-/** «In arrivo a breve» card (a module that is not ready yet). */
-private fun MainActivity.soonCard(text: String): View {
-    val soon = ui.card(20)
-    soon.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16))
-    val sr = ui.row()
-    sr.addView(ui.iconBadge(Icons.SPARK, C.BROWN_SOFT, C.BROWN, 44, 22, 2.2f), ui.fixed(44, 44))
-    val sc = ui.col()
-    sc.addView(ui.text("In arrivo a breve", 17f, C.INK, ui.bold).oneLine())
-    sc.addView(ui.text(text, 13f, C.MUTED).lines(3), ui.lp(top = 2))
-    sr.addView(sc, ui.lp(w = 0, weight = 1f, start = 12))
-    soon.addView(sr)
-    return soon
-}
-
-/** A module page that is not ready yet: its header and the «In arrivo a breve» card. */
-private fun MainActivity.soonPage(m: Module, title: String, text: String): View {
-    val root = ui.col()
-    root.addView(moduleHead(m, title, null, onBack = null))     // «Ordini» is an entry of the bottom bar
-    val body = ui.col()
-    body.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(NAV_ROOM))
-    body.addView(soonCard(text))
-    root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
-    return root
+    c.addView(steps, ui.lp(top = 14))
+    c.addView(v5.text("Stesse schermate di DETERSIVI: niente di nuovo da imparare", 13f, K5.MUT, 500).apply { gravity = Gravity.CENTER }, ui.lp(top = 12))
+    body.addView(c, v5.grpLp(14))
+    if (ORDERS_LIVE) body.addView(v5.note("Gli arrivi di tutti i fornitori sono già in «Ordini e arrivi»."))
+    return v5.page(null, body, keep = "sup")
 }

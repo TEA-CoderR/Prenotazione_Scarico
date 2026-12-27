@@ -214,14 +214,14 @@ internal class V5(private val a: MainActivity) {
      * A page: `head` stays at the top, `body` scrolls (room for the bar / the dock at the bottom), `dock` stays at the
      * bottom. `keep` = remembers where the list was.
      */
-    fun page(head: View?, body: View, dock: View? = null, keep: String? = null, bottom: Int = K5.NAV_ROOM): FrameLayout {
+    fun page(head: View?, body: View, dock: View? = null, keep: String? = null, bottom: Int = K5.NAV_ROOM, wrap: ((ScrollView) -> View)? = null): FrameLayout {
         val f = FrameLayout(a)
         f.setBackgroundColor(Color.WHITE)
         val c = ui.col()
         if (head != null) c.addView(head)
         val sv = ScrollView(a).apply { isVerticalScrollBarEnabled = false; isFillViewport = true; clipToPadding = false; setPadding(0, 0, 0, dp(bottom)); addView(body) }
         if (keep != null) sv.keep(keep)
-        c.addView(sv, ui.lp(h = 0, weight = 1f))
+        c.addView(wrap?.invoke(sv) ?: sv, ui.lp(h = 0, weight = 1f))
         f.addView(c, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         if (dock != null) {
             f.addView(dock, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
@@ -481,7 +481,7 @@ internal class V5(private val a: MainActivity) {
      * − n + . `big` = the design's large one (44 grey keys, 26 number), else the small white one of the rows. Tap the
      * number = type it; a key held down keeps counting. `step` = what one tap adds.
      */
-    fun stepper(value: Int, min: Int = 0, max: Int = 9999, big: Boolean = false, step: Int = 1, onChange: (Int) -> Unit): LinearLayout {
+    fun stepper(value: Int, min: Int = 0, max: Int = 9999, big: Boolean = false, step: Int = 1, onDone: (() -> Unit)? = null, onChange: (Int) -> Unit): LinearLayout {
         var n = value
         val r = ui.row()
         if (!big) r.background = ui.bg(Color.WHITE, 12)
@@ -496,11 +496,15 @@ internal class V5(private val a: MainActivity) {
             if (big) k.background = ui.bg(K5.KEY, 14)
             k.contentDescription = if (d < 0) "Meno" else "Più"
             val again = object : Runnable { override fun run() { put(n + d * step); main.postDelayed(this, 90) } }
-            k.setOnLongClickListener { main.post(again); true }
-            ui.tap(k, if (big) 14 else 12) { put(n + d * step) }
+            var held = false
+            k.setOnLongClickListener { held = true; main.post(again); true }
+            ui.tap(k, if (big) 14 else 12) { put(n + d * step); onDone?.invoke() }
             k.setOnTouchListener { v, e ->
                 Motion.touch(v, e)
-                if (e.actionMasked == android.view.MotionEvent.ACTION_UP || e.actionMasked == android.view.MotionEvent.ACTION_CANCEL) main.removeCallbacks(again)
+                if (e.actionMasked == android.view.MotionEvent.ACTION_UP || e.actionMasked == android.view.MotionEvent.ACTION_CANCEL) {
+                    main.removeCallbacks(again)
+                    if (held) { held = false; main.post { onDone?.invoke() } }
+                }
                 false
             }
             k.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -513,7 +517,7 @@ internal class V5(private val a: MainActivity) {
         r.addView(num, ui.lp(w = ui.WRAP, start = if (big) 6 else 0))
         r.addView(key(1), if (big) ui.fixed(44, 44, 6) else ui.fixed(36, 38))
         num.contentDescription = "Quantità"
-        num.setOnClickListener { askNumber("Quantità", null, n, min, max) { put(it) } }
+        num.setOnClickListener { askNumber("Quantità", null, n, min, max) { put(it); onDone?.invoke() } }
         r.layoutParams = LinearLayout.LayoutParams(ui.WRAP, ui.WRAP)
         return r
     }
@@ -533,6 +537,17 @@ internal class V5(private val a: MainActivity) {
 
     /** Nothing to show: a line in the middle of the page. */
     fun empty(s: CharSequence): TextView = text(s, 14f, K5.FAINT, 500, line = 1.4f).apply { gravity = Gravity.CENTER; setPadding(dp(36), dp(60), dp(36), dp(24)) }
+
+    /** − [ n ] + as wide as the window, 56 high (how many boxes / pieces). */
+    fun wide(value: Int, min: Int = 0, max: Int = 9999, step: Int = 1, onChange: (Int) -> Unit): LinearLayout {
+        val r = stepper(value, min, max, big = true, step = step, onChange = onChange)
+        for (k in listOf(0, 2)) (r.getChildAt(k) as TextView).apply { layoutParams = LinearLayout.LayoutParams(dp(56), dp(56)); background = ui.ripple(ui.bg(K5.CARD, 16), 16); textSize = 28f }
+        (r.getChildAt(1) as TextView).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(56), 1f).apply { marginStart = dp(10); marginEnd = dp(10) }
+            background = ui.bg(K5.CARD, 16); textSize = 30f; typeface = face(a, 800)
+        }
+        return r
+    }
 
     /** Thin bar of what is done. */
     fun bar(done: Int, total: Int, color: Int = K5.BLUE, h: Int = 6, track: Int = 0xFFE3E6EB.toInt()): View {
@@ -583,6 +598,10 @@ internal class V5(private val a: MainActivity) {
         r.addView(btn(right, color) { onRight() }, ui.lp(w = 0, h = dp(52), weight = 1.3f, start = 10))
         return r
     }
+
+    /** Same order of arguments as the old Ui.ask (the pages that only changed look). */
+    fun ask(title: CharSequence, msg: CharSequence?, ok: String, color: Int, icon: Icons.Spec?, cancel: String = "Annulla", lead: View? = null, onCancel: (() -> Unit)? = null, onOk: () -> Unit): Sheet5 =
+        ask(title, msg, ok, when (color) { C.RED -> K5.RED; C.GREEN -> K5.GREEN; C.AMBER -> K5.AMBER; else -> K5.BLUE }, cancel, onCancel, onOk)
 
     fun notice(title: CharSequence, msg: CharSequence, ok: String = "OK", then: (() -> Unit)? = null): Sheet5 =
         sheet(title, msg) { b, s ->

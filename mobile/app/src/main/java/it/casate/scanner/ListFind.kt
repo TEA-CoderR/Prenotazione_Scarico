@@ -157,6 +157,24 @@ internal class Finder(private val a: MainActivity, private val key: String) {
         return frame
     }
 
+    /** The search of the pages of 2026-12-27: a grey field at the top of the page (the page puts it there). */
+    fun topField(hint: String): View {
+        docked = true
+        open = true
+        pill = FrameLayout(a)
+        clear = View(a)
+        val (v, e) = a.v5.search(hint, query) { q ->
+            if (q != query) {
+                if (q.isEmpty()) Lists.query.remove(key) else Lists.query[key] = q
+                refilter()
+                scroll?.scrollTo(0, 0)
+            }
+        }
+        e.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        field = e
+        return v
+    }
+
     /** The docked search field: always a field («Cerca nella lista»), ✕ while something is typed. */
     fun dockField(): View {
         makePill()
