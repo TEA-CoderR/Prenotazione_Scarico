@@ -89,6 +89,7 @@ describe.skipIf(!url)("store-made transfers (PostgreSQL)", () => {
     ]);
     expect(d.updatedBy).toBe("Marco");
     await expectCode(setDraftLine(db, filippo, { ean: ACE, alloc: { "3": 1 }, by: "Marco" }), "VALIDATION"); // to itself
+    await expectCode(setDraftLine(db, filippo, { ean: ACE, alloc: { "6": 1 }, by: "Marco" }), "VALIDATION"); // no such store
     await expectCode(setDraftLine(db, filippo, { ean: ACE, alloc: { "2": 99999 }, by: "Marco" }), "VALIDATION");
     await setDraftLine(db, filippo, { ean: DIXAN, alloc: { "4": 0 }, by: "Marco" }, NOW); // all zero: removed
     expect((await transferDraft(db, filippo)).lines.map((l) => l.ean)).toEqual([ACE]);
@@ -147,6 +148,47 @@ describe.skipIf(!url)("store-made transfers (PostgreSQL)", () => {
     const evs = await transferEventsAfter(db, 0);
     expect(evs.events.filter((e) => e.kind === "picked").map((e) => (e.origin === "scanner" ? e.transfer.from : null))).toEqual([0, 0, 0, 0, 0]);
     expect((await madeTransfers(db, bms, NOW)).made[0].stores.map((s) => s.to)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("a store sends goods to the BMS warehouse to keep them there (2026-12-27): registered, seen by BMS, DDT, program", async () => {
+    const line = (alloc: Record<string, number>) => setDraftLine(db, filippo, { ean: ACE, code: "1001", name: "ACE", alloc, by: "Marco" }, NOW);
+    await line({ "2": 5, "0": 12 });
+    expect((await transferDraft(db, filippo)).bms).toBe(true);
+    expect((await transferDraft(db, bms)).bms).toBe(false); // BMS never to itself
+    await expectCode(setDraftLine(db, bms, { ean: ACE, alloc: { "0": 1 }, by: "Luca" }), "VALIDATION");
+    expect((await madeTransfers(db, filippo, NOW)).drafts[0].stores).toEqual([2, 0]);
+    // a scanner of before (it never says BMS) changes MARLIA: what goes to BMS stays; a new one says 0 = none
+    await line({ "2": 6 });
+    expect((await transferDraft(db, filippo)).lines[0].alloc).toEqual({ "2": 6, "0": 12 });
+    await line({ "2": 6, "0": 0 });
+    expect((await transferDraft(db, filippo)).lines[0].alloc).toEqual({ "2": 6 });
+    await line({ "2": 6, "0": 12 });
+    await line({}); // «Togli dal trasferimento»: also from an old scanner the product leaves
+    expect((await transferDraft(db, filippo)).lines).toEqual([]);
+
+    await line({ "2": 6, "0": 12 });
+    const r = await submitDraft(db, filippo, { key: "k-tobms0001", by: "Marco" }, NOW);
+    expect(r.transfers.map((t) => t.to)).toEqual([2, 0]);
+    const id = r.transfers[1].id;
+    const inc = (await scannerTransfers(db, bms, NOW)).in;
+    expect(inc.map((t) => [t.id, t.from, t.to, t.lines[0].qty])).toEqual([[id, 3, 0, 12]]);
+    expect((await storeTransfers(db, 3, NOW)).out.find((t) => t.id === id)!.toName).toBe("BMS");
+    expect((await transferDdtFile(db, 3, id)).name).toContain("-BMS_");
+    const evs = (await transferEventsAfter(db, 0)).events.filter((e) => e.kind === "picked");
+    expect(evs.map((e) => (e.origin === "scanner" ? [e.transfer.from, e.transfer.to] : null))).toEqual([[3, 2], [3, 0]]);
+
+    // «Modifica» keeps BMS, «Aggiorna» rewrites the same transfer
+    const key = (await madeTransfers(db, filippo, NOW)).made[0].key;
+    await editRegistration(db, filippo, { key, by: "Marco" }, NOW);
+    expect((await transferDraft(db, filippo)).lines[0].alloc).toEqual({ "2": 6, "0": 12 });
+    await line({ "2": 6, "0": 18 });
+    const u = await submitDraft(db, filippo, { key: "k-tobms0002", by: "Marco" }, NOW);
+    expect(u.transfers).toContainEqual({ id, to: 0 });
+    // the DDT to BMS: locked, said by name
+    const [row] = await db.select().from(storeTransfer).where(eq(storeTransfer.id, id));
+    await publishTransfers(db, { seen: 999, transfers: [], allowEmpty: true, scannerDdts: [{ extId: row.extId, ddt: "2603/623", ddtOn: "2026-12-12" }] }, NOW);
+    expect((await madeTransfers(db, filippo, NOW)).made[0].locked).toMatch(/^Il BMS ha già il DDT/);
+    expect((await scannerTransfers(db, bms, NOW)).in[0].ddt).toBe("2603/623");
   });
 
   it("the program's snapshot never closes it; received = closed", async () => {
