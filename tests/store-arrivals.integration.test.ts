@@ -128,6 +128,34 @@ describe.skipIf(!url)("store arrivals (PostgreSQL)", () => {
     expect(await arrivalsCount(db, 3, NOW)).toEqual({ open: 2, late: 1, refused: 1 });
   });
 
+  it("«partial» with only a note stays partial and the order stays open, also when the order has its lines", async () => {
+    // rolled back at the end: the tests after this one count receipts and orders
+    const undo = new Error("undo");
+    await db
+      .transaction(async (tx) => {
+        const t = tx as unknown as Db;
+        await publishOrders(t, { seen: 0, orders: [order("O-1", 3), order("O-2", 3, { supplier: "SOGEGROSS" }), order("O-9", 3, { supplier: "NOTA SRL" })] }, NOW);
+        const o = (await storeArrivals(t, staff, 3, NOW)).open.find((x) => x.supplier === "NOTA SRL")!;
+        const rc = await addReceipt(t, staff, 3, o.id, { ...R, key: "k-note-00001", result: "partial", colli: 5, note: "Manca un collo di Dash" }, NOW);
+        expect(rc.result).toBe("partial");
+        const after = (await storeArrivals(t, staff, 3, NOW)).open.find((x) => x.id === o.id)!;
+        expect(after).toMatchObject({ status: "partial" });
+        expect(after.receipts[0]).toMatchObject({ result: "partial", note: "Manca un collo di Dash" });
+        // the rest comes: everything is there, the order closes
+        const end = await addReceipt(t, staff, 3, o.id, { ...R, key: "k-note-00002", result: "full", colli: 1 }, NOW);
+        expect(end.result).toBe("full");
+        expect((await storeArrivals(t, staff, 3, NOW)).open.some((x) => x.id === o.id)).toBe(false);
+        // counts sent and all complete: still «full», as before
+        const o1 = (await storeArrivals(t, staff, 3, NOW)).open.find((x) => x.supplier === "MEGA CASH")!;
+        const all = await addReceipt(t, staff, 3, o1.id, { ...R, key: "k-note-00003", result: "partial", lines: [{ i: 0, got: 4 }, { i: 1, got: 2 }] }, NOW);
+        expect(all.result).toBe("full");
+        throw undo;
+      })
+      .catch((e) => {
+        if (e !== undo) throw e;
+      });
+  });
+
   it("the program reads receipts by cursor; its next snapshot does not undo what it has not read yet", async () => {
     const page = await receiptsAfter(db, 0);
     expect(page.receipts.map((r) => [r.extId, r.result, r.byName])).toEqual([
