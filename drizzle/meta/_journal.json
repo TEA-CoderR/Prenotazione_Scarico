@@ -211,6 +211,13 @@
       "when": 1797494400000,
       "tag": "0030_day_slots",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798560000000,
+      "tag": "0031_supplier_lists",
+      "breakpoints": true
     }
   ]
 }
