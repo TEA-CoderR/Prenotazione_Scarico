@@ -382,13 +382,13 @@ internal fun MainActivity.showNewOrder(next: Next, pick: Boolean = false, back: 
 private fun MainActivity.showSuppliers(back: () -> Unit, onPick: (String) -> Unit) {
     forget("suppliers")
     val av = arrivals
-    val all = (av?.suppliers.orEmpty() + av?.open.orEmpty().map { it.supplier }).filter { it.isNotBlank() }.distinctBy { Dock.norm(it) }
-        .map { it to Orders.name(it) }.sortedBy { Dock.norm(it.second) }
+    val each = Suppliers.list((av?.suppliers.orEmpty() + av?.open.orEmpty().map { it.supplier }).filter { it.isNotBlank() })
+    val all = each.map { it.name to Orders.name(it.name) }.sortedBy { Dock.norm(it.second) }
     val leave = { leaveFields(); back() }
     val pick = { s: String -> leaveFields(); onPick(s) }
     val page = FindPage(this, "Cerca fornitore", "suppliers", listOf(pageHead("Fornitore", leave)), emptyList(), 24) { q ->
         val k = Dock.norm(q)
-        val l = if (k.isEmpty()) all else Dock.suggest(all.map { it.first }, q, 60).map { it to Orders.name(it) }
+        val l = if (k.isEmpty()) all else Suppliers.find(each, q).map { it.name to Orders.name(it.name) }
         val typed = q.trim().uppercase()
         val rows = l.mapIndexed { i, (s, n) -> PageRow(if (i == 0) 16 else 0) {
             val c = ui.col()
@@ -409,7 +409,7 @@ private fun MainActivity.showSuppliers(back: () -> Unit, onPick: (String) -> Uni
             if (i < l.size - 1) c.addView(hair(86))
             c
         } }
-        if (typed.length < 2 || Dock.isExact(all.map { it.first }, q)) rows
+        if (typed.length < 2 || Dock.isExact(each.flatMap { it.spellings } + all.map { it.second }, q)) rows
         else rows + PageRow(if (rows.isEmpty()) 16 else 12) {
             val r = ui.row()
             r.background = ui.bg(C.CARD, 18, C.LINE)

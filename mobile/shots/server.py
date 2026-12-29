@@ -276,7 +276,7 @@ def arrivals():
     bk = {"date": day(0), "slot": "day", "time": "09:00", "endTime": "18:00", "status": "confirmed", "id": 41, "code": "P-4790", "pallets": 2}
     bk2 = {"date": day(0), "slot": "day", "time": "09:00", "endTime": "18:00", "status": "confirmed", "id": 42, "code": "P-4801", "pallets": 0}
     return {"today": TODAY.isoformat(), "receivers": ["Anna Rossi", "Giulia Bianchi", "Marco Neri", "Paolo Verdi", "Sara Conti"],
-            "suppliers": ["COLOMBO SRL", "COLZANI BIS", "DOPLA", "FACCO", "MELONI", "NEW GREEN", "ZAMBETTI", "SAIS", "SAI ENERGIA SRL", "CASA SAINT", "MASAI"],
+            "suppliers": ["COLOMBO SRL", "Colombo", "COLZANI BIS", "DOPLA", "FACCO", "MELONI", "MELONI WALTER SPA", "Meloni promo", "NEW GREEN", "ZAMBETTI", "SAIS", "SAI ENERGIA SRL", "CASA SAINT", "MASAI"],
             "dock": [{"code": 3, "name": "SAN FILIPPO"}, {"code": 0, "name": "BMS"}],
             # one truck, two orders: BMS (same dock as SAN FILIPPO) and the store's own (2026-12-20)
             "open": [o(9, "COLZANI S.P.A", day(1), "confirmed", boxes=38, n=12, no="1612", ent=0, on=-13), o(10, "COLZANI S.P.A", day(1), "confirmed", boxes=6, n=3, no="1712", on=-12),

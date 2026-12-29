@@ -255,7 +255,8 @@ internal fun MainActivity.homeTab(): View {
             if (unit.isNotEmpty()) n.addView(ui.text(unit, 13f, C.MUTED).oneLine(), ui.lp(w = 0, weight = 1f, start = if (big.isEmpty()) 0 else 6))
             c.addView(n, ui.lp(top = 4))
         }
-        if (line.isNotEmpty()) c.addView(ui.text(line, 12f, lineFg, ui.bold).oneLine(), ui.lp(top = 2))
+        // the four tiles of the orders' Oggi are the same size, with or without this line (2026-12-29)
+        if (line.isNotEmpty() || ORDERS_LIVE) c.addView(ui.text(line, 12f, lineFg, ui.bold).oneLine(), ui.lp(top = 2))
         ui.tap(c, 22) { onClick() }
         return c
     }
@@ -281,8 +282,9 @@ internal fun MainActivity.homeTab(): View {
     }
     for ((a, b) in tiles) {
         val r = ui.row(Gravity.TOP)
-        r.addView(a, ui.lp(w = 0, weight = 1f))
-        r.addView(b, ui.lp(w = 0, weight = 1f, start = 10))
+        val h = if (ORDERS_LIVE) LinearLayout.LayoutParams.MATCH_PARENT else LinearLayout.LayoutParams.WRAP_CONTENT
+        r.addView(a, ui.lp(w = 0, h = h, weight = 1f))
+        r.addView(b, ui.lp(w = 0, h = h, weight = 1f, start = 10))
         body.addView(r, ui.lp(top = 10))
     }
 

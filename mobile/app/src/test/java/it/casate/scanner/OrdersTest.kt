@@ -95,4 +95,19 @@ class OrdersTest {
         assertEquals("Arrivati 30 colli su 33", Orders.arrivedText(30, 33))
         assertEquals("Arrivati 33 colli", Orders.arrivedText(33, 33))
     }
+
+    /** 2026-12-29, real scanner: the same supplier many times in the list (ERP name, name on the orders, typed by hand). */
+    @Test fun oneRowPerSupplier() {
+        val r = Suppliers.list(listOf("MELONI WALTER SPA", "Meloni", "MELONI PROMO", "MELONI WALTER", "CINQUI NOVE SETTE", "597",
+            "CINQUENOVESETTE S.R.L.", "F.LLI ZAMBETTI SRL", "ZAMBETII", "Zambetti invernale", "SAIS", "SAIS INVERNALE", "SAIS SRL"))
+        assertEquals(listOf("MELONI WALTER SPA", "CINQUENOVESETTE S.R.L.", "F.LLI ZAMBETTI SRL", "SAIS SRL"), r.map { it.name })
+        assertEquals(listOf("CINQUENOVESETTE S.R.L."), Suppliers.find(r, "597").map { it.name })
+    }
+
+    /** Names that look alike but are different companies keep their rows. */
+    @Test fun differentSuppliersStayApart() {
+        val l = listOf("SUNLUX SRL", "SUN DISTRIBUZIONE SRL", "HD GROUP S.R.L.", "HD STAR S.R.L.", "HD", "CANTINI RAFFAELLO SRL",
+            "CANTINI DISTRIBUTION SERVICE SRL", "CANTINI", "NEW VISION", "NEW VISION MILANO SRL", "GIMI", "VILEDA", "ROYAL OFFICE SRL", "ROYAL PET SRL")
+        assertEquals(l, Suppliers.list(l).map { it.name })
+    }
 }
