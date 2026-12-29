@@ -260,7 +260,7 @@ def order_lines(n, boxes):
     for k in range(n):
         b = left if k == n - 1 else min(left, max(1, boxes // n + (k % 3) - 1))
         left -= b
-        out.append({"ean": "80%011d" % (12000 + 37 * k), "code": "1%05d" % k, "name": ARTICLES[k % len(ARTICLES)], "boxes": b})
+        out.append({"ean": "80%011d" % (12000 + 37 * k), "code": "1%05d" % k, "name": ARTICLES[k % len(ARTICLES)], "boxes": b, "pack": [6, 12, 270, None, 24][k % 5]})
     return out
 
 

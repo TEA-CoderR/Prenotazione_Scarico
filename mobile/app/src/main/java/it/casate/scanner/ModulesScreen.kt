@@ -27,6 +27,7 @@ internal enum class Module(val title: String, val icon: Icons.Spec, val fg: Int,
     FOR("ALTRI FORNITORI", Icons.STORE, C.BROWN, C.BROWN_SOFT),
     PRE("PRENOTA SCARICO", Icons.CALENDAR, C.BLUE_INK, C.BLUE_SOFT),
     ARR("MERCE ARRIVATA", Icons.CAMERA, C.BLUE_INK, C.BLUE_SOFT),
+    CON("DA CONTARE", Icons.BOX, C.BLUE_INK, C.BLUE_SOFT),
     UFF("UFFICIO ACQUISTI", Icons.CHAT, C.SLATE, C.SLATE_SOFT),
 }
 
@@ -270,25 +271,31 @@ internal fun MainActivity.homeTab(): View {
     val tra = tile(Module.TRA, "$toPick", "da preparare", if (toRecv > 0) "$toRecv in arrivo" else "", C.MUTED) { showTransfers() }
     // «Ordini e arrivi» and «Altri fornitori» live in the bottom bar now (Ordini, Acquisti): only the tiles with
     // something to do here, transfers are reached only from Oggi (2026-12-10)
-    val tiles = mutableListOf(det to tra)
     if (ORDERS_LIVE) {
-        // 2026-12-29, the user's design: four tiles and nothing else on Oggi (OrdersPages.kt)
+        // 2026-12-29, the user's design: six tiles and nothing else on Oggi, press and hold to put them in another order
         val toBook = av?.let { Orders.toBook(it.open, it.today) }
         val coming = av?.let { Orders.comingToday(it.open, it.today) }
         fun byStore(l: List<AOrder>?): String = if (av == null || l == null) "" else
             Orders.stores(av).map { (code, name) -> Orders.of(l, av, code).size to name }.filter { it.first > 0 }.joinToString(" · ") { "${it.first} ${it.second}" }
-        tiles += tile(Module.PRE, toBook?.size?.toString() ?: "–", "da prenotare", byStore(toBook), C.MUTED) { openBook() } to
-            tile(Module.ARR, coming?.size?.toString() ?: "–", "in arrivo oggi", byStore(coming), C.MUTED) { openReceive() }
+        val nCount = toCount.size
+        val all = linkedMapOf(
+            "pre" to tile(Module.PRE, toBook?.size?.toString() ?: "–", "da prenotare", byStore(toBook), C.MUTED) { openBook() },
+            "arr" to tile(Module.ARR, coming?.size?.toString() ?: "–", "in arrivo oggi", byStore(coming), C.MUTED) { openReceive() },
+            "det" to det,
+            "for" to tile(Module.FOR, "", "", "", C.MUTED, soon = true) { go(MainActivity.Tab.SUPPLIERS) },
+            "tra" to tra,
+            "con" to tile(Module.CON, "$nCount", if (nCount == 1) "articolo" else "articoli", "", C.MUTED) { go(MainActivity.Tab.TASKS) },
+        )
+        val grid = TileGrid(this, ui.dp(10)) { tileOrder = it.joinToString(",") }
+        for (k in TileOrder.apply(tileOrder, all.keys.toList())) grid.add(k, all.getValue(k))
+        tiles = grid
+        body.addView(grid, ui.lp(top = 14))
+        return ScrollView(this).keep("home").apply { isFillViewport = true; addView(body) }
     }
-    for ((a, b) in tiles) {
-        val r = ui.row(Gravity.TOP)
-        val h = if (ORDERS_LIVE) LinearLayout.LayoutParams.MATCH_PARENT else LinearLayout.LayoutParams.WRAP_CONTENT
-        r.addView(a, ui.lp(w = 0, h = h, weight = 1f))
-        r.addView(b, ui.lp(w = 0, h = h, weight = 1f, start = 10))
-        body.addView(r, ui.lp(top = 10))
-    }
-
-    if (ORDERS_LIVE) return ScrollView(this).keep("home").apply { isFillViewport = true; addView(body) }
+    val pair = ui.row(Gravity.TOP)
+    pair.addView(det, ui.lp(w = 0, weight = 1f))
+    pair.addView(tra, ui.lp(w = 0, weight = 1f, start = 10))
+    body.addView(pair, ui.lp(top = 10))
 
     // «Da fare»: only what needs doing (the icon says the module)
     body.addView(sectionTitle("Da fare"), ui.lp(top = 24))

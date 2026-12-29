@@ -191,19 +191,22 @@ internal fun MainActivity.bigCard(supplier: String, sub: String, cells: List<Tri
 }
 
 /** One article: photo, name, barcode (always, 2026-12-29), how many. */
-internal fun MainActivity.articleRow(ean: String, name: String, qty: CharSequence, unit: String): View {
+internal fun MainActivity.articleRow(ean: String, name: String, qty: CharSequence, unit: String, pack: String = "", pieces: String = ""): View {
     val r = ui.row()
-    r.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10))
+    r.setPadding(ui.dp(14), ui.dp(11), ui.dp(14), ui.dp(11))
     r.addView(ui.photo(ean, name, 52), ui.fixed(52, 52))
     val c = ui.col()
-    c.addView(ui.text(name.ifEmpty { ean }, 15f, C.INK, ui.medium).lines(3))
-    if (ean.isNotEmpty()) c.addView(ui.text(ean, 13f, C.MUTED, ui.medium).apply { letterSpacing = 0.02f }.oneLine(), ui.lp(top = 3))
+    c.addView(ui.text(name.ifEmpty { ean }, 14f, C.INK, ui.bold).lines(3))
+    // the pack next to the barcode, the pieces under the boxes (2026-12-29, the user: «only the boxes, not how many pieces»)
+    val code = listOf(ean, pack).filter { it.isNotEmpty() }.joinToString(" · ")
+    if (code.isNotEmpty()) c.addView(ui.text(code, 12f, C.MUTED).lines(2), ui.lp(top = 3))
     r.addView(c, ui.lp(w = 0, weight = 1f, start = 12))
     if (qty.isNotEmpty()) {
         val q = ui.col()
         q.gravity = Gravity.END
-        q.addView(ui.text(qty, 20f, C.INK, ui.bold).oneLine(), ui.lp(w = WRAP))
-        q.addView(ui.text(unit, 13f, C.MUTED).oneLine(), ui.lp(w = WRAP))
+        q.addView(ui.text(qty, 19f, C.INK, ui.bold).oneLine(), ui.lp(w = WRAP))
+        q.addView(ui.text(unit, 12f, C.MUTED).oneLine(), ui.lp(w = WRAP))
+        if (pieces.isNotEmpty()) q.addView(ui.text(pieces, 12f, C.INK, ui.bold).oneLine(), ui.lp(w = WRAP, top = 3))
         r.addView(q, ui.lp(w = WRAP, start = 12))
     }
     return r

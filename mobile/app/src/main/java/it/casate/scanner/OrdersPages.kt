@@ -238,8 +238,10 @@ internal fun MainActivity.showOrder(o0: AOrder, back: () -> Unit) {
 
     val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
     val goods = o.goodsIn?.takeIf { it.state != "waiting" }?.lines.orEmpty().sortedBy { it.missing <= 0 }
-    val rows: List<() -> View> = if (goods.isNotEmpty()) goods.map { l -> { articleRow(l.ean, l.name, if (l.missing > 0) gotOf(l) else n(l.got), if (l.missing <= 0 && l.got == 1.0) "collo" else "colli") } }
-        else o.items.filter { it.name.isNotBlank() || it.ean.isNotBlank() }.map { l -> { articleRow(l.ean, l.name, if (l.boxes > 0) n(l.boxes) else "", if (l.boxes == 1.0) "collo" else "colli") } }
+    val packs = o.items.filter { it.pack > 0 && it.ean.isNotBlank() }.associate { it.ean to it.pack }
+    val rows: List<() -> View> = if (goods.isNotEmpty()) goods.map { l -> { val p = packs[l.ean] ?: 0.0
+            articleRow(l.ean, l.name, if (l.missing > 0) gotOf(l) else n(l.got), if (l.missing <= 0 && l.got == 1.0) "collo" else "colli", Arrivals.packText(p), Arrivals.piecesText(l.got, p)) } }
+        else o.items.filter { it.name.isNotBlank() || it.ean.isNotBlank() }.map { l -> { articleRow(l.ean, l.name, if (l.boxes > 0) n(l.boxes) else "", if (l.boxes == 1.0) "collo" else "colli", Arrivals.packText(l.pack), Arrivals.piecesText(l.boxes, l.pack)) } }
     if (rows.isNotEmpty()) {
         val bad = goods.count { it.missing > 0 }
         body.addView(secTitle("Articoli", if (bad > 0) Orders.missing(bad) else "${rows.size}").also { if (bad > 0) ((it as LinearLayout).getChildAt(1) as android.widget.TextView).setTextColor(C.AMBER_INK) }, ui.lp(top = 16))

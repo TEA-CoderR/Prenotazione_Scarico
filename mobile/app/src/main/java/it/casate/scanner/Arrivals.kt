@@ -53,7 +53,8 @@ data class ANotArrived(val id: Int, val supplier: String, val orderNo: String?, 
 
 data class ABooking(val date: String, val slot: String?, val time: String, val endTime: String, val status: String,
                     val id: Int = 0, val code: String = "", val pallets: Int = 0, val parcels: Int = 0)
-data class ALine(val ean: String, val name: String, val boxes: Double)
+/** [pack] = pieces in a box; 0 = not known (the office writes 1 when the order has no pack: then no pieces are shown). */
+data class ALine(val ean: String, val name: String, val boxes: Double, val pack: Double = 0.0)
 data class CalSlot(val slot: String, val time: String, val endTime: String, val capacity: Int, val free: Int)
 data class CalDay(val date: String, val slots: List<CalSlot>)
 
@@ -71,6 +72,13 @@ data class ArrivalsView(val today: String, val open: List<AOrder>, val recent: L
 }
 
 object Arrivals {
+    private fun packOf(o: JSONObject): Double = o.optDouble("pack", 0.0).takeIf { it > 1.0 && it <= 10_000 } ?: 0.0
+    /** «6 pz/collo», empty when the pack is not known. */
+    fun packText(pack: Double): String = if (pack > 1) "${n(pack)} pz/collo" else ""
+    /** «30 pz», «1.890 pz»; empty when the pack or the boxes are not known. */
+    fun piecesText(boxes: Double, pack: Double): String =
+        if (pack > 1 && boxes > 0) String.format(java.util.Locale.ITALY, "%,d pz", Math.round(boxes * pack)) else ""
+
     private fun str(o: JSONObject, k: String): String? = if (o.isNull(k) || !o.has(k)) null else o.optString(k).ifEmpty { null }
     private fun time(s: String?): Long = if (s.isNullOrEmpty()) 0 else runCatching { java.time.Instant.parse(s).toEpochMilli() }.getOrDefault(0)
 
@@ -89,7 +97,7 @@ object Arrivals {
                     b.optInt("id"), b.optString("code"), b.optInt("pallets"), b.optInt("parcels"))
             },
             items = o.optJSONArray("lines")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map {
-                ALine(it.optString("ean").ifEmpty { it.optString("code") }, it.optString("name"), it.optDouble("boxes", 0.0))
+                ALine(it.optString("ean").ifEmpty { it.optString("code") }, it.optString("name"), it.optDouble("boxes", 0.0), packOf(it))
             } }.orEmpty(),
             goodsIn = o.optJSONObject("goodsIn")?.let(::parseGoods),
             entityCode = o.optInt("entityCode", -1), store = o.optString("store"),

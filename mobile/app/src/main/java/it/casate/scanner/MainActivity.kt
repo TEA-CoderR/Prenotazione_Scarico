@@ -72,6 +72,11 @@ class MainActivity : Activity() {
     internal var soldDays: Int
         get() = getSharedPreferences("scanner_ui", MODE_PRIVATE).getInt("soldDays", 30).takeIf { it in setOf(30, 60, 90) } ?: 30
         set(v) { getSharedPreferences("scanner_ui", MODE_PRIVATE).edit().putInt("soldDays", v).apply() }
+    /** The order of the tiles on Oggi, as this scanner's people dragged them (TileGrid.kt). */
+    internal var tileOrder: String
+        get() = getSharedPreferences("scanner_ui", MODE_PRIVATE).getString("tileOrder", "") ?: ""
+        set(v) { getSharedPreferences("scanner_ui", MODE_PRIVATE).edit().putString("tileOrder", v).apply() }
+    internal var tiles: TileGrid? = null
     /** The test build (CASA&TE Test): no self-update, «PROVA» on the home page. */
     internal val isTest by lazy { resources.getBoolean(R.bool.is_test) }
     /** A full-screen page over the tabs (pairing, counting): scans are ignored there. */
@@ -412,6 +417,7 @@ class MainActivity : Activity() {
     /** Redraws the current tab (cheap: the screens are small). */
     internal fun render() {
         if (!api.paired) return
+        if (tab == Tab.HOME && tiles?.dragging == true) { main.postDelayed({ if (!fullScreen && !sheet.isOpen && !typing) render() }, 1_000); return }
         fullScreen = false
         Guide.open = false
         pageBack = null

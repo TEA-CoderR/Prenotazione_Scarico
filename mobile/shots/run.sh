@@ -18,6 +18,10 @@ start() { timeout 40 adb shell am start -S -W -n $PKG/it.casate.scanner.MainActi
 shot() { sleep "${2:-5}"; adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1; sleep 1; timeout 20 adb exec-out screencap -p > "$OUT/$1.png"; echo "shot $1"; }
 start --es page home; sleep 8            # first start: pairs, downloads the catalog
 start --es page home;       shot 01-oggi
+# press and hold the first tile and drop it on the last place (2026-12-29); then the app is opened again: the order stays
+start --es page home; sleep 4; adb shell input draganddrop 280 560 800 1300 1500; shot 01j-oggi-spostato 2
+start --es page home;       shot 01k-oggi-ordine-salvato 4
+adb shell run-as it.casate.scanner.test rm -f shared_prefs/scanner_ui.xml > /dev/null 2>&1
 start --es page orders;     shot 02-ordini
 # «Ordini e arrivi» with the goods-in of the gestionale (2026-12-19; only the TEST app shows the module for now)
 start --es page orders --es open arrived;    shot 02b-ordini-arrivati 6
