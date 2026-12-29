@@ -76,11 +76,11 @@ class Api(private val ctx: Context) {
 
     fun forget() {
         val e = prefs.edit().remove("token").remove("device").remove("store").remove("list_view").remove("pending").remove("etag")
-            .remove("kind").remove("stores").remove("store_at")
+            .remove("kind").remove("stores").remove("store_at").remove("sup_pending").remove("count_base")
         for (k in prefs.all.keys) if (k.contains('@')) e.remove(k)
         e.apply()
         catalogFile.delete()
-        ctx.filesDir.listFiles()?.filter { it.name.startsWith("catalog@") }?.forEach { it.delete() }
+        ctx.filesDir.listFiles()?.filter { it.name.startsWith("catalog@") || it.name.startsWith("suppliers") }?.forEach { it.delete() }
     }
 
     /** into: a successful answer goes straight into this file (the catalog: ~10 MB, never held as one big text in memory) */
@@ -280,6 +280,36 @@ class Api(private val ctx: Context) {
 
     // ---- transfers between stores (Transfers.kt / TransfersScreen.kt)
     fun fetchArrivals(): ArrivalsView = Arrivals.parseView(JSONObject(request("GET", "/api/scanner/arrivals").second))
+    // ---- «Altri fornitori» (SupplierOrders.kt): what the server said last (a file: the plan is some hundred KB), changes not sent yet
+    private fun suppliersFile(at: Int) = File(ctx.filesDir, scoped("suppliers", at) + ".json")
+    fun cachedSuppliers(at: Int = store): SView? = runCatching { SupplierOrders.parse(JSONObject(suppliersFile(at).readText())) }.getOrNull()
+    /** The answer without the plan (it did not change) is kept together with the plan we have. */
+    private fun keepSuppliers(text: String, old: SView?, at: Int): SView {
+        val o = JSONObject(text)
+        val v = SupplierOrders.parse(o, old)
+        val f = suppliersFile(at)
+        if (!o.has("plan") && v.plans.isNotEmpty()) runCatching { JSONObject(f.readText()).optJSONObject("plan") }.getOrNull()?.let { o.put("plan", it) }
+        val tmp = File(ctx.filesDir, f.name + ".new")
+        tmp.writeText(o.toString()); tmp.renameTo(f)
+        return v
+    }
+    fun fetchSuppliers(old: SView?, at: Int = store): SView =
+        keepSuppliers(request("GET", "/api/scanner/suppliers" + (old?.planAt?.takeIf { it.isNotEmpty() }?.let { "?have=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")).second, old, at)
+    /** Screenshots only (the fake platform): the list of a supplier in the state asked for. */
+    fun testSuppliers(state: String): SView = keepSuppliers(request("GET", "/api/scanner/suppliers?test=$state").second, null, store)
+    fun postSupplier(supplier: String, c: SChange, old: SView?, at: Int = store): SView =
+        keepSuppliers(request("POST", "/api/scanner/suppliers", SupplierOrders.changeJson(supplier, c).put("have", old?.planAt ?: "")).second, old, at)
+    fun postCount(add: List<ToCount.Item>, remove: List<String>, old: SView?, at: Int = store): SView =
+        keepSuppliers(request("POST", "/api/scanner/suppliers/count", JSONObject().put("add", JSONArray().apply { add.forEach { put(JSONObject().put("ean", it.ean).put("name", it.name)) } })
+            .put("remove", JSONArray(remove)).put("have", old?.planAt ?: "")).second, old, at)
+    var supplierChanges: String
+        get() = prefs.getString(scoped("sup_pending"), "") ?: ""
+        set(v) = prefs.edit().putString(scoped("sup_pending"), v).apply()
+    /** The barcodes of «Da contare» as the server had them last. */
+    var countBase: List<String>
+        get() = (prefs.getString(scoped("count_base"), "") ?: "").split(',').filter { it.isNotEmpty() }
+        set(v) = prefs.edit().putString(scoped("count_base"), v.joinToString(",")).apply()
+
     /** The product card (any product): null = the office has not published it. */
     fun fetchProduct(ean: String): ProductCard? = try {
         Products.parse(JSONObject(request("GET", "/api/scanner/product?ean=" + java.net.URLEncoder.encode(ean, "UTF-8")).second))

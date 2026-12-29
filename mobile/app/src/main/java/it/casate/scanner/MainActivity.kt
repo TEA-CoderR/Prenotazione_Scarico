@@ -59,6 +59,17 @@ class MainActivity : Activity() {
     internal var arrivalsBusy = false
     internal var arrivalsErr: String? = null
     internal var ordersSeg = 0
+    /** «Altri fornitori» (SuppliersPages.kt): what the server said last, this scanner's changes, the day and the tab on screen. */
+    internal var suppliers: SView? = null
+    internal var suppliersRead = false
+    internal var suppliersAt = 0L
+    internal var suppliersBusy = false
+    internal var suppliersErr: String? = null
+    internal var suppliersOff = false
+    internal var supplierChanges: LinkedHashMap<String, SChange>? = null
+    internal var suppliersHook: (() -> Unit)? = null
+    internal var supplierDay: Int? = null
+    internal var supplierSeg = 0
     /** The order pages of 2026-12-29 (OrdersPages.kt): the store chosen on the switch (null = this store) · a page that wants
      *  to be drawn again when new orders come · its search field · which way the next page slides (1 in, -1 back, 0 not). */
     internal var ordersStore: Int? = null
@@ -99,7 +110,7 @@ class MainActivity : Activity() {
     private var toCountNow: ToCount? = null
     /** Products still to count (kept per store on a manager scanner: reset when it switches). */
     internal val toCount: ToCount get() = toCountNow ?: ToCount(api.toCount).also { toCountNow = it }
-    internal fun resetToCount() { toCountNow = null }
+    internal fun resetToCount() { toCountNow = null; suppliers = null; suppliersRead = false; suppliersAt = 0; supplierChanges = null }
     /** Waiting for the camera (a photo for the purchasing office, see Photos / RequestSheet). */
     internal var onPhoto: ((ByteArray?) -> Unit)? = null
 
@@ -114,7 +125,7 @@ class MainActivity : Activity() {
         }
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
     }
-    internal fun saveToCount() { api.toCount = toCount.save() }
+    internal fun saveToCount() { api.toCount = toCount.save(); syncSuppliers() }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -440,7 +451,7 @@ class MainActivity : Activity() {
         val content = if (isBms) (if (tab == Tab.STORES) bmsStoresTab() else bmsHome()) else when (tab) {
             Tab.HOME, Tab.STORES -> homeTab()
             Tab.ORDERS -> ordersTab()
-            Tab.SUPPLIERS -> suppliersTab()
+            Tab.SUPPLIERS -> if (ORDERS_LIVE) suppliersPage() else suppliersTab()
             Tab.SCAN -> detHome()
             Tab.LIST -> listTab()
             Tab.TASKS -> tasksTab()
@@ -461,7 +472,8 @@ class MainActivity : Activity() {
         } else { navParts = null; col.addView(content, ui.lp(h = 0, weight = 1f)) }
         statusBar(dark = false)
         arrivalsHook = null
-        pageField = pageFieldNext.takeIf { tab == Tab.ORDERS }
+        suppliersHook = null
+        pageField = pageFieldNext.takeIf { tab == Tab.ORDERS || tab == Tab.SUPPLIERS }
         pageFieldNext = null
         saveScrolls(page)
         swapPage(col)
@@ -514,6 +526,7 @@ class MainActivity : Activity() {
         finder = null
         navParts = null
         arrivalsHook = null
+        suppliersHook = null
         pageField = null
         swapPage(v)
     }
@@ -605,6 +618,7 @@ class MainActivity : Activity() {
         if (fullScreen && Guide.open) { api.guideSeen = guideNow().id; render() }
         if (isBms) { if (!fullScreen) { if (sheet.isOpen) sheet.close(); bmsScan(raw) }; return }
         if (fullScreen) return
+        if (ORDERS_LIVE && tab == Tab.SUPPLIERS && supplierScan(raw, null)) return
         // every module shows its own result: outside DETERSIVI the product card (any product, stock of every store)
         if (!inDetersivi()) { if (sheet.isOpen) sheet.close(); return showProduct(raw) }
         val cat = catalog
@@ -735,6 +749,7 @@ class MainActivity : Activity() {
         if (!api.paired || syncing) return
         if (isManager && api.store < 0) return
         if (isBms) return loadBms(force = !quiet)
+        syncSuppliers()
         syncing = true
         val sent = list.pending.values.toList()
         val at = api.store

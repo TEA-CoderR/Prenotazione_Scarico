@@ -64,7 +64,21 @@ object Guide {
             "Conta i colli e i bancali.",
             "Scegli chi ha ricevuto e conferma.")))
 
+    // 2026-12-29 (test app only, with the order pages): the suppliers the store orders from itself
+    private val SUPPLIER_PAGES = listOf(
+        Page("guide_sup_giorno", "Altri fornitori", listOf(
+            "In «Acquisti»: i fornitori da ordinare oggi, quelli rimasti dai giorni prima e quelli già inviati.",
+            "«Cambia giorno» per gli altri giorni o per vederli tutti.")),
+        Page("guide_sup_lista", "Controlla e invia", listOf(
+            "Gli articoli consigliati: tocca il cerchio se va bene, tocca la riga per cambiare i colli.",
+            "Manca qualcosa? Scansiona l'articolo o cercalo.",
+            "«Invia»: parte solo quello controllato, il resto resta per dopo. Sotto il minimo puoi inviare lo stesso.")),
+        Page("guide_sup_contare", "Da contare", listOf(
+            "La giacenza non torna? Metti l'articolo qui e contalo quando vuoi: non blocca l'ordine.",
+            "La lista è la stessa su tutti gli scanner del negozio.")))
+
     val RELEASES = listOf(
+        Release("2026-12-29-fornitori", "Altri fornitori", SUPPLIER_PAGES, orders = true),
         Release("2026-12-29-ordini", "Ordini e arrivi", ORDERS_PAGES, orders = true),
         Release("2026-12-27-trasf-bms", "Trasferimenti: anche al BMS", listOf(NEWTR_BMS)),
         Release("2026-12-27-gestione-trasf-bms", "Trasferimenti: anche al BMS", listOf(NEWTR_BMS), manager = true),

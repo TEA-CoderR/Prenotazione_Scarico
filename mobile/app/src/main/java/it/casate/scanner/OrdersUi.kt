@@ -45,7 +45,7 @@ internal fun MainActivity.logo(supplier: String, w: Int = 64, h: Int = 44): View
 }
 
 /** ‹ · title (and a line under it) · something on the right. `back` null = a page of the bottom bar. */
-internal fun MainActivity.pageHead(title: String, back: (() -> Unit)?, right: View? = null, sub: String? = null): LinearLayout {
+internal fun MainActivity.pageHead(title: String, back: (() -> Unit)?, right: View? = null, sub: String? = null, subFg: Int = C.MUTED): LinearLayout {
     val r = ui.row()
     r.minimumHeight = ui.dp(44)
     if (back != null) {
@@ -58,7 +58,7 @@ internal fun MainActivity.pageHead(title: String, back: (() -> Unit)?, right: Vi
     }
     val c = ui.col()
     c.addView(ui.text(title, 22f, C.INK, ui.bold).oneLine())
-    if (!sub.isNullOrEmpty()) c.addView(ui.text(sub, 14f, C.MUTED).oneLine(), ui.lp(top = 1))
+    if (!sub.isNullOrEmpty()) c.addView(ui.text(sub, 14f, subFg, if (subFg == C.MUTED) null else ui.medium).oneLine(), ui.lp(top = 1))
     r.addView(c, ui.lp(w = 0, weight = 1f, start = if (back != null) 12 else 2))
     if (right != null) r.addView(right, (right.layoutParams as? LinearLayout.LayoutParams ?: LinearLayout.LayoutParams(WRAP, WRAP)).apply { marginStart = ui.dp(12) })
     return r

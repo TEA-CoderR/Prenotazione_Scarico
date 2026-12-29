@@ -164,7 +164,7 @@ internal fun MainActivity.buyTabs(onDet: Boolean): View {
         val c = ui.row(Gravity.CENTER)
         c.minimumHeight = ui.dp(40)
         if (on) { c.background = ui.bg(C.CARD, 11); c.elevation = ui.dpf(1f) }
-        if (on && !soon) c.addView(ui.iconBadge(Icons.BOTTLE, C.BLUE_SOFT, C.BLUE_INK, 22, 13, 2.2f), ui.fixed(22, 22))
+        if (on && !soon) c.addView(ui.iconBadge(if (label == "DETERSIVI") Icons.BOTTLE else Icons.STORE, C.BLUE_SOFT, C.BLUE_INK, 22, 13, 2.2f), ui.fixed(22, 22))
         c.addView(ui.text(label, 14f, if (on) C.INK else C.MUTED, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = if (on && !soon) 7 else 0))
         if (soon) c.addView(ui.chip("PRESTO", C.BROWN, C.BROWN_SOFT, 9f), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
         c.contentDescription = label
@@ -172,7 +172,7 @@ internal fun MainActivity.buyTabs(onDet: Boolean): View {
         seg.addView(c, ui.lp(w = 0, weight = 1f))
     }
     half(onDet, "DETERSIVI", false) { go(MainActivity.Tab.SCAN) }
-    half(!onDet, "Altri fornitori", true) { go(MainActivity.Tab.SUPPLIERS) }
+    half(!onDet, "Altri fornitori", !ORDERS_LIVE) { go(MainActivity.Tab.SUPPLIERS) }
     return seg
 }
 
@@ -208,6 +208,7 @@ internal fun MainActivity.updateBanner(): View? {
 
 internal fun MainActivity.homeTab(): View {
     loadArrivals()
+    freshSuppliers()
     val body = ui.col()
     body.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(NAV_RAISE + 24))
 
@@ -278,13 +279,14 @@ internal fun MainActivity.homeTab(): View {
         fun byStore(l: List<AOrder>?): String = if (av == null || l == null) "" else
             Orders.stores(av).map { (code, name) -> Orders.of(l, av, code).size to name }.filter { it.first > 0 }.joinToString(" · ") { "${it.first} ${it.second}" }
         val nCount = toCount.size
+        val nSup = suppliers?.takeIf { it.plans.isNotEmpty() }?.let { SupplierOrders.toDo(supCards(it), supToday()) }
         val all = linkedMapOf(
             "pre" to tile(Module.PRE, toBook?.size?.toString() ?: "–", "da prenotare", byStore(toBook), C.MUTED) { openBook() },
             "arr" to tile(Module.ARR, coming?.size?.toString() ?: "–", "in arrivo oggi", byStore(coming), C.MUTED) { openReceive() },
             "det" to det,
-            "for" to tile(Module.FOR, "", "", "", C.MUTED, soon = true) { go(MainActivity.Tab.SUPPLIERS) },
+            "for" to tile(Module.FOR, nSup?.toString() ?: "–", "da ordinare", "", C.MUTED) { go(MainActivity.Tab.SUPPLIERS) },
             "tra" to tra,
-            "con" to tile(Module.CON, "$nCount", if (nCount == 1) "articolo" else "articoli", "", C.MUTED) { go(MainActivity.Tab.TASKS) },
+            "con" to tile(Module.CON, "$nCount", if (nCount == 1) "articolo" else "articoli", "", C.MUTED) { slide = 1; showToCount() },
         )
         val grid = TileGrid(this, ui.dp(10)) { tileOrder = it.joinToString(",") }
         for (k in TileOrder.apply(tileOrder, all.keys.toList())) grid.add(k, all.getValue(k))

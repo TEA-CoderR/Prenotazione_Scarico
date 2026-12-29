@@ -194,7 +194,25 @@ start --es page device;     shot 17-menu-scanner 5
 start --es page ready;      shot 13h-pronto 6
 start --es page tddt;       shot 13c-ddt 5
 start --es page treceive;   shot 13d-ricevi 5
-start --es page suppliers;  shot 14-altri-fornitori
+# «Altri fornitori» and «Da contare» (2026-12-29): state = what became of the list of LA BRIANTINA on the fake platform
+start --es page supday;     shot 14-altri-fornitori 5
+start --es page supday --es open pick; shot 14b-fornitori-cambia-giorno 5
+start --es page supday --es open all;  shot 14c-fornitori-tutti 5
+start --es page supplier;   shot 14d-fornitore 5
+start --es page supplier --es state draft; shot 14e-fornitore-in-corso 5
+start --es page supplier --es state draft --es open confirm; shot 14f-fornitore-invia 5
+start --es page supplier --es open nothing; shot 14g-fornitore-non-serve 5
+start --es page supplier --es open best;  shot 14h-fornitore-piu-venduti 5
+start --es page supplier --es open every; shot 14i-fornitore-tutti 5
+start --es page supplier --es scan 8001001000002; shot 14j-fornitore-articolo 6
+start --es page supplier --es scan 8001001000009; shot 14k-fornitore-non-consigliato 6
+start --es page supplier --es state sent;     shot 14l-stato-inviato 5
+start --es page supplier --es state waiting;  shot 14m-stato-minimo 5
+start --es page supplier --es state refused;  shot 14n-stato-non-ordinato 5
+start --es page supplier --es state ordered;  shot 14o-stato-ordinato 5
+start --es page supplier --es state bms;      shot 14p-stato-bms 5
+start --es page supplier --es state all --es open offline; shot 14q-stato-senza-rete 5
+start --es page tocount;    shot 14r-da-contare 5
 start --es page history;    shot 15-ordini-passati
 start --es page volantino;  shot 16-volantino
 # the back key (Back.kt, 2026-12-12): every page goes back to the one under it; Oggi asks before leaving

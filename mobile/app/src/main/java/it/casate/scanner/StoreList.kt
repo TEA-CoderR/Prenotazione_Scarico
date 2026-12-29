@@ -256,6 +256,7 @@ class ToCount(saved: String = "") {
     fun remove(ean: String): Boolean = items.remove(key(ean)) != null
     fun has(ean: String) = key(ean) in items
     val size get() = items.size
+    fun replace(all: List<Item>) { items.clear(); for (i in all) items[key(i.ean)] = i }
     /** newest first */
     fun all(): List<Item> = items.values.sortedByDescending { it.at }
     fun save(): String = items.values.joinToString("\n") { "${it.ean}\t${it.name}\t${it.at}" }

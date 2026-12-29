@@ -38,11 +38,13 @@ describe.skipIf(!url)("other suppliers (PostgreSQL)", () => {
   afterAll(async () => close());
 
   it("each store gets its own plan, a new one replaces it", async () => {
-    expect((await scannerSuppliers(db, one, T(0))).plan).toBeNull();
+    expect((await scannerSuppliers(db, one, null, T(0))).planAt).toBeNull();
     expect(await putPlan(db, plan, T(0))).toEqual({ entityCode: 2, suppliers: 1, items: 2 });
     await putPlan(db, { ...plan, payload: { ...plan.payload, date: "2026-12-30" } }, T(1));
-    expect((await scannerSuppliers(db, one, T(2))).plan).toMatchObject({ date: "2026-12-30", at: T(1).toISOString() });
-    expect((await scannerSuppliers(db, other, T(2))).plan).toBeNull();
+    expect((await scannerSuppliers(db, one, null, T(2)))).toMatchObject({ planAt: T(1).toISOString(), plan: { date: "2026-12-30" } });
+    // already on the scanner: not sent again
+    expect(await scannerSuppliers(db, one, T(1).toISOString(), T(2))).not.toHaveProperty("plan");
+    expect((await scannerSuppliers(db, other, null, T(2))).planAt).toBeNull();
     await expectCode(putPlan(db, { ...plan, payload: { ...plan.payload, suppliers: [...plan.payload.suppliers, ...plan.payload.suppliers] } }), "VALIDATION");
     await expectCode(scannerSuppliers(db, { name: "x", entityCode: null }), "FORBIDDEN");
   });
@@ -54,7 +56,7 @@ describe.skipIf(!url)("other suppliers (PostgreSQL)", () => {
     expect(v.lists).toHaveLength(1);
     expect(v.lists[0]).toMatchObject({ status: "sent", sentBy: "TC22 MARLIA 2", sent: [{ ean: "8000000000017", boxes: 3 }] });
     expect(v.lists[0].lines).toHaveLength(3);
-    expect((await scannerSuppliers(db, other, T(6))).lists).toEqual([]);
+    expect((await scannerSuppliers(db, other, null, T(6))).lists).toEqual([]);
     expect((await erpSupplierLists(db, 14, T(6))).lists).toHaveLength(1);
     // changed after sending: the office still has what was sent
     const c = await changeSupplierList(db, one, { supplier: "ALFA", lines: [line("8000000000017", 5)] }, T(7));
@@ -73,14 +75,14 @@ describe.skipIf(!url)("other suppliers (PostgreSQL)", () => {
     expect((await answerSupplierList(db, s.id, { action: "reopen", sentAt: s.sentAt! }, T(1))).status).toBe("sent");
     const o = await answerSupplierList(db, s.id, { action: "ordered", sentAt: s.sentAt!, via: "direct", lines: { "8000000000017": { boxes: 2, note: "Ridotto" } } }, T(2));
     expect(o).toMatchObject({ status: "ordered", office: { via: "direct", lines: { "8000000000017": { boxes: 2 } } } });
-    const v = await scannerSuppliers(db, one, T(3));
+    const v = await scannerSuppliers(db, one, null, T(3));
     expect(v.lists.map((l) => [l.status, l.lines.map((x) => x.ean)])).toEqual([["draft", ["8000000000024"]], ["ordered", ["8000000000017"]]]);
     await expectCode(answerSupplierList(db, s.id, { action: "refused", reason: "x", sentAt: s.sentAt! }), "CONFLICT");
     // the next list of the same supplier
     const n = await changeSupplierList(db, one, { supplier: "ALFA", lines: [line("8000000000017", 1)], action: "send" }, T(4));
     expect(n.lists.map((l) => l.status)).toEqual(["sent", "ordered"]);
     // an ordered list leaves the scanner after two weeks
-    expect((await scannerSuppliers(db, one, T(60 * 24 * 15))).lists).toHaveLength(1);
+    expect((await scannerSuppliers(db, one, null, T(60 * 24 * 15))).lists).toHaveLength(1);
   });
 
   it("«Non serve niente» can be changed, a refused list can be sent again", async () => {
@@ -97,7 +99,7 @@ describe.skipIf(!url)("other suppliers (PostgreSQL)", () => {
   it("«Da contare» is the same on every scanner of the store", async () => {
     await changeToCount(db, one, { add: [{ ean: "08000000000017", name: "A" }, { ean: "8000000000024" }] }, T(0));
     await changeToCount(db, two, { add: [{ ean: "8000000000017", name: "again" }], remove: ["8000000000024"] }, T(1));
-    expect((await scannerSuppliers(db, one, T(2))).toCount).toMatchObject([{ ean: "8000000000017", name: "A", by: "TC22 MARLIA 1" }]);
-    expect((await scannerSuppliers(db, other, T(2))).toCount).toEqual([]);
+    expect((await scannerSuppliers(db, one, null, T(2))).toCount).toMatchObject([{ ean: "8000000000017", name: "A", by: "TC22 MARLIA 1" }]);
+    expect((await scannerSuppliers(db, other, null, T(2))).toCount).toEqual([]);
   });
 });

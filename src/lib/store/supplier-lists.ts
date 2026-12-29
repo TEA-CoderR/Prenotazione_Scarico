@@ -107,10 +107,14 @@ async function withLines(db: Db | Tx, rows: ListRow[]): Promise<SupplierListView
   return rows.map((r) => listView(r, ls.filter((l) => l.listId === r.id)));
 }
 
-/** What the scanner shows: the plan of its store, its open lists and the ones ordered in the last days, «Da contare». */
-export async function scannerSuppliers(db: Db, device: Device, now = new Date()) {
+/**
+ * What the scanner shows: the plan of its store (left out when the scanner already has it: `have` = its planAt), its open lists and the ones ordered in the last days, «Da contare».
+ */
+export async function scannerSuppliers(db: Db, device: Device, have: string | null | undefined = null, now = new Date()) {
   const store = needStore(device.entityCode);
-  const [plan] = await db.select().from(supplierPlan).where(eq(supplierPlan.entityCode, store));
+  const [head] = await db.select({ at: supplierPlan.updatedAt }).from(supplierPlan).where(eq(supplierPlan.entityCode, store));
+  const planAt = head?.at.toISOString() ?? null;
+  const [plan] = planAt && planAt !== have ? await db.select().from(supplierPlan).where(eq(supplierPlan.entityCode, store)) : [];
   const rows = await db
     .select()
     .from(supplierList)
@@ -118,7 +122,8 @@ export async function scannerSuppliers(db: Db, device: Device, now = new Date())
     .orderBy(desc(supplierList.id));
   const count = await db.select().from(countItem).where(eq(countItem.entityCode, store)).orderBy(countItem.createdAt, countItem.ean);
   return {
-    plan: plan ? { ...(plan.payload as object), at: plan.updatedAt.toISOString() } : null,
+    planAt: plan ? plan.updatedAt.toISOString() : planAt,
+    ...(plan ? { plan: plan.payload as object } : {}),
     lists: await withLines(db, rows),
     toCount: count.map((c) => ({ ean: c.ean, name: c.name, by: c.addedBy, at: c.createdAt.toISOString() })),
   };
@@ -140,6 +145,7 @@ export const changeSchema = z.object({
   lines: z.array(scannerLine).max(500).default([]),
   /** send = the checked lines go to the office · none = «Non serve niente» */
   action: z.enum(["send", "none"]).optional(),
+  have: z.string().max(40).nullish(),
 });
 
 /** The open list of a supplier, locked for this transaction (made when there is none). */
@@ -183,20 +189,21 @@ export async function changeSupplierList(db: Db, device: Device, raw: unknown, n
     }
     await tx.update(supplierList).set(set).where(eq(supplierList.id, s.id));
   });
-  return scannerSuppliers(db, device, now);
+  return scannerSuppliers(db, device, p.have, now);
 }
 
 // ------------------------------------------------------------------ «Da contare», shared by the store's scanners
 export const countSchema = z.object({
   add: z.array(z.object({ ean, name: z.string().trim().max(200).default("") })).max(200).default([]),
   remove: z.array(ean).max(200).default([]),
+  have: z.string().max(40).nullish(),
 });
 export async function changeToCount(db: Db, device: Device, raw: unknown, now = new Date()) {
   const store = needStore(device.entityCode);
   const p = parse(countSchema, raw);
   if (p.remove.length) await db.delete(countItem).where(and(eq(countItem.entityCode, store), inArray(countItem.ean, p.remove)));
   if (p.add.length) await db.insert(countItem).values(p.add.map((a) => ({ entityCode: store, ...a, addedBy: device.name, createdAt: now }))).onConflictDoNothing();
-  return scannerSuppliers(db, device, now);
+  return scannerSuppliers(db, device, p.have, now);
 }
 
 // ------------------------------------------------------------------ purchasing program

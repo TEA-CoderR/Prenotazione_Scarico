@@ -164,6 +164,8 @@ internal fun MainActivity.testHook(i: Intent?) {
             "scanpage" -> { tab = MainActivity.Tab.HOME; render(); showScanPage(); return }
             // «Prenota scarico» / «Merce arrivata» / «Ordini» (2026-12-29: OrdersPages.kt, BookPage.kt, ReceivePage.kt)
             "dockbook", "dockday", "dockbooked", "dockreceive", "dockbolla" -> { tab = MainActivity.Tab.HOME; render(); testOrders(page, i.getStringExtra("find").orEmpty()); return }
+            // «Altri fornitori» (SuppliersPages.kt): state = what the fake platform says of the list of LA BRIANTINA
+            "supplier", "supday", "tocount" -> { testSuppliers(page, i.getStringExtra("state").orEmpty(), scan, i.getStringExtra("find").orEmpty()); return }
             "orders" -> { tab = MainActivity.Tab.ORDERS; render(); if (TestHook.open != null) testOrders(page, i.getStringExtra("find").orEmpty()); return }
             null -> {}
             else -> {
@@ -198,6 +200,42 @@ internal fun MainActivity.testHook(i: Intent?) {
             }
         }
     } else main.postDelayed({ open() }, 300)
+}
+
+private fun MainActivity.testSuppliers(page: String, state: String, scan: String?, find: String) {
+    val open = TestHook.open
+    tab = MainActivity.Tab.SUPPLIERS
+    api.supplierChanges = ""; supplierChanges = null; suppliers = null; suppliersRead = true; supplierDay = null; supplierSeg = 0
+    suppliersAt = System.currentTimeMillis()
+    toCount.replace(emptyList()); api.toCount = ""; api.countBase = emptyList()
+    io.execute {
+        val v = runCatching { api.testSuppliers(state) }.getOrNull()
+        main.post {
+            if (v == null || isDestroyed) return@post
+            suppliers = v; suppliersAt = System.currentTimeMillis()
+            toCount.replace(v.toCount); api.countBase = v.toCount.map { it.ean }
+            if (page == "tocount") return@post showToCount()
+            if (page == "supday") {
+                when (open) { "all" -> supplierDay = 0; "empty" -> supplierDay = find.toIntOrNull() }
+                render()
+                if (open == "pick") main.postDelayed({ pickDay(SupplierOrders.dayOf(supToday())) }, 300)
+                scan?.let { e -> main.postDelayed({ onScan(e) }, 500) }
+                return@post
+            }
+            if (open == "offline") { suppliersBusy = true   // no Wi-Fi: nothing leaves
+                supChanges()["LABRIANTINA"] = SChange(emptyMap(), "send", System.currentTimeMillis()) }
+            supplierSeg = when (open) { "best" -> 1; "every" -> 2; else -> 0 }
+            openSupplier("LABRIANTINA")
+            main.postDelayed({
+                when (open) {
+                    "confirm" -> supCard("LABRIANTINA")?.let { confirmSupplier(it) }
+                    "nothing" -> supCard("LABRIANTINA")?.let { confirmNothing(it) {} }
+                    "stock" -> { scan?.let { e -> onScan(e) }; pending?.let { it.mode = 1; showItem() } }
+                    else -> scan?.split(',')?.forEachIndexed { k, e -> main.postDelayed({ onScan(e) }, 400L * k) }
+                }
+            }, 500)
+        }
+    }
 }
 
 /** Opens one of the order pages with the orders of the (fake) platform; [find] = the supplier it begins with. */

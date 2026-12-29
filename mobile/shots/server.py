@@ -297,6 +297,88 @@ def arrivals():
             "notArrived": [missing(8, "FACCO", "SF-1012-1D04", GI_FACCO), missing(5, "MELONI", "SF-0412-8C21", GI_MELONI)]}
 
 
+# ---- «Altri fornitori» (made-up): what the office published this morning, the store's lists, «Da contare»
+SUPD = min(TODAY.isoweekday(), 5) if TODAY.isoweekday() < 6 else 1
+
+
+def sup_plan():
+    # ean, name, pack, box price, suggested, target, a day, stock, on the way, days since the last sale, sold in 90 days
+    def items(n, rows):
+        return [["80010%02d%06d" % (n, k)] + list(r) for k, r in enumerate(rows)]
+    main = items(1, [
+        ("CANDELA PROFUMATA VANIGLIA 120 G", 12, 21.6, 2, 30, 1.6, 0, 0, 3, 148),
+        ("TOVAGLIOLI 33X33 BIANCHI 50 PZ", 24, 26.4, 3, 90, 3.2, -4, 0, 1, 288),
+        ("PIATTI PIANI CARTA 20 PZ", 20, 24.0, 3, 74, 2.9, 14, 0, 0, 262),
+        ("BICCHIERI CARTA 200 ML 25 PZ", 30, 33.0, 2, 66, 2.1, 6, 0, 2, 190),
+        ("CANNUCCE CARTA COLORATE 100 PZ", 10, 14.5, 1, 14, 0.4, 0, 0, 9, 34),
+        ("TOVAGLIA TNT ROSSA 100X100 25 PZ CONFEZIONE GRANDE", 12, 58.8, 2, 30, 0.8, 5, 0, 26, 70),
+        ("CANDELINE COMPLEANNO 24 PZ", 24, 19.2, 1, 40, 1.1, 18, 0, 0, 96),
+        ("PALLONCINI ASSORTITI 20 PZ", 12, 15.6, 2, 26, 0.9, 2, 0, 4, 80),
+        ("POSATE BAMBOO 12 PZ", 12, 23.4, 1, 14, 0.5, 1, 0, 6, 41),
+        ("RUNNER ORO 30 CM X 5 M", 6, 21.0, 0, 6, 0.1, 7, 0, 12, 9),
+        ("SEGNAPOSTO LEGNO 10 PZ", 8, 20.0, 0, 4, 0, 11, 0, None, 0),
+        ("VASSOIO ARGENTO 35 CM", 10, 12.5, 0, 12, 0.3, 4, 10, 3, 28)])
+    pet = items(2, [("CROCCHETTE GATTO POLLO 1,5 KG", 6, 32.4, 3, 20, 0.7, 2, 0, 1, 61), ("BOCCONCINI CANE MANZO 1250 G", 12, 17.4, 4, 50, 2.2, 6, 0, 0, 201),
+                    ("LETTIERA BENTONITE 5 KG", 4, 9.8, 6, 30, 1.5, 7, 0, 0, 133)])
+    few = items(3, [("SPUGNA ABRASIVA 3 PZ", 24, 16.8, 2, 50, 1.9, 3, 0, 1, 170), ("GUANTI LATTICE M", 12, 10.8, 1, 16, 0.6, 5, 0, 2, 52)])
+    none = items(4, [("ZERBINO COCCO 40X70", 5, 27.5, 0, 4, 0.1, 6, 0, 8, 7)])
+    eur = lambda v: {"unit": "eur", "value": v}
+    return {"date": day(0), "suppliers": [
+        {"key": "LABRIANTINA", "name": "LA BRIANTINA", "day": SUPD, "min": eur(650), "items": main},
+        {"key": "MORANDO", "name": "MORANDO", "day": SUPD, "min": {"unit": "colli", "value": 12}, "items": pet},
+        {"key": "GICOS", "name": "GICOS IMPORT EXPORT", "day": SUPD, "min": eur(400), "items": few},
+        {"key": "HARMONY", "name": "HARMONY", "day": SUPD, "min": None, "items": items(5, [("COLLA STICK 20 G", 24, 14.4, 2, 40, 1.4, 1, 0, 1, 120)])},
+        {"key": "COLOMBO", "name": "COLOMBO", "day": SUPD, "min": eur(300), "items": none},
+        {"key": "MELICONI", "name": "MELICONI", "day": SUPD % 5 + 1, "min": eur(500), "items": items(6, [("SCOPA INTERNI", 12, 30.0, 2, 26, 0.8, 1, 0, 2, 70)])},
+        {"key": "SAIS", "name": "SAIS", "day": SUPD % 5 + 1, "min": None, "items": none},
+        {"key": "LINDT", "name": "LINDT", "day": (SUPD + 1) % 5 + 1, "min": eur(800), "items": items(7, [("TAVOLETTA FONDENTE 100 G", 20, 38.0, 4, 90, 3.3, 12, 0, 0, 300)])},
+        {"key": "MONDO", "name": "MONDO", "day": (SUPD - 2) % 5 + 1, "min": eur(250), "items": items(8, [("PALLA GOMMA 23 CM", 12, 25.2, 2, 20, 0.6, 0, 0, 2, 55)])}]}
+
+
+def sup_line(ean, name, boxes, ok=True, reason=None, by="TC22 S.FILIPPO"):
+    return {"ean": ean, "name": name, "boxes": boxes, "ok": ok, "reason": reason, "by": by, "at": iso(NOW - timedelta(hours=1))}
+
+
+def sup_view(q):
+    def l(i, sup, status, lines=(), sent=(), office=None):
+        return {"id": i, "entityCode": 3, "supplier": sup, "status": status, "lines": list(lines), "sent": list(sent),
+                "sentAt": iso(NOW - timedelta(hours=2)) if status != "draft" else None, "sentBy": "TC22 S.FILIPPO" if status != "draft" else None,
+                "office": office, "officeAt": iso(NOW - timedelta(minutes=40)) if office else None, "updatedAt": iso(NOW)}
+    hs = [sup_line("8001005000000", "COLLA STICK 20 G", 2)]
+    v = {"planAt": day(0) + "T05:00:00.000Z", "lists": [l(7, "HARMONY", "sent", hs, hs)],
+         "toCount": [{"ean": "8001001000005", "name": "TOVAGLIA TNT ROSSA 100X100 25 PZ CONFEZIONE GRANDE", "by": "TC22", "at": iso(NOW - timedelta(hours=3))},
+                     {"ean": "8001001000001", "name": "TOVAGLIOLI 33X33 BIANCHI 50 PZ", "by": "TC22", "at": iso(NOW - timedelta(hours=4))}]}
+    # find=… of the page: what became of the list of LA BRIANTINA
+    st = SUP_STATE[0]
+    ln = [sup_line("8001001000000", "CANDELA PROFUMATA VANIGLIA 120 G", 2), sup_line("8001001000002", "PIATTI PIANI CARTA 20 PZ", 4), sup_line("8001001000003", "BICCHIERI CARTA 200 ML 25 PZ", 2)]
+    if st == "draft":
+        v["lists"].append(l(8, "LABRIANTINA", "draft", ln[:2] + [sup_line("8001001000009", "RUNNER ORO 30 CM X 5 M", 1, True, "Più spazio a scaffale")]))
+    elif st == "all":
+        v["lists"].append(l(8, "LABRIANTINA", "draft", ln))
+    elif st:
+        office = {"ordered": {"by": "Ufficio", "lines": {"8001001000002": {"boxes": 3, "note": "Solo 3 disponibili"}}}, "bms": {"by": "Ufficio", "via": "bms"},
+                  "waiting": {"by": "Ufficio", "missing": "€180"}, "refused": {"by": "Ufficio", "reason": "Il fornitore è chiuso fino al 7 gennaio"}}.get(st)
+        v["lists"].append(l(8, "LABRIANTINA", "ordered" if st == "bms" else st, [] if st in ("ordered", "bms") else ln, ln, office))
+    # what the scanner sent since the page was opened
+    for sup, o in SUP_POSTED.items():
+        x = next((y for y in v["lists"] if y["supplier"] == sup), None)
+        if x is None:
+            v["lists"].append(x := l(9, sup, "draft"))
+        x["lines"] = [y for y in x["lines"] if y["ean"] not in o["lines"]] + [sup_line(y["ean"], y["name"], y["boxes"], y["ok"], y.get("reason")) for y in o["lines"].values() if not y.get("remove")]
+        if o["action"]:
+            x.update({"status": "sent" if o["action"] == "send" else "none", "sentAt": iso(NOW), "sentBy": "TC22 S.FILIPPO",
+                      "sent": [sup_line(y["ean"], y["name"], y["boxes"]) for y in o["sent"]] if o["action"] == "send" else []})
+    v["toCount"] = [y for y in v["toCount"] + SUP_COUNT[0] if y["ean"] not in SUP_COUNT[1]]
+    if q.get("have", [""])[0] != v["planAt"]:
+        v["plan"] = sup_plan()
+    return v
+
+
+SUP_STATE = [""]
+SUP_POSTED = {}
+SUP_COUNT = [[], []]
+
+
 def product_sales(d30s, mine, codes=(3, 1, 2, 4, 5), names=("SAN FILIPPO", "FOIANO", "MARLIA", "SAN MARCO", "SAN CONCORDIO")):
     """24 months (oldest first, the last = this month so far) per store; a store sells about d30 a month."""
     out = []
@@ -402,6 +484,26 @@ class H(BaseHTTPRequestHandler):
                      {"ean": "8001090000011", "code": "198490", "name": "DASH POLVERE 50 MIS", "dept": "DETERSIVI"},
                      {"ean": "8001090000028", "code": "198491", "name": "DASH PODS 3IN1 30 PZ", "dept": "DETERSIVI"}]
             return self.send({"items": [x for x in found if q in x["ean"]] if q.isdigit() else found})
+        if p.startswith("/api/scanner/suppliers"):
+            q = parse_qs(urlparse(self.path).query, keep_blank_values=True)
+            if "test" in q:
+                SUP_STATE[0] = q["test"][0]
+                SUP_POSTED.clear()
+                SUP_COUNT[:] = [[], []]
+            if self.command == "POST":
+                b = json.loads(self.body or b"{}")
+                if p.endswith("/count"):
+                    SUP_COUNT[0] += [{"ean": x["ean"], "name": x["name"], "by": "TC22", "at": iso(NOW)} for x in b["add"]]
+                    SUP_COUNT[1] += b["remove"]
+                else:
+                    o = SUP_POSTED.setdefault(b["supplier"], {"lines": {}, "action": None})
+                    for x in b["lines"]:
+                        o["lines"][x["ean"]] = x
+                    if b.get("action"):
+                        o["action"] = b["action"]
+                        o["sent"] = [x for x in o["lines"].values() if x["ok"] and x["boxes"] > 0]
+                q = {"have": [b.get("have", "")]}
+            return self.send(sup_view(q))
         if p == "/api/scanner/arrivals/calendar":
             return self.send(calendar())
         return self.send({"error": "NOT_FOUND"}, 404)

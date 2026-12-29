@@ -195,7 +195,7 @@ internal fun MainActivity.showScanPage(typing: Boolean = false) {
         }
         tick.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(android.view.animation.OvershootInterpolator(2f)).start()
         hint.text = raw
-        main.postDelayed({ if (inDetersivi()) { render(); onScan(raw) } else showProduct(raw) }, 420)
+        main.postDelayed({ if (inDetersivi()) { render(); onScan(raw) } else if (!ORDERS_LIVE || tab != MainActivity.Tab.SUPPLIERS || !supplierScan(raw, null)) showProduct(raw) }, 420)
     }
     // products found while typing: the DETERSIVI catalog at once (with «Ordinabile», «Non in Griglia · solo urgenze»…
     // like the old search of the home, 2026-12-10 the store: «you see at once what can be ordered»), then every other
