@@ -25,6 +25,8 @@ internal enum class Module(val title: String, val icon: Icons.Spec, val fg: Int,
     ORD("ORDINI E ARRIVI", Icons.TRUCK, C.TEAL, C.TEAL_SOFT),
     TRA("TRASFERIMENTI", Icons.SWAP, C.VIOLET_INK, C.VIOLET_SOFT),
     FOR("ALTRI FORNITORI", Icons.STORE, C.BROWN, C.BROWN_SOFT),
+    PRE("PRENOTA SCARICO", Icons.CALENDAR, C.BLUE_INK, C.BLUE_SOFT),
+    ARR("MERCE ARRIVATA", Icons.CAMERA, C.BLUE_INK, C.BLUE_SOFT),
     UFF("UFFICIO ACQUISTI", Icons.CHAT, C.SLATE, C.SLATE_SOFT),
 }
 
@@ -52,6 +54,7 @@ internal fun MainActivity.loadArrivals(force: Boolean = false) {
                 e is ApiError -> e.message ?: e.code
                 else -> "Serve la connessione: riprova con il Wi-Fi"
             }
+            arrivalsHook?.invoke()
             if ((tab == MainActivity.Tab.HOME || tab == MainActivity.Tab.ORDERS) && !fullScreen && !sheet.isOpen && !typing) render()
         }
     }
@@ -231,8 +234,6 @@ internal fun MainActivity.homeTab(): View {
     ui.tap(who, 8) { if (isManager) switchSheet() else menu() }
     body.addView(top)
     updateBanner()?.let { body.addView(it, ui.lp(top = 14)) }
-    // «Prenota scarico» · «Merce arrivata» first: the cash desk finds them at once (2026-12-20, DockScreen.kt)
-    if (ORDERS_LIVE) { loadArrivals(); body.addView(dockButtons(), ui.lp(top = 14)) }
 
     // one tile per module
     val sv = list.server
@@ -263,19 +264,21 @@ internal fun MainActivity.homeTab(): View {
         list.submitted && !list.changedSinceSubmit -> tile(Module.DET, "${list.boxes}", colli(list.boxes), "Lista inviata", C.GREEN_INK) { go(MainActivity.Tab.SCAN) }
         else -> tile(Module.DET, leftShort(sv.deadline), "", "Chiude " + shortDay(sv.deadline), C.AMBER_INK) { go(MainActivity.Tab.SCAN) }
     }
-    val ord = when {
-        !ORDERS_LIVE -> tile(Module.ORD, "", "In arrivo a breve", "", C.MUTED, soon = true) { go(MainActivity.Tab.ORDERS) }
-        av == null -> tile(Module.ORD, "–", "", "", C.MUTED) { go(MainActivity.Tab.ORDERS) }
-        else -> tile(Module.ORD, "${av.todayCount}", "oggi",
-            if (av.lateCount > 0) "${av.lateCount} in ritardo" else "", C.RED_INK) { go(MainActivity.Tab.ORDERS) }
-    }
     val toPick = sv?.toPick ?: 0
     val toRecv = sv?.toReceive ?: 0
     val tra = tile(Module.TRA, "$toPick", "da preparare", if (toRecv > 0) "$toRecv in arrivo" else "", C.MUTED) { showTransfers() }
     // «Ordini e arrivi» and «Altri fornitori» live in the bottom bar now (Ordini, Acquisti): only the tiles with
     // something to do here, transfers are reached only from Oggi (2026-12-10)
     val tiles = mutableListOf(det to tra)
-    if (ORDERS_LIVE) tiles += ord to View(this)
+    if (ORDERS_LIVE) {
+        // 2026-12-29, the user's design: four tiles and nothing else on Oggi (OrdersPages.kt)
+        val toBook = av?.let { Orders.toBook(it.open, it.today) }
+        val coming = av?.let { Orders.comingToday(it.open, it.today) }
+        fun byStore(l: List<AOrder>?): String = if (av == null || l == null) "" else
+            Orders.stores(av).map { (code, name) -> Orders.of(l, av, code).size to name }.filter { it.first > 0 }.joinToString(" · ") { "${it.first} ${it.second}" }
+        tiles += tile(Module.PRE, toBook?.size?.toString() ?: "–", "da prenotare", byStore(toBook), C.MUTED) { openBook() } to
+            tile(Module.ARR, coming?.size?.toString() ?: "–", "in arrivo oggi", byStore(coming), C.MUTED) { openReceive() }
+    }
     for ((a, b) in tiles) {
         val r = ui.row(Gravity.TOP)
         r.addView(a, ui.lp(w = 0, weight = 1f))
@@ -283,8 +286,7 @@ internal fun MainActivity.homeTab(): View {
         body.addView(r, ui.lp(top = 10))
     }
 
-    // «Arrivano oggi»: the trucks booked for today (tap: register the delivery)
-    if (ORDERS_LIVE && av != null) arrivingToday(body, av) { t, n -> sectionTitle(t, n) }
+    if (ORDERS_LIVE) return ScrollView(this).keep("home").apply { isFillViewport = true; addView(body) }
 
     // «Da fare»: only what needs doing (the icon says the module)
     body.addView(sectionTitle("Da fare"), ui.lp(top = 24))
@@ -301,11 +303,6 @@ internal fun MainActivity.homeTab(): View {
         r.addView(ui.icon(Icons.NEXT, C.FAINT, 18, 2f))
         ui.tap(r, 18) { onClick() }
         todo.addView(r, ui.lp(top = 8))
-    }
-    if (ORDERS_LIVE && av != null) {
-        // today's deliveries are in «Arrivano oggi» above
-        if (av.lateCount > 0) row(Module.ORD, if (av.lateCount == 1) "1 ordine in ritardo" else "${av.lateCount} ordini in ritardo",
-            av.open.filter { it.late }.joinToString(" · ") { it.supplier }) { go(MainActivity.Tab.ORDERS) }
     }
     if (toCount.size > 0) row(Module.DET, "Conta ${toCount.size} " + (if (toCount.size == 1) "articolo" else "articoli"), "") { go(MainActivity.Tab.TASKS) }
     val nCheck = checks().size
@@ -326,189 +323,7 @@ internal fun MainActivity.homeTab(): View {
 internal fun MainActivity.ordersTab(): View {
     if (!ORDERS_LIVE) return soonPage(Module.ORD, "Ordini e arrivi",
         "Qui vedrai gli ordini in arrivo, potrai prenotare lo scarico e registrare la merce arrivata.")
-    loadArrivals()
-    val root = ui.col()
-    val av = arrivals
-    val toBook = av?.open?.count { it.booking == null } ?: 0
-    root.addView(moduleHead(Module.ORD, "Ordini e arrivi", "Quello che arriva a $store" + if (toBook > 0) " · $toBook da prenotare" else "", onBack = null))
-    val body = ui.col()
-    body.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(NAV_RAISE + 24))
-    // segmented: In corso · Arrivati
-    val seg = ui.row()
-    seg.background = ui.bg(0xFFE6E8EE.toInt(), 12)
-    seg.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3))
-    listOf("In corso" + (av?.let { " · ${it.open.size}" } ?: ""), "Arrivati",
-        "Non arrivati" + (av?.notArrived?.takeIf { it.isNotEmpty() }?.let { " · ${it.size}" } ?: "")).forEachIndexed { i, label ->
-        val on = ordersSeg == i
-        val t = ui.text(label, 13f, if (on) C.INK else C.MUTED, ui.bold).apply {
-            gravity = Gravity.CENTER; minHeight = ui.dp(36)
-            if (on) background = ui.bg(C.CARD, 10)
-        }
-        ui.tap(t, 10) { ordersSeg = i; render() }
-        seg.addView(t, ui.lp(w = 0, weight = 1f))
-    }
-    body.addView(dockButtons(), ui.lp(bottom = 14).apply { topMargin = 0 })
-    body.addView(seg)
-    if (av != null) {
-        val add = ui.row()
-        add.background = ui.bg(C.CARD, 16, C.LINE)
-        add.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10))
-        add.addView(ui.iconBadge(Icons.PLUS, C.TEAL_SOFT, C.TEAL, 34, 18, 2.4f), ui.fixed(34, 34))
-        val at = ui.col()
-        at.addView(ui.text("Aggiungi ordine", 15f, C.INK, ui.bold).oneLine())
-        at.addView(ui.text("Non è in elenco? Aggiungilo per prenotarlo e registrarlo", 12f, C.MUTED).oneLine(), ui.lp(top = 1))
-        add.addView(at, ui.lp(w = 0, weight = 1f, start = 12))
-        ui.tap(add, 16) { addArrivalOrder() }
-        body.addView(add, ui.lp(top = 12))
-    }
-    if (av == null) {
-        body.addView(ui.text(arrivalsErr ?: "Caricamento…", 14f, if (arrivalsErr != null) C.RED_INK else C.MUTED), ui.lp(top = 20))
-        if (arrivalsErr != null) body.addView(ui.outline("Riprova", C.BLUE_INK) { loadArrivals(force = true) }, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 12))
-    } else {
-        fun section(title: String, color: Int, items: List<AOrder>) {
-            if (items.isEmpty()) return
-            val h = ui.row()
-            h.addView(ui.caption(title, color), ui.lp(w = 0, weight = 1f))
-            h.addView(ui.num("${items.size}", 13f, color))
-            body.addView(h, ui.lp(top = 20))
-            for (o in items) body.addView(orderCard(o, av.today), ui.lp(top = 8))
-        }
-        if (ordersSeg == 0) {
-            section("Oggi", C.MUTED, av.open.filter { it.expected == av.today && !it.late })
-            section("In ritardo", C.RED_INK, av.open.filter { it.late })
-            section("Prossimi giorni", C.MUTED, av.open.filter { it.expected != av.today && !it.late })
-            if (av.open.isEmpty()) body.addView(ui.text("Nessun ordine in arrivo", 14f, C.MUTED), ui.lp(top = 20))
-        } else if (ordersSeg == 1) {
-            section("Ultimi 14 giorni", C.MUTED, av.recent)
-            if (av.recent.isEmpty()) body.addView(ui.text("Niente arrivato negli ultimi 14 giorni", 14f, C.MUTED), ui.lp(top = 20))
-        } else {
-            notArrivedPage(body, av)
-        }
-        if (ordersSeg != 2)                     // «Non arrivati» lists items, not orders to book
-            body.addView(ui.text("Tocca un ordine per prenotare lo scarico o registrare l'arrivo", 12f, C.FAINT).apply { gravity = Gravity.CENTER }, ui.lp(top = 24))
-    }
-    root.addView(ScrollView(this).keep("orders").apply { addView(body) }, ui.lp(h = 0, weight = 1f))
-    return root
-}
-
-private fun MainActivity.orderCard(o: AOrder, today: String): View {
-    val c = ui.card(20, line = if (o.late) 0xFFF3B8B2.toInt() else C.LINE)
-    c.setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(14))
-    val r = ui.row()
-    r.addView(ui.initials(o.supplier, C.SLATE, 0xFFEEF2F8.toInt(), 46))
-    val t = ui.col()
-    val nr = ui.row()
-    nr.addView(ui.text(o.supplier, 16f, C.INK, ui.bold).oneLine(), ui.lp(w = 0, weight = 1f))
-    if (o.manual) nr.addView(ui.chip("AGGIUNTO", C.VIOLET_INK, C.VIOLET_SOFT, 10f))
-    t.addView(nr)
-    val meta = listOfNotNull(
-        if (o.lines > 0) "${o.lines} " + (if (o.lines == 1) "articolo" else "articoli") else null,
-        if (o.boxes > 0) "${o.boxes} ${colli(o.boxes)}" else null,
-        o.orderedOn?.let { (if (o.manual) "aggiunto " else "ordinato ") + Arrivals.day(it) },
-    ).joinToString(" · ")
-    t.addView(ui.text(meta, 13f, C.MUTED).oneLine(), ui.lp(top = 2))
-    r.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
-    c.addView(r)
-    // progress line: Ordinato · Confermato · In viaggio · Arrivato
-    val line = ui.row()
-    val on = if (o.late) C.RED else C.TEAL
-    for (i in 1..4) {
-        line.addView(View(this).apply { background = ui.circle(if (i <= o.step) on else C.LINE2) }, ui.fixed(10, 10))
-        if (i < 4) line.addView(View(this).apply { setBackgroundColor(if (i < o.step) on else C.LINE2) }, ui.lp(w = 0, h = ui.dp(2), weight = 1f))
-    }
-    c.addView(line, ui.lp(top = 14))
-    val labels = ui.row()
-    listOf("Ordinato", "Confermato", "In viaggio", "Arrivato").forEachIndexed { i, s ->
-        labels.addView(ui.text(s, 11f, C.MUTED).apply { gravity = when (i) { 0 -> Gravity.START; 3 -> Gravity.END; else -> Gravity.CENTER } }, ui.lp(w = 0, weight = 1f))
-    }
-    c.addView(labels, ui.lp(top = 6))
-    val (chip, level) = Arrivals.chip(o, today)
-    val cr = ui.row()
-    cr.addView(when (level) {
-        1 -> ui.chip(chip, C.GREEN_INK, C.GREEN_SOFT)
-        2 -> ui.chip(chip, C.AMBER_INK, C.AMBER_SOFT)
-        3 -> ui.chip(chip, C.RED_INK, C.RED_SOFT)
-        else -> ui.chip(chip, 0xFF3D4556.toInt(), 0xFFEEF0F4.toInt())
-    })
-    val who = if (o.lastBy != null && o.lastAt > 0) o.lastBy + " · " + dayTime(o.lastAt) else o.note.orEmpty()
-    if (who.isNotEmpty()) cr.addView(ui.text(who, 12f, C.MUTED).oneLine(), ui.lp(w = 0, weight = 1f, start = 8))
-    c.addView(cr, ui.lp(top = 10))
-    bookingChip(o)?.let { c.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(10) }) }
-    o.goodsIn?.let { g ->                    // what the gestionale loaded (2026-12-19): «Caricato 30/11 · Fattura …» · «Mancano 2 articoli»
-        val gr = ui.row()
-        gr.addView(ui.icon(Icons.CHECK, C.MUTED, 14, 2.2f), ui.fixed(14, 14))
-        gr.addView(ui.text(Arrivals.loadedText(g.on, g.invoices).ifEmpty { "Non ancora caricato" }, 12f, C.MUTED).oneLine(),
-            ui.lp(w = 0, weight = 1f, start = 6))
-        val miss = o.missing.size
-        if (miss > 0) gr.addView(ui.chip(mancano(miss), C.AMBER_INK, C.AMBER_SOFT, 11f))
-        c.addView(gr, ui.lp(top = 10))
-    }
-    if (o.isOpen) ui.tap(c, 20) { arrivalActions(o) }
-    else if (o.goodsIn != null) ui.tap(c, 20) { showGoodsIn(o.supplier, o.orderNo, o.goodsIn.on, o.goodsIn.invoices, o.goodsIn.lines) }
-    return c
-}
-
-// ---------------------------------------------------------------- Non arrivati (2026-12-19)
-/**
- * What the gestionale loaded with fewer boxes than ordered, in the last 14 days, by supplier: the office reads the
- * goods-in of every order (ERP) and compares it with the order, item by item. Read only: a difference is the
- * office's to solve with the supplier.
- */
-private fun MainActivity.notArrivedPage(body: LinearLayout, av: ArrivalsView) {
-    if (av.notArrived.isEmpty()) {
-        body.addView(ui.text("Negli ultimi 14 giorni è arrivato tutto quello che è stato caricato nel gestionale", 14f, C.MUTED), ui.lp(top = 20))
-        return
-    }
-    body.addView(ui.text("Articoli caricati nel gestionale con meno colli di quelli ordinati, ultimi 14 giorni", 12f, C.MUTED), ui.lp(top = 14))
-    for ((sup, orders) in av.notArrived.groupBy { it.supplier }) {
-        val h = ui.row()
-        h.addView(ui.caption(sup), ui.lp(w = 0, weight = 1f))
-        h.addView(ui.num("${orders.sumOf { it.lines.size }}", 13f, C.AMBER_INK))
-        body.addView(h, ui.lp(top = 20))
-        for (o in orders) {
-            val c = ui.card(18)
-            c.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
-            c.addView(ui.text(Arrivals.loadedText(o.on, o.invoices) + (o.orderNo?.let { " · Ordine $it" } ?: ""), 12f, C.MUTED).oneLine())
-            for (l in o.lines.take(4)) {
-                val r = ui.row()
-                r.addView(ui.text(l.name.ifEmpty { l.ean }, 14f, C.INK, ui.medium).oneLine(), ui.lp(w = 0, weight = 1f))
-                r.addView(ui.text(Arrivals.lineText(l), 12f, C.AMBER_INK, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
-                c.addView(r, ui.lp(top = 6))
-            }
-            if (o.lines.size > 4) c.addView(ui.text("e altri ${o.lines.size - 4}…", 12f, C.FAINT), ui.lp(top = 4))
-            ui.tap(c, 18) { showGoodsIn(o.supplier, o.orderNo, o.on, o.invoices, o.lines) }
-            body.addView(c, ui.lp(top = 8))
-        }
-    }
-}
-
-/** «Manca 1 articolo» · «Mancano 3 articoli» */
-private fun mancano(n: Int) = if (n == 1) "Manca 1 articolo" else "Mancano $n articoli"
-
-/** One order's goods-in, item by item: «Arrivati 2/4 · Mancano 2» (boxes), the short ones first. */
-internal fun MainActivity.showGoodsIn(supplier: String, orderNo: String?, on: String?, invoices: List<String>, lines: List<AGoodsLine>) {
-    val root = ui.col()
-    root.setBackgroundColor(C.CANVAS)
-    // the order number on its own line under the header (on one line with the invoices it was cut, 2026-12-19 screenshot)
-    root.addView(header(supplier, Arrivals.loadedText(on, invoices), C.MUTED) { render() })
-    val body = ui.col()
-    body.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(24))
-    orderNo?.let { body.addView(ui.text("Ordine $it", 13f, C.MUTED), ui.lp(top = 2)) }
-    val miss = lines.count { it.missing > 0 }
-    body.addView(ui.text(if (miss > 0) mancano(miss) + " su ${lines.size}" else "Arrivato tutto (${lines.size} articoli)",
-        15f, if (miss > 0) C.AMBER_INK else C.GREEN_INK, ui.bold), ui.lp(top = 8))
-    val card = ui.card(18)
-    card.setPadding(ui.dp(14), ui.dp(6), ui.dp(14), ui.dp(10))
-    for (l in lines.sortedWith(compareBy({ it.missing <= 0 }, { it.name }))) {
-        val r = ui.col()
-        r.addView(ui.text(l.name.ifEmpty { l.ean }, 14f, C.INK, ui.medium))
-        r.addView(ui.text(l.ean + " · " + Arrivals.lineText(l), 12f, if (l.missing > 0) C.AMBER_INK else C.MUTED, if (l.missing > 0) ui.bold else null), ui.lp(top = 2))
-        card.addView(r, ui.lp(top = 8))
-    }
-    body.addView(card, ui.lp(top = 10))
-    body.addView(ui.text("Dal gestionale: quello che è stato caricato per questo ordine. Le differenze le segue l'ufficio acquisti con il fornitore.", 12f, C.FAINT), ui.lp(top = 14))
-    root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
-    showFull(root, dark = false) { render() }
+    return ordersPage()
 }
 
 // ---------------------------------------------------------------- Altri fornitori (later)

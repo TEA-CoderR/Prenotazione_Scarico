@@ -16,7 +16,8 @@ import android.widget.ScrollView
 object Guide {
     data class Page(val image: String, val title: String, val points: List<String>)
     /** bms = only for the scanners of the BMS warehouse (their own app); the others only for the stores. */
-    data class Release(val id: String, val title: String, val pages: List<Page>, val bms: Boolean = false, val manager: Boolean = false)
+    data class Release(val id: String, val title: String, val pages: List<Page>, val bms: Boolean = false, val manager: Boolean = false,
+                       /** Only where «Ordini e arrivi» is on (ORDERS_LIVE: the TEST app for now). */ val orders: Boolean = false)
 
     // 2026-12-19: shown to stores (Colli), BMS and manager scanners (all three)
     private val COLLI = Page("guide_newtr_colli", "Trasferimenti a colli", listOf(
@@ -49,7 +50,22 @@ object Guide {
         "In «Nuovo trasferimento», sotto i negozi c'è il BMS: scegli quanti pezzi (o colli) mandare in magazzino.",
         "«Registra» crea anche il trasferimento per il BMS. La lista per ITO e il DDT si fanno come per i negozi."))
 
+    // 2026-12-29: Oggi with four tiles, booking and receiving redone (stores; the TEST app for now)
+    private val ORDERS_PAGES = listOf(
+        Page("guide_ord_oggi", "Prenota scarico e Merce arrivata", listOf(
+            "Il fornitore telefona per scaricare? «Prenota scarico»: scegli chi sta chiamando.",
+            "La merce è arrivata? «Merce arrivata»: scegli l'ordine e registralo.")),
+        Page("guide_ord_prenota", "Scegli il giorno", listOf(
+            "Sotto ogni giorno i posti liberi: tocca quello che va bene.",
+            "«Prenota»: poi leggi al fornitore il giorno e il codice.")),
+        Page("guide_ord_arrivo", "Registra l'arrivo", listOf(
+            "Fotografa la bolla (DDT o fattura) e scrivi il numero.",
+            "È arrivato tutto, manca qualcosa o la merce è respinta?",
+            "Conta i colli e i bancali.",
+            "Scegli chi ha ricevuto e conferma.")))
+
     val RELEASES = listOf(
+        Release("2026-12-29-ordini", "Ordini e arrivi", ORDERS_PAGES, orders = true),
         Release("2026-12-27-trasf-bms", "Trasferimenti: anche al BMS", listOf(NEWTR_BMS)),
         Release("2026-12-27-gestione-trasf-bms", "Trasferimenti: anche al BMS", listOf(NEWTR_BMS), manager = true),
         Release("2026-12-23-cerca-trasf", "Trasferimenti: cerca un articolo", listOf(NEWTR_SEARCH)),
@@ -261,7 +277,7 @@ object Guide {
         )),
     )
 
-    val latest get() = RELEASES.first { !it.bms && !it.manager }
+    val latest get() = RELEASES.first { !it.bms && !it.manager && (!it.orders || ORDERS_LIVE) }
     val latestBms get() = RELEASES.first { it.bms }
     val latestManager get() = RELEASES.first { it.manager }
 

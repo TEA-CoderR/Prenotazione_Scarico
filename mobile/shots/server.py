@@ -250,10 +250,24 @@ GI_FACCO = goods_in(day(-1), ["FT 2291"], "diff", [
     ("8000000000468", "100468", "SPUGNA ABRASIVA VERDE 3 PZ", 12, 0), ("8000000000017", "100017", "DASH PODS 3IN1 ALPINE 31 PZ", 2, 2)])
 
 
+ARTICLES = ["PIATTI PIANI BIANCHI 22 CM 25 PZ", "BICCHIERI TRASPARENTI 200 CC 50 PZ", "TOVAGLIOLI 33X33 2 VELI 100 PZ", "SACCHETTI GELO MEDI 30 PZ",
+            "CANDELE BIANCHE 6 PZ", "VASCHETTE ALLUMINIO 4 PORZIONI 10 PZ", "PELLICOLA TRASPARENTE 50 M", "CUCCHIAINI LEGNO 100 PZ"]
+
+
+def order_lines(n, boxes):
+    """The items of an order (2026-12-29: «Ordine» lists them with photo and barcode)."""
+    left, out = boxes, []
+    for k in range(n):
+        b = left if k == n - 1 else min(left, max(1, boxes // n + (k % 3) - 1))
+        left -= b
+        out.append({"ean": "80%011d" % (12000 + 37 * k), "code": "1%05d" % k, "name": ARTICLES[k % len(ARTICLES)], "boxes": b})
+    return out
+
+
 def arrivals():
-    def o(i, sup, exp, status, late=False, boxes=12, n=8, is_open=True, rec=None, booking=None, manual=False, no=None, gi=None, ent=3):
-        return {"id": i, "supplier": sup, "orderedOn": day(-5), "expected": exp, "status": status, "isOpen": is_open, "late": late, "boxes": boxes,
-                "lines": [{} for _ in range(n)], "note": None, "receipts": [rec] if rec else [], "booking": booking, "manual": manual, "orderNo": no,
+    def o(i, sup, exp, status, late=False, boxes=12, n=8, is_open=True, rec=None, booking=None, manual=False, no=None, gi=None, ent=3, on=-5, note=None):
+        return {"id": i, "supplier": sup, "orderedOn": day(on), "expected": exp, "status": status, "isOpen": is_open, "late": late, "boxes": boxes,
+                "lines": order_lines(n, boxes), "note": note, "receipts": [rec] if rec else [], "booking": booking, "manual": manual, "orderNo": no,
                 "goodsIn": gi, "entityCode": ent, "store": "BMS" if ent == 0 else "SAN FILIPPO"}
 
     def missing(oid, sup, no, gi):
@@ -261,18 +275,22 @@ def arrivals():
         return {"id": oid, "supplier": sup, "orderedOn": day(-8), "orderNo": no, "on": gi["on"], "invoices": gi["invoices"], "lines": ls}
     bk = {"date": day(0), "slot": "day", "time": "09:00", "endTime": "18:00", "status": "confirmed", "id": 41, "code": "P-4790", "pallets": 2}
     bk2 = {"date": day(0), "slot": "day", "time": "09:00", "endTime": "18:00", "status": "confirmed", "id": 42, "code": "P-4801", "pallets": 0}
-    return {"today": TODAY.isoformat(), "receivers": ["Ronaldo", "Lucas", "Barbara", "Dimitra", "Rosanna", "Marco Ronaldi"],
+    return {"today": TODAY.isoformat(), "receivers": ["Anna Rossi", "Giulia Bianchi", "Marco Neri", "Paolo Verdi", "Sara Conti"],
             "suppliers": ["COLOMBO SRL", "COLZANI BIS", "DOPLA", "FACCO", "MELONI", "NEW GREEN", "ZAMBETTI", "SAIS", "SAI ENERGIA SRL", "CASA SAINT", "MASAI"],
             "dock": [{"code": 3, "name": "SAN FILIPPO"}, {"code": 0, "name": "BMS"}],
             # one truck, two orders: BMS (same dock as SAN FILIPPO) and the store's own (2026-12-20)
-            "open": [o(9, "COLZANI S.P.A", day(1), "confirmed", boxes=38, n=12, no="1612", ent=0), o(10, "COLZANI S.P.A", day(1), "confirmed", boxes=6, n=3, no="1712"),
+            "open": [o(9, "COLZANI S.P.A", day(1), "confirmed", boxes=38, n=12, no="1612", ent=0, on=-13), o(10, "COLZANI S.P.A", day(1), "confirmed", boxes=6, n=3, no="1712", on=-12),
                      o(11, "MERCURY", day(0), "shipped", boxes=12, n=5, booking=bk2, ent=0, no="0912"),
                      o(1, "MELONI", day(0), "shipped", boxes=12, n=8, booking=bk, no="SF-0312-3F9A"), o(2, "BMS", day(0), "confirmed", boxes=30, n=21),
-                     o(3, "SAPI", day(-2), "confirmed", late=True, boxes=6, n=4), o(4, "DETERGROUP", day(2), "ordered", boxes=9, n=6),
-                     o(7, "NEW GREEN", None, "ordered", boxes=0, n=0, manual=True, no="13391")],
-            "recent": [o(5, "MELONI", day(-6), "delivered", is_open=False, rec={"result": "full", "byName": "Giulia", "at": iso(NOW - timedelta(days=6))},
+                     o(3, "SAPI", day(-2), "confirmed", late=True, boxes=6, n=4, on=-16, note="Consegna al mattino"), o(4, "DETERGROUP", day(2), "ordered", boxes=9, n=6),
+                     o(7, "NEW GREEN", None, "ordered", boxes=0, n=0, manual=True, no="13391", on=-1),
+                     # enough rows to scroll: the search box stays, the rest goes (2026-12-29)
+                     o(12, "ZAMBETTI", day(-6), "ordered", late=True, boxes=33, n=14, on=-20), o(13, "LATEX", day(3), "confirmed", boxes=18, n=9, on=-4),
+                     o(14, "FACCO", day(4), "ordered", boxes=24, n=11, on=-3), o(15, "DOPLA", day(-1), "confirmed", late=True, boxes=40, n=16, ent=0, on=-11),
+                     o(16, "GLOBO GIOCATTOLI", day(5), "ordered", boxes=15, n=7, on=-2), o(17, "SAIS", day(6), "ordered", boxes=8, n=5, ent=0, on=-2)],
+            "recent": [o(5, "MELONI", day(-6), "delivered", is_open=False, rec={"result": "full", "byName": "Giulia", "ddt": "812", "colli": 12, "at": iso(NOW - timedelta(days=6))},
                          no="SF-0412-8C21", gi=GI_MELONI),
-                       o(6, "BMS", day(-4), "partial", is_open=False, rec={"result": "partial", "byName": "Marco", "at": iso(NOW - timedelta(days=4))},
+                       o(6, "BMS", day(-4), "partial", is_open=False, rec={"result": "partial", "byName": "Marco", "ddt": "4471", "colli": 27, "note": "3 colli di candele", "at": iso(NOW - timedelta(days=4))},
                          gi=GI_BMS),
                        o(8, "FACCO", day(-2), "delivered", is_open=False, rec={"result": "full", "byName": "Lucas", "at": iso(NOW - timedelta(days=1))},
                          no="SF-1012-1D04", gi=GI_FACCO)],

@@ -22,24 +22,32 @@ start --es page orders;     shot 02-ordini
 # «Ordini e arrivi» with the goods-in of the gestionale (2026-12-19; only the TEST app shows the module for now)
 start --es page orders --es open arrived;    shot 02b-ordini-arrivati 6
 start --es page orders --es open notarrived; shot 02c-ordini-non-arrivati 6
-start --es page orders --es open goodsin;    shot 02d-ordine-caricato-mancano 6
-# «Prenota scarico» / «Merce arrivata» (2026-12-20): the two buttons on Oggi · who is on the phone · the days · booked ·
-# who arrived · a note drawn on the emulator and read by the real text recognition (sharp, blurred, «Registra dal sito» after 3)
+start --es page orders --es open detail --es find SAPI; shot 02d-ordine 5
+start --es page orders --es open new;       shot 02e-nuovo-ordine 4
+start --es page orders --es open suppliers; shot 02f-fornitore 4
+# «Prenota scarico» / «Merce arrivata» (2026-12-29, the user's design): list · scrolled (the search stays) · one supplier ·
+# the month · already booked · booked · the page of the delivery with a note drawn on the emulator and read by the real
+# recognition (sharp, blurred, three bad ones) · the three results · the last question · registered
 start --es page dockbook;   shot 20a-prenota-elenco 4
-start --es page dockbook --es find COL; shot 20b-prenota-cerca-tendina 4
-start --es page dockday --es open pick; shot 20c-prenota-giorni 6
-# 2026-12-26 (redone): «SAI» → the drop-down, a booked supplier (green line + Annulla, «Ora qui»), «RONA» → the drop-down
-start --es page dockbook --es find SAI; shot 20f-prenota-tendina-SAI 4
-start --es page dockday --es find MERCURY; shot 20g-prenota-gia-prenotato-annulla 6
-start --es page dockbolla --es open name; shot 21f-ricevuto-da-RONA 16
+start --es page dockbook;   sleep 4; adb shell input swipe 540 1600 540 900 300; shot 20b-prenota-elenco-sotto 2
+start --es page dockbook --es find ZAM; shot 20f-prenota-cerca 4
+start --es page dockday;    shot 20c-prenota-mese 6
+start --es page dockday --es find MERCURY; shot 20g-prenota-sposta 6
 start --es page dockbooked; shot 20d-prenotato 5
 start --es page dockreceive; shot 21a-merce-arrivata 5
-start --es page dockbolla --es open ok;   shot 21b-bolla-leggibile 14
-start --es page dockbolla --es open bad;  shot 21c-bolla-non-leggibile 14
-start --es page dockbolla --es open bad3; shot 21d-bolla-3-tentativi-registra-dal-sito 32
+start --es page dockbolla --es find MELONI; shot 21h-arrivo-vuoto 4
+start --es page dockbolla --es find MELONI --es open ok;      shot 21b-arrivo-tutto 16
+start --es page dockbolla --es find MELONI --es open part;    shot 21i-arrivo-manca 16
+start --es page dockbolla --es find MELONI --es open refused; shot 21j-arrivo-respinta 16
+start --es page dockbolla --es find MELONI --es open ask;     shot 21k-arrivo-conferma 17
+start --es page dockbolla --es find MELONI --es open names;   shot 21f-ricevuto-da 5
+start --es page dockbolla --es find MELONI --es open bad;     shot 21c-bolla-non-leggibile 14
+start --es page dockbolla --es find MELONI --es open bad3;    shot 21d-tre-foto-dal-sito 32
+start --es page dockbolla --es find MELONI --es open donepart;    shot 21l-registrato-manca 4
+start --es page dockbolla --es find MELONI --es open donerefused; shot 21m-respinta 4
 adb shell wm size 1080x2160; adb shell wm density 480
 start --es page home;       shot 20a-oggi-tc22 6
-start --es page dockday --es open pick; shot 20e-prenota-giorni-tc22 6
+start --es page dockday;    shot 20e-prenota-giorni-tc22 6
 start --es page dockbolla --es open ok;   shot 21e-bolla-leggibile-tc22 14
 adb shell wm size reset; adb shell wm density reset
 # a newer app on the platform (2026-12-19): the banner is on Oggi, no longer on DETERSIVI
@@ -189,8 +197,8 @@ start --es page volantino;  shot 16-volantino
 back() { sleep "${1:-5}"; adb shell input keyevent KEYCODE_BACK; }
 start --es page home --es scan 8003670000015; back 6; shot 19a-indietro-scheda-a-oggi 1
 start --es page scanpage;   back 4; shot 19b-indietro-scansione-a-oggi 1
-start --es page orders --es open register; back 7; shot 19c-indietro-registra-a-ordini 1
-start --es page orders --es open book; back 7; shot 19d-indietro-prenota-a-ordini 1
+start --es page dockbolla; back 7; shot 19c-indietro-registra-a-elenco 1
+start --es page dockday; back 7; shot 19d-indietro-prenota-a-elenco 1
 start --es page orders --es scan 8003670000015; back 6; shot 19e-indietro-scheda-a-ordini 1
 start --es page treceive;   back 6; shot 19f-indietro-ricevi-a-trasferimenti 1
 start --es page suppliers;  back 4; shot 19g-indietro-altri-fornitori-a-oggi 1

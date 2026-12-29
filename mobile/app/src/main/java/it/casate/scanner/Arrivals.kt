@@ -24,6 +24,8 @@ data class AOrder(
     val entityCode: Int = -1, val store: String = "",
     /** The last receipt's bolla check: «Bolla rovinata» (torn / faded note) is shown to the office. */
     val bollaDamaged: Boolean = false,
+    /** The last receipt: number of the note, boxes counted, what is missing / why refused (2026-12-29, «Arrivati»). */
+    val lastDdt: String? = null, val lastColli: Int = 0, val lastNote: String? = null, val lastReason: String? = null,
 ) {
     /** Lines loaded with fewer boxes than ordered (empty while the goods-in is still waiting). */
     val missing get() = goodsIn?.missing.orEmpty()
@@ -92,6 +94,8 @@ object Arrivals {
             goodsIn = o.optJSONObject("goodsIn")?.let(::parseGoods),
             entityCode = o.optInt("entityCode", -1), store = o.optString("store"),
             bollaDamaged = rec?.optJSONObject("bolla")?.optBoolean("damaged") == true,
+            lastDdt = rec?.let { str(it, "ddt") }, lastColli = rec?.optInt("colli") ?: 0, lastNote = rec?.let { str(it, "note") },
+            lastReason = rec?.let { str(it, "reason") },
         )
     }
 

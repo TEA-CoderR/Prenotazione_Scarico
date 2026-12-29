@@ -59,6 +59,15 @@ class MainActivity : Activity() {
     internal var arrivalsBusy = false
     internal var arrivalsErr: String? = null
     internal var ordersSeg = 0
+    /** The order pages of 2026-12-29 (OrdersPages.kt): the store chosen on the switch (null = this store) · a page that wants
+     *  to be drawn again when new orders come · its search field · which way the next page slides (1 in, -1 back, 0 not). */
+    internal var ordersStore: Int? = null
+    internal var arrivalsHook: (() -> Unit)? = null
+    internal var pageField: android.widget.EditText? = null
+    internal var pageFieldNext: android.widget.EditText? = null
+    internal var slide = 0
+    private var movingUntil = 0L
+    internal val pageMoving get() = android.os.SystemClock.uptimeMillis() < movingUntil
     /** Days of sales on the item card's «Venduti» tile (30 / 60 / 90; tap the tile to switch, remembered). */
     internal var soldDays: Int
         get() = getSharedPreferences("scanner_ui", MODE_PRIVATE).getInt("soldDays", 30).takeIf { it in setOf(30, 60, 90) } ?: 30
@@ -213,6 +222,7 @@ class MainActivity : Activity() {
     private var fingerDown = false
     private var lastTouch = 0L
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (pageMoving && ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) return true      // two taps would open two pages
         when (ev.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> fingerDown = true
             android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> fingerDown = false
@@ -443,9 +453,11 @@ class MainActivity : Activity() {
             col.addView(f, ui.lp(h = 0, weight = 1f))
         } else { navParts = null; col.addView(content, ui.lp(h = 0, weight = 1f)) }
         statusBar(dark = false)
+        arrivalsHook = null
+        pageField = pageFieldNext.takeIf { tab == Tab.ORDERS }
+        pageFieldNext = null
         saveScrolls(page)
-        page.removeAllViews()
-        page.addView(col)
+        swapPage(col)
         restoreScrolls(col)
         afterRender?.invoke()
         afterRender = null
@@ -477,7 +489,7 @@ class MainActivity : Activity() {
     /** The search of the list on screen (ListFind.kt), null on pages without one. */
     internal var finder: Finder? = null
     /** Not now: the store is typing in a search field (a redraw would close the keyboard). */
-    internal val typing get() = finder?.typing == true || search.isNotEmpty()
+    internal val typing get() = finder?.typing == true || search.isNotEmpty() || pageField?.hasFocus() == true
 
     /**
      * Full-screen page without tabs. `back` = where the back key goes, the same as the page's ← arrow (null only
@@ -494,8 +506,34 @@ class MainActivity : Activity() {
         saveScrolls(page)
         finder = null
         navParts = null
-        page.removeAllViews()
-        page.addView(v)
+        arrivalsHook = null
+        pageField = null
+        swapPage(v)
+    }
+
+    /** The new page takes the place of the old one: at once, or sliding when [slide] says so (the order pages). */
+    private fun swapPage(v: View) {
+        val dir = slide
+        slide = 0
+        val old = if (movingUntil == 0L || !pageMoving) page.getChildAt(0) else null
+        (v.parent as? android.view.ViewGroup)?.removeView(v)
+        if (dir == 0 || old == null || old === v || page.width == 0 || !Moves.on()) {
+            for (i in 0 until page.childCount) page.getChildAt(i).animate().setListener(null).cancel()
+            page.removeAllViews()
+            v.translationX = 0f
+            page.addView(v)
+            movingUntil = 0L
+            return
+        }
+        movingUntil = android.os.SystemClock.uptimeMillis() + Moves.PAGE + 40
+        Moves.page(page, v, old, dir)
+    }
+
+    /** A short buzz: booked, registered. */
+    @Suppress("DEPRECATION")
+    internal fun buzz(ms: Long) {
+        val v = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
+        runCatching { v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE)) }
     }
 
     internal fun statusBar(dark: Boolean) {
