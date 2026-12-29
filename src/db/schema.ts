@@ -736,3 +736,68 @@ export const productInfo = pgTable("product_info", {
   salesMonth: text("sales_month"),
   updatedAt: tstz("updated_at").notNull().defaultNow(),
 });
+
+// ------------------------------------------------------------------ «Altri fornitori» (0031)
+export const supplierPlan = pgTable("supplier_plan", {
+  entityCode: smallint("entity_code").primaryKey(),
+  payload: jsonb("payload").notNull(),
+  createdBy: text("created_by"),
+  updatedAt: tstz("updated_at").notNull().defaultNow(),
+});
+
+/** draft (never sent) · sent · none («Non serve niente») · waiting (for the minimum) · refused · ordered (closed). */
+export type SupplierListStatus = "draft" | "sent" | "none" | "waiting" | "refused" | "ordered";
+export type SupplierSentLine = { ean: string; name: string; boxes: number; reason: string | null };
+export type SupplierOffice = {
+  by?: string;
+  reason?: string;
+  /** direct = the supplier delivers to the store · bms = it comes through the BMS warehouse */
+  via?: "direct" | "bms";
+  /** waiting: how much is missing to reach the minimum */
+  missing?: string;
+  /** ordered: boxes that are not the ones the store sent, and why */
+  lines?: Record<string, { boxes: number; note?: string }>;
+};
+
+export const supplierList = pgTable("supplier_list", {
+  id: serial("id").primaryKey(),
+  entityCode: smallint("entity_code").notNull(),
+  supplier: text("supplier").notNull(),
+  status: text("status").$type<SupplierListStatus>().notNull().default("draft"),
+  sent: jsonb("sent").$type<SupplierSentLine[]>(),
+  sentAt: tstz("sent_at"),
+  sentBy: text("sent_by"),
+  office: jsonb("office").$type<SupplierOffice>(),
+  officeAt: tstz("office_at"),
+  createdAt: tstz("created_at").notNull().defaultNow(),
+  updatedAt: tstz("updated_at").notNull().defaultNow(),
+});
+
+export const supplierListLine = pgTable(
+  "supplier_list_line",
+  {
+    listId: integer("list_id")
+      .notNull()
+      .references(() => supplierList.id, { onDelete: "cascade" }),
+    ean: text("ean").notNull(),
+    name: text("name").notNull().default(""),
+    boxes: integer("boxes").notNull().default(0),
+    ok: boolean("ok").notNull().default(false),
+    reason: text("reason"),
+    updatedBy: text("updated_by"),
+    updatedAt: tstz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.listId, t.ean] })],
+);
+
+export const countItem = pgTable(
+  "count_item",
+  {
+    entityCode: smallint("entity_code").notNull(),
+    ean: text("ean").notNull(),
+    name: text("name").notNull().default(""),
+    addedBy: text("added_by"),
+    createdAt: tstz("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.entityCode, t.ean] })],
+);
