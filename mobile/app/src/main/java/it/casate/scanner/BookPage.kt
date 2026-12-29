@@ -1,7 +1,6 @@
 package it.casate.scanner
 
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -20,7 +19,7 @@ private const val WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
 /** The calendar as it was last seen (store to days): on the page at once, the new one comes a moment later. */
 private var lastCalendar: Pair<Int, List<CalDay>>? = null
 
-private class DayCell(val cell: Orders.Cell, val view: View, val bg: GradientDrawable, val num: android.widget.TextView, val sub: android.widget.TextView)
+private class DayCell(val cell: Orders.Cell, val view: View, val num: android.widget.TextView, val sub: android.widget.TextView)
 
 /** One month: ‹ › change it, a tap chooses a day with places. */
 internal class MonthView(private val a: MainActivity, private val today: String, private val booked: String?, private val onPick: (String) -> Unit) {
@@ -33,6 +32,11 @@ internal class MonthView(private val a: MainActivity, private val today: String,
     val view = a.block()
     private val title = ui.text("", 19f, C.INK, ui.bold)
     private val grid = ui.col()
+    /** The ONE blue square under the chosen day (2026-12-29, on the real scanner two old days stayed blue when every day had its own). */
+    private val pill = View(a).apply { background = ui.bg(C.BLUE, 14); visibility = View.GONE }
+    private val board = object : FrameLayout(a) {
+        override fun onLayout(ch: Boolean, l: Int, t: Int, r: Int, b: Int) { super.onLayout(ch, l, t, r, b); place() }
+    }
     private val prev = arrow(Icons.BACK, "Mese prima", -1)
     private val next = arrow(Icons.NEXT, "Mese dopo", 1)
     private val cells = HashMap<String, DayCell>()
@@ -48,7 +52,9 @@ internal class MonthView(private val a: MainActivity, private val today: String,
         val w = ui.row()
         for (d in listOf("lun", "mar", "mer", "gio", "ven", "sab", "dom")) w.addView(ui.text(d, 13f, C.MUTED, ui.medium).apply { gravity = Gravity.CENTER_HORIZONTAL }, LinearLayout.LayoutParams(0, ui.dp(24), 1f))
         view.addView(w)
-        view.addView(grid)
+        board.addView(pill, FrameLayout.LayoutParams(1, 1))
+        board.addView(grid)
+        view.addView(board)
         paint()
     }
 
@@ -57,7 +63,7 @@ internal class MonthView(private val a: MainActivity, private val today: String,
         f.background = ui.bg(C.CANVAS, 22)
         f.addView(ui.icon(i, C.INK, 20, 2.4f), FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER))
         f.contentDescription = name
-        return ui.tap(f, 22) { val to = (at + d).coerceIn(0, months.size - 1); if (to != at) { at = to; paint(); Moves.side(grid, d, ui.dpf(56f)) } }
+        return ui.tap(f, 22) { val to = (at + d).coerceIn(0, months.size - 1); if (to != at) { at = to; paint(); Moves.side(board, d, ui.dpf(56f)) } }
     }
 
     /** The places from the server. `choose` = the day to have chosen already. */
@@ -87,19 +93,32 @@ internal class MonthView(private val a: MainActivity, private val today: String,
             for (c in week) r.addView(if (c == null) View(a) else cell(c), LinearLayout.LayoutParams(0, ui.dp(h), 1f))
             grid.addView(r, ui.lp(top = if (k == 0) 0 else 2))
         }
+        pill.animate().cancel()
+        pill.alpha = 1f; pill.scaleX = 1f; pill.scaleY = 1f
+        pill.visibility = if (cells[pick] == null) View.GONE else View.VISIBLE
+    }
+
+    /** The blue square on the chosen day; nothing when that day is in another month. */
+    private fun place() {
+        val c = cells[pick]?.view
+        val row = c?.parent as? View
+        pill.visibility = if (row == null) View.GONE else View.VISIBLE
+        if (c == null || row == null) return
+        val x = grid.left + row.left + c.left
+        val y = grid.top + row.top + c.top
+        pill.layout(x, y, x + c.width, y + c.height)
     }
 
     private fun cell(c: Orders.Cell): View {
         val v = ui.col()
         v.gravity = Gravity.CENTER
-        val bg = ui.bg(Color.TRANSPARENT, 14)
-        v.background = bg
         val here = c.iso == booked
+        if (here) v.background = ui.bg(C.BLUE_SOFT, 14)
         val num = ui.text("${c.day}", 18f, C.INK, if (c.open) ui.bold else null)
         val sub = ui.text(if (here) "ora qui" else c.sub, 10f, C.MUTED, ui.medium).oneLine()
         v.addView(num, ui.lp(w = WRAP))
         v.addView(sub, LinearLayout.LayoutParams(WRAP, ui.dp(13)).apply { topMargin = ui.dp(1) })
-        val d = DayCell(c, v, bg, num, sub)
+        val d = DayCell(c, v, num, sub)
         cells[c.iso] = d
         tone(d, c.iso == pick)
         v.contentDescription = Arrivals.longDay(c.iso) + if (sub.text.isEmpty()) "" else ", " + sub.text
@@ -108,21 +127,21 @@ internal class MonthView(private val a: MainActivity, private val today: String,
             val old = pick
             if (old != c.iso) {
                 pick = c.iso
-                old?.let { cells[it] }?.let { move(it, false) }
-                move(d, true)
+                old?.let { cells[it] }?.let { tone(it, false) }
+                tone(d, true)
+                place()
+                Moves.pop(pill)
+                board.invalidate()
                 onPick(c.iso)
             }
         }
         return v
     }
 
-    private fun rest(d: DayCell) = if (d.cell.iso == booked) C.BLUE_SOFT else 0x002F5BFF
     private fun tone(d: DayCell, on: Boolean) {
-        d.bg.setColor(if (on) C.BLUE else rest(d))
         d.num.setTextColor(if (on) Color.WHITE else if (d.cell.open || d.cell.iso == booked) C.INK else 0xFF6F788A.toInt())
         d.sub.setTextColor(when { on -> Color.WHITE; d.cell.iso == booked -> C.BLUE_INK; d.cell.free == 0 -> C.RED_INK; d.cell.open -> C.GREEN_INK; else -> C.MUTED })
     }
-    private fun move(d: DayCell, on: Boolean) { tone(d, on); Moves.color(if (on) rest(d) else C.BLUE, if (on) C.BLUE else rest(d)) { d.bg.setColor(it) } }
 }
 
 internal fun MainActivity.showBook(o: AOrder, back: () -> Unit) {

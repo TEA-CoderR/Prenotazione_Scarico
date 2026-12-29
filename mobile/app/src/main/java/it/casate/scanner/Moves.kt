@@ -2,7 +2,6 @@ package it.casate.scanner
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
-import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
@@ -18,7 +17,7 @@ import java.util.WeakHashMap
 
 /**
  * The small movements of the order pages (2026-12-29, the user's design): a page slides in from the right and back out,
- * the month slides, a chosen day fades to blue, a number jumps, a part of the page opens. Short (130 to 240 ms) and none
+ * the month slides, the blue square pops on a chosen day, a number jumps, a part of the page opens. Short (130 to 240 ms) and none
  * at all when Android's animations are off.
  */
 internal object Moves {
@@ -61,9 +60,13 @@ internal object Moves {
         v.animate().alpha(1f).translationX(0f).setDuration(200).setInterpolator(EASE).start()
     }
 
-    fun color(from: Int, to: Int, ms: Long = 150, set: (Int) -> Unit) {
-        if (!on() || from == to) return set(to)
-        ValueAnimator.ofObject(ArgbEvaluator(), from, to).apply { duration = ms; addUpdateListener { set(it.animatedValue as Int) }; start() }
+    /** The blue square under a day just chosen. */
+    fun pop(v: View) {
+        v.animate().cancel()
+        v.alpha = 1f; v.scaleX = 1f; v.scaleY = 1f
+        if (!on()) return
+        v.alpha = 0.3f; v.scaleX = 0.8f; v.scaleY = 0.8f
+        v.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(150).setInterpolator(EASE).start()
     }
 
     private val running = WeakHashMap<View, ValueAnimator>()
