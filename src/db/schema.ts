@@ -297,6 +297,9 @@ export const scannerDevice = pgTable("scanner_device", {
   appVersion: integer("app_version"),
   android: text("android"),
   autoUpdate: text("auto_update"),
+  /** 0032: the last try of the night update: "<result>;<version>" and when the scanner made it. */
+  nightUpdate: text("night_update"),
+  nightUpdateAt: tstz("night_update_at"),
 });
 
 /** 0022: every store switch of a manager scanner. */

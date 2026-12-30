@@ -97,6 +97,7 @@ class Api(private val ctx: Context) {
             c.setRequestProperty("X-App-Version", appVersion.toString())
             c.setRequestProperty("X-Android", android.os.Build.VERSION.RELEASE ?: "")
             c.setRequestProperty("X-Auto-Update", autoState)
+            nightUpdate.takeIf { it.isNotEmpty() }?.let { c.setRequestProperty("X-Night-Update", it) }
             etag?.let { c.setRequestProperty("If-None-Match", it) }
             if (body != null) {
                 c.doOutput = true
@@ -119,6 +120,20 @@ class Api(private val ctx: Context) {
         } finally {
             c.disconnect()
         }
+    }
+
+    /** The last try of the night update, "<result>;<version>;<unix seconds>" (AutoUpdate); sent with every call. */
+    var nightUpdate: String
+        get() = prefs.getString("night_update", "") ?: ""
+        set(v) = prefs.edit().putString("night_update", v).commit().let { }
+    /** The version the night job handed to the installer (0 = none): the next try sees whether it got installed. */
+    var nightPending: Long
+        get() = prefs.getLong("night_pending", 0)
+        set(v) = prefs.edit().putLong("night_pending", v).commit().let { }
+
+    /** The night job tells the platform how its try went (POST /api/scanner/night; «last seen» stays as it is). */
+    fun reportNight() {
+        if (paired && nightUpdate.isNotEmpty()) request("POST", "/api/scanner/night")
     }
 
     /** Exchange the one-time code for the device key. */

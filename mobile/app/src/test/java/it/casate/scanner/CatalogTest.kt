@@ -137,6 +137,13 @@ class CatalogTest {
     }
 
     @Test
+    fun nightRecordMatchesThePlatformHeader() {
+        // platform: /^([a-z]{1,12});(\d{1,9});(\d{9,11})$/ (deviceInfoFrom, X-Night-Update)
+        assertEquals("installed;184;1798600000", AutoUpdate.record("installed", 184, 1798600000_123L))
+        assertTrue(Regex("^[a-z]{1,12};\\d{1,9};\\d{9,11}$").matches(AutoUpdate.record("uptodate", 0, System.currentTimeMillis())))
+    }
+
+    @Test
     fun forcedUpdate() {
         val normal = AppUpdate.parse(org.json.JSONObject("""{"versionCode":182,"sha256":"AB"}"""))!!
         assertEquals(0L, normal.minCode)

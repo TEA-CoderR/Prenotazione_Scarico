@@ -15,6 +15,7 @@ import {
   latestCatalogInfo,
   listDevices,
   listSwitches,
+  nightReport,
   normCode,
   pair,
   putCatalogPart,
@@ -46,6 +47,12 @@ describe("what a scanner reports about itself", () => {
     });
     expect(deviceInfoFrom(h({}))).toEqual({}); // an old app sends nothing: the last values stay
     expect(deviceInfoFrom(h({ "X-App-Version": "0", "X-Android": "<script>", "X-Auto-Update": "maybe" }))).toEqual({});
+    expect(deviceInfoFrom(h({ "X-Night-Update": "installed;184;1798600000" }))).toEqual({
+      nightUpdate: "installed;184",
+      nightUpdateAt: new Date(1798600000 * 1000),
+    });
+    expect(deviceInfoFrom(h({ "X-Night-Update": "hacked;184;1798600000" }))).toEqual({});
+    expect(deviceInfoFrom(h({ "X-Night-Update": "screen;184" }))).toEqual({});
   });
 });
 
@@ -85,6 +92,13 @@ describe.skipIf(!url)("store scanners (PostgreSQL)", () => {
     await deviceFor(db, token, later, null, { appVersion: 150, android: "14", autoUpdate: "tap" });
     await deviceFor(db, token, later);
     expect((await listDevices(db))[0]).toMatchObject({ appVersion: 150, android: "14", autoUpdate: "tap" });
+    // The night job reports its try: kept, «last seen» unchanged.
+    const night = new Date(later.getTime() + 12 * 3600_000);
+    expect(await nightReport(db, token, { appVersion: 151, nightUpdate: "installed;151", nightUpdateAt: night })).toBe(true);
+    expect((await listDevices(db))[0]).toMatchObject({
+      appVersion: 151, nightUpdate: "installed;151", nightUpdateAt: night.toISOString(), lastSeenAt: later.toISOString(),
+    });
+    expect(await nightReport(db, "forged", { nightUpdate: "screen;151" })).toBe(false);
 
     // Lost scanner: a new code cuts off the old key.
     const { pairCode: code2 } = await renewCode(db, device.id, later);

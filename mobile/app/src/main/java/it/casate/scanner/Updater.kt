@@ -180,13 +180,20 @@ class InstallReceiver : BroadcastReceiver() {
         when (val st = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 // night update: nobody is there to confirm → the morning banner «Aggiorna» does it with one tap
-                if (intent.getBooleanExtra(Updater.EXTRA_AUTO, false)) return
+                if (intent.getBooleanExtra(Updater.EXTRA_AUTO, false)) {
+                    Api(ctx).let { a -> a.nightUpdate = AutoUpdate.record("tap", a.nightPending, System.currentTimeMillis()) }
+                    return
+                }
                 @Suppress("DEPRECATION")
                 val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
                 ctx.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
             PackageInstaller.STATUS_SUCCESS -> Toast.makeText(ctx, "App aggiornata", Toast.LENGTH_SHORT).show()
             else -> {
+                if (intent.getBooleanExtra(Updater.EXTRA_AUTO, false)) {
+                    Api(ctx).let { a -> a.nightUpdate = AutoUpdate.record("failed", a.nightPending, System.currentTimeMillis()) }
+                    return
+                }
                 val msg = when (st) {
                     PackageInstaller.STATUS_FAILURE_ABORTED -> "Aggiornamento annullato"
                     PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
@@ -232,20 +239,46 @@ object AutoUpdate {
         runCatching { js.schedule(job) }
     }
 
-    /** One try (on a background thread). */
+    /** "<result>;<version>;<unix seconds>": what one try did, kept on the scanner and sent to the platform. */
+    fun record(result: String, version: Long, atMillis: Long) = "$result;$version;${atMillis / 1000}"
+
+    /**
+     * One try (on a background thread). Every try at night (or for a forced update, or right after an install)
+     * leaves its result and tells the platform (2026-12-30, user: «check that the automatic update works»), so the
+     * office sees per scanner: installed / installing / screen on / offline / up to date / failed…
+     */
     fun run(ctx: Context) {
         val api = Api(ctx)
-        val pm = ctx.getSystemService(PowerManager::class.java) ?: return
-        if (pm.isInteractive || !api.paired || !Updater.canInstall(ctx) || Build.VERSION.SDK_INT < 31) return
-        val u = Updater.latest(api.baseUrl) ?: return
+        if (!api.paired) return
+        val now = System.currentTimeMillis()
         val mine = Updater.installed(ctx)
-        if (!AppUpdate.isNewer(u, mine)) return
+        val night = quietHour(java.time.LocalTime.now().hour)
+        fun done(result: String, version: Long, report: Boolean = night) {
+            api.nightUpdate = record(result, version, now)
+            if (report) runCatching { api.reportNight() }
+        }
+        // the last try handed an APK to the installer: did it get installed?
+        val pending = api.nightPending
+        if (pending > 0) {
+            api.nightPending = 0
+            if (mine >= pending) return done("installed", pending, report = true)
+            // not installed: InstallReceiver already wrote why (failed / tap); else it never answered
+            if (!api.nightUpdate.startsWith("failed;") && !api.nightUpdate.startsWith("tap;")) done("failed", pending, report = true)
+        }
+        val pm = ctx.getSystemService(PowerManager::class.java) ?: return
+        if (Build.VERSION.SDK_INT < 31) return done("old", 0)
+        if (!Updater.canInstall(ctx)) return done("perm", 0)
+        val u = Updater.latest(api.baseUrl) ?: return done("offline", 0)
+        if (!AppUpdate.isNewer(u, mine)) return done("uptodate", u.versionCode)
         api.forcedMin = u.minCode
-        val ok = canRunNow(quietHour(java.time.LocalTime.now().hour), AppUpdate.mustUpdate(u, mine), pm.isInteractive,
-            api.paired, Updater.canInstall(ctx))
-        if (!ok) return
-        val f = Updater.download(ctx, api.baseUrl, u) {}
-        if (pm.isInteractive) return   // someone picked it up during the download: next time
+        val forced = AppUpdate.mustUpdate(u, mine)
+        if (!night && !forced) return                  // by day: wait for the night (nothing to report)
+        if (pm.isInteractive) return done("screen", u.versionCode, report = true)
+        val f = runCatching { Updater.download(ctx, api.baseUrl, u) {} }.getOrNull()
+            ?: return done("download", u.versionCode, report = true)
+        if (pm.isInteractive) return done("screen", u.versionCode, report = true)   // somebody picked it up meanwhile
+        api.nightPending = u.versionCode
+        done("installing", u.versionCode, report = true)
         Updater.install(ctx, f, auto = true)
     }
 }

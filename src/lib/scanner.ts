@@ -48,6 +48,9 @@ export interface DeviceRow {
   appVersion: number | null;
   android: string | null;
   autoUpdate: string | null;
+  /** 0032: the last try of the night update ("installed;184", "screen;184"…) and when it was made. */
+  nightUpdate: string | null;
+  nightUpdateAt: string | null;
 }
 
 /** What a scanner reports about itself with every call (headers X-App-Version, X-Android, X-Auto-Update). */
@@ -55,9 +58,13 @@ export interface DeviceInfo {
   appVersion?: number | null;
   android?: string | null;
   autoUpdate?: string | null;
+  nightUpdate?: string | null;
+  nightUpdateAt?: Date | null;
 }
 
 const AUTO_STATES = new Set(["ok", "tap", "perm", "old", "nojob"]);
+/** Results of one try of the night update (AutoUpdate.run in the app). */
+export const NIGHT_RESULTS = new Set(["installed", "installing", "failed", "tap", "screen", "offline", "uptodate", "download", "perm", "old"]);
 
 /** Reads the headers; anything malformed is left out (an old app sends none: the last values stay). */
 export function deviceInfoFrom(h: Headers): DeviceInfo {
@@ -68,6 +75,12 @@ export function deviceInfoFrom(h: Headers): DeviceInfo {
   if (/^[0-9A-Za-z.\- ]{1,20}$/.test(a)) out.android = a;
   const u = h.get("x-auto-update")?.trim() ?? "";
   if (AUTO_STATES.has(u)) out.autoUpdate = u;
+  // X-Night-Update: "<result>;<version tried>;<unix seconds>" (the last try of the night update)
+  const n = /^([a-z]{1,12});(\d{1,9});(\d{9,11})$/.exec(h.get("x-night-update")?.trim() ?? "");
+  if (n && NIGHT_RESULTS.has(n[1])) {
+    out.nightUpdate = `${n[1]};${n[2]}`;
+    out.nightUpdateAt = new Date(Number(n[3]) * 1000);
+  }
   return out;
 }
 
@@ -87,6 +100,8 @@ const toRow = (d: typeof scannerDevice.$inferSelect): DeviceRow => ({
   appVersion: d.appVersion ?? null,
   android: d.android ?? null,
   autoUpdate: d.autoUpdate ?? null,
+  nightUpdate: d.nightUpdate ?? null,
+  nightUpdateAt: d.nightUpdateAt?.toISOString() ?? null,
 });
 
 const codeSchema = z.number().int().min(0).max(99);
@@ -249,6 +264,20 @@ export interface SwitchRow {
   at: string;
   from: number | null;
   to: number;
+}
+
+/**
+ * The night job of a scanner reports how its try went (POST /api/scanner/night): kept with its app / Android info,
+ * but «last seen» stays the last time somebody used the app. false = unknown or deactivated key.
+ */
+export async function nightReport(db: Db, token: string | null | undefined, info: DeviceInfo): Promise<boolean> {
+  if (!token || !info.nightUpdate) return false;
+  const rows = await db
+    .update(scannerDevice)
+    .set(info)
+    .where(and(eq(scannerDevice.tokenHash, sha(token)), eq(scannerDevice.isActive, true)))
+    .returning({ id: scannerDevice.id });
+  return rows.length > 0;
 }
 
 /** The last switches of a manager scanner, newest first. */
