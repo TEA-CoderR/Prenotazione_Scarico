@@ -214,6 +214,7 @@ private fun MainActivity.testSuppliers(page: String, state: String, scan: String
             if (v == null || isDestroyed) return@post
             suppliers = v; suppliersAt = System.currentTimeMillis()
             toCount.replace(v.toCount); api.countBase = v.toCount.map { it.ean }
+            if (state.startsWith("prop")) sync(true)
             if (page == "tocount") return@post showToCount()
             if (page == "supday") {
                 when (open) { "all" -> supplierDay = 0; "empty" -> supplierDay = find.toIntOrNull() }
@@ -230,6 +231,9 @@ private fun MainActivity.testSuppliers(page: String, state: String, scan: String
                 when (open) {
                     "confirm" -> supCard("LABRIANTINA")?.let { confirmSupplier(it) }
                     "nothing" -> supCard("LABRIANTINA")?.let { confirmNothing(it) {} }
+                    // an item in no Griglia: + find = the supplier picked, open pickprop = the choice of the supplier
+                    "prop", "pickprop" -> scan?.let { e -> onScan(e); main.postDelayed({ testProposal(find, open == "pickprop") }, 1200) }
+                    "below" -> confirmSupplier(supCard("LABRIANTINA")!!)
                     "stock" -> { scan?.let { e -> onScan(e) }; pending?.let { it.mode = 1; showItem() } }
                     else -> scan?.split(',')?.forEachIndexed { k, e -> main.postDelayed({ onScan(e) }, 400L * k) }
                 }

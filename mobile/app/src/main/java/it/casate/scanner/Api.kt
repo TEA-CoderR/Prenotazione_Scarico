@@ -298,7 +298,7 @@ class Api(private val ctx: Context) {
     /** Screenshots only (the fake platform): the list of a supplier in the state asked for. */
     fun testSuppliers(state: String): SView = keepSuppliers(request("GET", "/api/scanner/suppliers?test=$state").second, null, store)
     fun postSupplier(supplier: String, c: SChange, old: SView?, at: Int = store): SView =
-        keepSuppliers(request("POST", "/api/scanner/suppliers", SupplierOrders.changeJson(supplier, c).put("have", old?.planAt ?: "")).second, old, at)
+        SupplierOrders.calls(c).fold(old) { v, x -> keepSuppliers(request("POST", "/api/scanner/suppliers", SupplierOrders.changeJson(supplier, x).put("have", v?.planAt ?: "")).second, v, at) }!!
     fun postCount(add: List<ToCount.Item>, remove: List<String>, old: SView?, at: Int = store): SView =
         keepSuppliers(request("POST", "/api/scanner/suppliers/count", JSONObject().put("add", JSONArray().apply { add.forEach { put(JSONObject().put("ean", it.ean).put("name", it.name)) } })
             .put("remove", JSONArray(remove)).put("have", old?.planAt ?: "")).second, old, at)

@@ -26,6 +26,8 @@ internal class Pending(val scan: String, val verdict: Verdict, var boxes: Int, v
     /** «Altri fornitori» (SuppliersPages.kt): the supplier whose list this item goes in, and the page under the card. */
     var supplier: String? = null
     var after: (() -> Unit)? = null
+    /** An item in no Griglia: the store says whose it is (ProposalPage.kt). */
+    var prop: Prop? = null
     val orderable get() = verdict.kind == Kind.ORDER || verdict.kind == Kind.SUBSTITUTE || verdict.kind == Kind.URGENT_ONLY
 }
 
@@ -62,7 +64,7 @@ internal fun MainActivity.showItem() {
     val target = targetEan(v, p.scan)
     val item = if (v.kind == Kind.SUBSTITUTE) v.substitute else v.item
     val sup = p.supplier?.let { supRow(it, target) }
-    val sys = if (sup != null) supInfo(sup) else catalog?.info(target)
+    val sys = if (sup != null) supInfo(sup) else p.prop?.info ?: catalog?.info(target)
     val rep = list.report(target)
     // a stock the store reported (not handled yet): everything is computed with what was counted
     val info = if (rep?.status == "open") sys?.copy(stock = rep.counted.toDouble(), suspect = false) else sys
@@ -70,7 +72,7 @@ internal fun MainActivity.showItem() {
     val inList = if (p.supplier != null) sup?.line?.takeIf { it.ok && it.boxes > 0 }?.let { Line(it.ean, it.name, it.boxes, reason = it.reason, updatedBy = it.by, updatedAt = it.at) }
         else list.line(target)?.takeIf { it.boxes > 0 || it.kind == "remind" }
     val adv = Catalog.advise(info, pack)
-    val name = item?.name?.ifEmpty { null } ?: "Articolo non in catalogo"
+    val name = item?.name?.ifEmpty { null } ?: p.prop?.noName() ?: "Articolo non in catalogo"
 
     sheet.onClose = { pending = null }
     // back: the stock choices → the item; then the card closes (the sales chart switches level only inside itself:
@@ -80,7 +82,7 @@ internal fun MainActivity.showItem() {
 
     val body = ui.col()
     body.setPadding(ui.dp(12), 0, ui.dp(12), ui.dp(16))
-    val hero = heroBand(v, adv, line = supHero(p))
+    val hero = heroBand(v, adv, line = supHero(p), own = p.prop?.let { propHero(it) })
     val sub = v.kind == Kind.SUBSTITUTE
 
     // the product (for a substitute: the old one crossed out on top of the same card, then the new one)
@@ -202,7 +204,8 @@ internal fun MainActivity.showItem() {
         body.addView(r, ui.lp(top = 8))
     }
 
-    when (v.kind) {
+    if (p.prop != null) body.addView(propCard(p, target), ui.lp(top = 8))
+    else when (v.kind) {
         Kind.DIRECT_ONLY, Kind.UNKNOWN -> {
             val d = v.item?.direct.orEmpty()
             body.addView(infoCard(if (d.isNotEmpty()) Icons.TRUCK else Icons.INFO, if (d.isNotEmpty()) C.GREEN_INK else C.MUTED,
@@ -215,10 +218,10 @@ internal fun MainActivity.showItem() {
         Kind.OUT -> body.addView(outCard(v.item!!, info), ui.lp(top = 8))
         else -> {}
     }
-    if (Requests.eligible(v)) requestBlock(body, target)
+    if (p.prop == null && Requests.eligible(v)) requestBlock(body, target)
 
     // sales month → week → day (SalesChart.kt; DETERSIVO opens on the weeks) + the last delivery (what used to be one tap away)
-    val chart = if (info != null) salesChart(info, p.chart, 112) { p.chart = it } else null
+    val chart = if (info != null && p.prop == null) salesChart(info, p.chart, 112) { p.chart = it } else null
     if (info != null && chart != null) {
         val sc = ui.card(18)
         sc.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
@@ -237,10 +240,10 @@ internal fun MainActivity.showItem() {
         ui.tap(sc, 18) { open() }
         body.addView(sc, ui.lp(top = 8))
     }
-    if (sup == null) lastWeekLine(target)?.let { body.addView(it, ui.lp(top = 12)) }
+    if (sup == null && p.prop == null) lastWeekLine(target)?.let { body.addView(it, ui.lp(top = 12)) }
 
-    val hc = heroColor(v.kind)
-    sheet.show(hero, body, actions(p, v, target, item, info, sys, adv, inList, rep, pack), animate = p.fresh, color = hc.first, darkIcons = hc.second, overlap = true)
+    val hc = p.prop?.let { propHero(it).bg to false } ?: heroColor(v.kind)
+    sheet.show(hero, body, if (p.prop != null) propActions(p, target, name, pack) else actions(p, v, target, item, info, sys, adv, inList, rep, pack), animate = p.fresh, color = hc.first, darkIcons = hc.second, overlap = true)
     p.fresh = false
 }
 
@@ -276,12 +279,14 @@ private fun MainActivity.priceLine(info: StoreInfo?): View? {
 
 /** Whose item it is and the day it is ordered (instead of the DETERSIVI wholesalers). */
 private fun MainActivity.supHero(p: Pending): String? = p.supplier?.let { k -> suppliers?.plans?.firstOrNull { it.key == k } }
+    ?.let { s -> s.item(targetEan(p.verdict, p.scan))?.takeIf { it.newSince != null && it.sold90 <= 0 && it.lastDays == null }?.let { i -> return SupplierOrders.since(i) }; s }
     ?.let { "In Griglia · ${Orders.name(it.name)}, ${SupplierOrders.DAYS[it.day - 1].lowercase()}" }
 
+internal class Hero(val bg: Int, val fg: Int, val sub: Int, val icon: Icons.Spec, val title: String, val line: String)
+
 /** The coloured band of the verdict (v4: one line · close, badge, verdict, week; the reason under it). */
-private fun MainActivity.heroBand(v: Verdict, adv: Advice?, overlap: Boolean = true, line: String? = null): View {
-    data class Hero(val bg: Int, val fg: Int, val sub: Int, val icon: Icons.Spec, val title: String, val line: String)
-    val h = when (v.kind) {
+private fun MainActivity.heroBand(v: Verdict, adv: Advice?, overlap: Boolean = true, line: String? = null, own: Hero? = null): View {
+    val h = own ?: when (v.kind) {
         // green = can be ordered (a fact about the item); whether the system advises it is said in the card below
         Kind.ORDER -> Hero(C.GREEN, Color.WHITE, 0xFFD5F5E8.toInt(), Icons.CHECK, "Ordinabile",
             if (adv?.boxes == 0) "In Griglia · per ora il sistema non lo consiglia"
@@ -576,7 +581,9 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
             val inIt = inList != null && inList.boxes > 0
             // «Altri fornitori»: the reason given for these boxes stands
             val told = p.supplier != null && inIt && inList!!.boxes == p.boxes && !inList.reason.isNullOrEmpty()
-            val need = p.boxes > 0 && !told && needsWhy(p, info, adv)
+            // a new item: the system has no sales to go by, so there is nothing to explain
+            val fresh = p.supplier?.let { k -> supRow(k, target)?.item }?.takeIf { it.newSince != null && it.sold90 <= 0 && it.lastDays == null }
+            val need = p.boxes > 0 && !told && fresh == null && needsWhy(p, info, adv)
             var chip: View? = null
             if (b != null) {
                 val ch = ui.row()
@@ -590,7 +597,8 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
                 chip = ch
             }
             head(if (v.kind == Kind.SUBSTITUTE) "Quanti colli del nuovo?" else "Quanti colli?", chip)
-            line(if (b == 0) "Il sistema non lo ordinerebbe · " + adv.reason else adv.reason, if (b == 0) C.AMBER_INK else C.MUTED)
+            if (fresh != null && (b ?: 0) == 0) line("Novità: il sistema non ha ancora vendite")
+            else line(if (b == 0) "Il sistema non lo ordinerebbe · " + adv.reason else adv.reason, if (b == 0) C.AMBER_INK else C.MUTED)
             if (p.supplier == null) dataAge()?.let { line(it, C.AMBER_INK, 11f) }
             // what the number means, updated while it changes
             val note = line("", C.INK, 12f, bold = true)

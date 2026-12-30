@@ -46,6 +46,7 @@ object Icons {
     val CAMERA = spec("M4 8h3l2-3h6l2 3h3v11H4z", floatArrayOf(12f, 13.2f, 3.4f))      // the lens is a circle: arcs are drawn as lines
     val STORE = spec("M4 10v10h16V10M3 10l2-6h14l2 6zM10 20v-6h4v6")
     val BOX = spec("M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8")
+    val QUESTION = spec("M7.5 8.5C7.5 5.9 9.5 4 12 4C14.5 4 16.5 5.8 16.5 8.2C16.5 11.4 12 11.6 12 14.5M12 19.5h.01")
     val INFO = spec("M12 11v5M12 8h.01", floatArrayOf(12f, 12f, 8.5f))
     val REFRESH = spec("M4 18v-6h6") { it.addArc(RectF(4f, 4f, 20f, 20f), 180f, 290f) }
     val MORE = spec("M12 5.5h.01M12 12h.01M12 18.5h.01")

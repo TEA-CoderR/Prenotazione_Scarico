@@ -91,7 +91,7 @@ data class ProductRequest(
     val messages: List<RequestMessage> = emptyList(),
 ) {
     /** The office answered (or asked something) and nobody on the store's scanners has looked at it yet. */
-    val unseen get() = (status == "answered" || status == "info") && seenAt == 0L
+    val unseen get() = (status == "answered" || status == "info") && seenAt == 0L && !Proposals.waiting(this)
 
     /** The conversation to show: the messages, or what the old fields still say. */
     fun thread(): List<RequestMessage> {
@@ -294,7 +294,7 @@ object Requests {
             "use" -> "Ordina un altro articolo"
             "griglia" -> "Aggiunto in Griglia"
             "once" -> "Ordinato per questa settimana"
-            "direct" -> "Si ordina dal fornitore diretto"
+            "direct" -> if (Proposals.of(r)?.grid == true) "Aggiunto in Griglia" else "Si ordina dal fornitore diretto"
             "no" -> "Non lo trattiamo"
             else -> "Risposta dell'ufficio"
         }

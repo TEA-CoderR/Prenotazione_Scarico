@@ -765,6 +765,7 @@ class MainActivity : Activity() {
                     list.applied(r.getOrThrow(), sent)
                     api.savePending(list)
                     offline = false
+                    placeApproved()
                     if (list.pending.isNotEmpty()) sync(true)
                 } else {
                     offline = e !is ApiError

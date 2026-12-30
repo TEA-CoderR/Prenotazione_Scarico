@@ -70,14 +70,25 @@ object Guide {
             "In «Acquisti»: i fornitori da ordinare oggi, quelli rimasti dai giorni prima e quelli già inviati.",
             "«Cambia giorno» per gli altri giorni o per vederli tutti.")),
         Page("guide_sup_lista", "Controlla e invia", listOf(
-            "Gli articoli consigliati: tocca il cerchio se va bene, tocca la riga per cambiare i colli.",
+            "Gli articoli consigliati sono già in lista: togli la spunta a quelli che non servono, tocca la riga per cambiare i colli.",
+            "In alto quelli con la giacenza da verificare, senza spunta: guarda lo scaffale e, se serve, mettila tu.",
             "Manca qualcosa? Scansiona l'articolo o cercalo.",
-            "«Invia»: parte solo quello controllato, il resto resta per dopo. Sotto il minimo del fornitore non si può inviare: la lista resta salvata.")),
+            "«Invia»: parte tutto quello che ha la spunta. Sotto il minimo del fornitore non si può inviare: la lista resta salvata.")),
         Page("guide_sup_contare", "Da contare", listOf(
             "La giacenza non torna? Metti l'articolo qui e contalo quando vuoi: non blocca l'ordine.",
             "La lista è la stessa su tutti gli scanner del negozio.")))
 
+    // 2026-12-30: suggested = ticked, new items, an item in no Griglia
+    private val PROPOSAL = Page("guide_sup_proposta", "Articolo non in Griglia", listOf(
+        "Scansioni un articolo che nessuna lista ha? Scegli di quale fornitore è, quanti colli ti servono e «Proponi».",
+        "Se il gestionale non conosce il fornitore, fotografa l'etichetta.",
+        "L'ufficio controlla: se va bene, i colli vanno da soli nella lista di quel fornitore."))
+    private val NEWS = Page("guide_sup_novita", "Le novità", listOf(
+        "In «Tutti», in alto: gli articoli nuovi che non hai ancora venduto. Il sistema non li consiglia: scegli tu se provarli.",
+        "Metti la spunta e un collo va in lista."))
+
     val RELEASES = listOf(
+        Release("2026-12-30-fornitori-proposte", "Altri fornitori: più veloce", listOf(SUPPLIER_PAGES[1], NEWS, PROPOSAL), orders = true),
         Release("2026-12-29-fornitori", "Altri fornitori", SUPPLIER_PAGES, orders = true),
         Release("2026-12-29-ordini", "Ordini e arrivi", ORDERS_PAGES, orders = true),
         Release("2026-12-27-trasf-bms", "Trasferimenti: anche al BMS", listOf(NEWTR_BMS)),

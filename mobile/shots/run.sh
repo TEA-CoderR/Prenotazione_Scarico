@@ -213,6 +213,17 @@ start --es page supplier --es state refused;  shot 14n-stato-non-ordinato 5
 start --es page supplier --es state ordered;  shot 14o-stato-ordinato 5
 start --es page supplier --es state bms;      shot 14p-stato-bms 5
 start --es page supplier --es state full --es open offline; shot 14q-stato-senza-rete 5
+# an item in no Griglia (2026-12-30): the store says whose it is; then what the office did with it
+start --es page supplier --es open prop --es scan 8000061065491; shot 14s-non-in-griglia 6
+start --es page supplier --es open pickprop --es scan 8000061065491; shot 14s2-scegli-fornitore 6
+start --es page supplier --es open prop --es find SAIS --es scan 8000061065491; shot 14s3-proposta-foto 6
+start --es page supplier --es open prop --es scan 8001234567890; shot 14s4-sconosciuto 6
+start --es page supplier --es open prop --es scan 8009629059132; shot 14s5-senza-lista 6
+start --es page supplier --es open prop --es state prop-sent --es scan 8000061065491; shot 14s6-in-verifica 6
+start --es page supplier --es open prop --es state prop-no --es scan 8000061065491; shot 14s7-non-aggiunto 6
+start --es page supplier --es open prop --es state prop-asked --es scan 8009629059132; shot 14s8-richiesta-inviata 6
+start --es page supplier --es state prop-yes; shot 14s9-aggiunto 7
+start --es page supplier --es scan 8001001000012; shot 14t-articolo-nuovo 6
 start --es page tocount;    shot 14r-da-contare 5
 start --es page history;    shot 15-ordini-passati
 start --es page volantino;  shot 16-volantino

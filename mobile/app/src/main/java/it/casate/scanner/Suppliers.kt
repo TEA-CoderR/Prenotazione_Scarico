@@ -42,6 +42,9 @@ internal object Suppliers {
         return build(names).also { last = names to it }
     }
 
+    /** The same without keeping the answer (a few names, not the page's list). */
+    fun together(names: List<String>): List<Entry> = build(names)
+
     private fun build(names: List<String>): List<Entry> {
         val by = LinkedHashMap<String, Group>()
         for (raw in names) {

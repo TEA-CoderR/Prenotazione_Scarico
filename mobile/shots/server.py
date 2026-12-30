@@ -317,7 +317,12 @@ def sup_plan():
         ("POSATE BAMBOO 12 PZ", 12, 23.4, 1, 14, 0.5, 1, 0, 6, 41),
         ("RUNNER ORO 30 CM X 5 M", 6, 21.0, 0, 6, 0.1, 7, 0, 12, 9),
         ("SEGNAPOSTO LEGNO 10 PZ", 8, 20.0, 0, 4, 0, 11, 0, None, 0),
-        ("VASSOIO ARGENTO 35 CM", 10, 12.5, 0, 12, 0.3, 4, 10, 3, 28)])
+        ("VASSOIO ARGENTO 35 CM", 10, 12.5, 0, 12, 0.3, 4, 10, 3, 28),
+        # new and never sold here (column 11 = since when it is in the Griglia)
+        ("CANDELA LED PILASTRO AVORIO 10 CM", 18, 27.0, 0, 0, 0, 0, 0, None, 0, day(-2)),
+        ("PORTATOVAGLIOLI BAMBOO", 24, 33.6, 0, 0, 0, 0, 0, None, 0, "")])
+    if SUP_STATE[0] == "prop-yes":     # what the store proposed is in the Griglia now
+        main.append(["8000061065491", "COVER SCOPA MICROFIBRA LISCIA", 12, 28.8, 0, 6, 0.4, 0, 0, 3, 36])
     pet = items(2, [("CROCCHETTE GATTO POLLO 1,5 KG", 6, 32.4, 3, 20, 0.7, 2, 0, 1, 61), ("BOCCONCINI CANE MANZO 1250 G", 12, 17.4, 4, 50, 2.2, 6, 0, 0, 201),
                     ("LETTIERA BENTONITE 5 KG", 4, 9.8, 6, 30, 1.5, 7, 0, 0, 133)])
     few = items(3, [("SPUGNA ABRASIVA 3 PZ", 24, 16.8, 2, 50, 1.9, 3, 0, 1, 170), ("GUANTI LATTICE M", 12, 10.8, 1, 16, 0.6, 5, 0, 2, 52)])
@@ -345,7 +350,7 @@ def sup_view(q):
                 "sentAt": iso(NOW - timedelta(hours=2)) if status != "draft" else None, "sentBy": "TC22 S.FILIPPO" if status != "draft" else None,
                 "office": office, "officeAt": iso(NOW - timedelta(minutes=40)) if office else None, "updatedAt": iso(NOW)}
     hs = [sup_line("8001005000000", "COLLA STICK 20 G", 2)]
-    v = {"planAt": day(0) + "T05:00:00.000Z", "lists": [l(7, "HARMONY", "sent", hs, hs)],
+    v = {"planAt": day(0) + ("T06" if SUP_STATE[0] == "prop-yes" else "T05") + ":00:00.000Z", "lists": [l(7, "HARMONY", "sent", hs, hs)],
          "toCount": [{"ean": "8001001000005", "name": "TOVAGLIA TNT ROSSA 100X100 25 PZ CONFEZIONE GRANDE", "by": "TC22", "at": iso(NOW - timedelta(hours=3))},
                      {"ean": "8001001000001", "name": "TOVAGLIOLI 33X33 BIANCHI 50 PZ", "by": "TC22", "at": iso(NOW - timedelta(hours=4))}]}
     # find=… of the page: what became of the list of LA BRIANTINA
@@ -357,7 +362,7 @@ def sup_view(q):
         v["lists"].append(l(8, "LABRIANTINA", "draft", ln))
     elif st == "full":   # over the minimum order
         v["lists"].append(l(8, "LABRIANTINA", "draft", [dict(x, boxes=10) for x in ln]))
-    elif st:
+    elif st and not st.startswith("prop"):
         office = {"ordered": {"by": "Ufficio", "lines": {"8001001000002": {"boxes": 3, "note": "Solo 3 disponibili"}}}, "bms": {"by": "Ufficio", "via": "bms"},
                   "waiting": {"by": "Ufficio", "missing": "€180"}, "refused": {"by": "Ufficio", "reason": "Il fornitore è chiuso fino al 7 gennaio"}}.get(st)
         v["lists"].append(l(8, "LABRIANTINA", "ordered" if st == "bms" else st, [] if st in ("ordered", "bms") else ln, ln, office))
@@ -376,6 +381,23 @@ def sup_view(q):
     return v
 
 
+def proposals():
+    """What the store proposed for an item in no Griglia: «prop-…» states of the pages, and what the scanner sent."""
+    def r(i, ean, name, sup, grid=True, boxes=1, status="open", kind="", answer=""):
+        return {"id": i, "ean": ean, "name": name, "kind": "off", "reason": "other", "boxes": boxes, "hasPhoto": False, "status": status, "answerKind": kind,
+                "note": ("Da aggiungere in Griglia" if grid else "Da ordinare senza Griglia") + " · fornitore: " + sup, "answer": answer, "addedToList": False,
+                "storeReply": "", "seenAt": iso(NOW) if i in SUP_SEEN else None, "createdAt": iso(NOW - timedelta(hours=1)), "updatedAt": iso(NOW),
+                "handledAt": iso(NOW - timedelta(minutes=5)) if status == "answered" else None, "messages": []}
+    cover = ("8000061065491", "COVER SCOPA MICROFIBRA LISCIA")
+    st = SUP_STATE[0]
+    out = {"prop-sent": [r(61, *cover, "LA BRIANTINA")], "prop-yes": [r(62, *cover, "LA BRIANTINA", status="answered", kind="direct")],
+           "prop-no": [r(63, *cover, "SAIS", status="answered", kind="no", answer="Sais non ha questo articolo in listino.")],
+           "prop-asked": [r(64, "8009629059132", "PIASTRINE ZINCATE 67X40", "MASIDEF", grid=False)]}.get(st, [])
+    return out + [dict(r(70 + k, b["ean"], b["name"], ""), note=b.get("note", ""), boxes=b.get("boxes")) for k, b in enumerate(SUP_ASKED)]
+
+
+SUP_SEEN = set()
+SUP_ASKED = []
 SUP_STATE = [""]
 SUP_POSTED = {}
 SUP_COUNT = [[], []]
@@ -447,7 +469,15 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/scanner/catalog":
             return self.send(catalog())
         if p.startswith("/api/scanner/list"):
-            return self.send(list_view())
+            v = list_view()
+            v["requests"] += proposals()
+            return self.send(v)
+        if p == "/api/scanner/requests" and self.command == "POST":
+            SUP_ASKED.append(json.loads(self.body))
+            return self.send(proposals()[-1])
+        if p.startswith("/api/scanner/requests/"):
+            SUP_SEEN.add(int(p.split("/")[4]))
+            return self.send((proposals() or list_view()["requests"])[0])
         if p == "/api/scanner/history":
             v = list_view()
             return self.send({"lists": [v["previous"]]})
@@ -472,6 +502,12 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/scanner/product":
             if "ean=8003670000015" in self.path:
                 return self.send(other_product())
+            if "ean=8001234567890" in self.path:
+                return self.send({"error": "NOT_FOUND"}, 404)
+            if "ean=8000061065491" in self.path:
+                return self.send(other_product() | {"ean": "8000061065491", "code": "300812", "name": "COVER SCOPA MICROFIBRA LISCIA", "supplier": "LA BRIANTINA S.R.L.", "pack": 12})
+            if "ean=8009629059132" in self.path:
+                return self.send(other_product() | {"ean": "8009629059132", "code": "300901", "name": "PIASTRINE ZINCATE 67X40", "supplier": "MASIDEF S.R.L."})
             return self.send({"salesMonth": TODAY.strftime("%Y-%m"), "sales": product_sales([14, 30, 9, 6, 2], [True, False, False, False, False]),
                               "ean": "8000000000017", "code": "173783", "name": "SVELTO PIATTI LIMONE 1L", "dept": "DETERSIVI", "supplier": "SACAR DISTRIBUZIONE S.A.S.DI CARDUCCI DANIELE, ANDREA & C.", "pack": 12,
                               # purchase price: the platform sends it only to a manager scanner (it says its store in X-Store)
@@ -491,6 +527,8 @@ class H(BaseHTTPRequestHandler):
             if "test" in q:
                 SUP_STATE[0] = q["test"][0]
                 SUP_POSTED.clear()
+                SUP_SEEN.clear()
+                SUP_ASKED.clear()
                 SUP_COUNT[:] = [[], []]
             if self.command == "POST":
                 b = json.loads(self.body or b"{}")
