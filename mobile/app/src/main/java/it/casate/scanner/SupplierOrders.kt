@@ -199,6 +199,13 @@ object SupplierOrders {
     fun euro(v: Double): String = "€" + String.format(java.util.Locale.ITALY, "%,d", v.roundToInt())
     fun total(rows: List<SRow>, eur: Boolean = true): Double = rows.sumOf { if (eur) it.value else it.boxes.toDouble() }
     fun reached(p: SPlan, rows: List<SRow>): Boolean = p.min == null || total(rows, p.min.eur) >= p.min.value - 0.005
+    /** What is missing to the minimum order («€616», «3 colli»); null = reached or no minimum. Below it nothing can be sent (RONALDO, 2026-12-30). */
+    fun missing(p: SPlan, rows: List<SRow>): String? {
+        val m = p.min ?: return null
+        if (reached(p, rows)) return null
+        val v = ceil(m.value - total(rows, m.eur) - 1e-9)
+        return if (m.eur) euro(v) else num(v) + if (v == 1.0) " collo" else " colli"
+    }
     fun minText(m: SMin): String = if (m.eur) euro(m.value) else num(m.value) + if (m.value == 1.0) " collo" else " colli"
 
     /** «Consigliato €686 · minimo ok» / «In lista €34 · minimo €650» and whether it is reached. */

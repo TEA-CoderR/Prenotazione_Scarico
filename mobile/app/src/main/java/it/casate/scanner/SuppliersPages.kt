@@ -19,7 +19,7 @@ import java.util.Locale
  *   sent         where the order is, step by step; it can be changed until the office has ordered
  *   Da contare   the items to count, the same list on every scanner of the store
  *
- * The minimum order is only shown: the store can always send. Nothing here says anything about the other stores.
+ * Below the minimum order a list is kept but cannot be sent (2026-12-30). Nothing here says anything about the other stores.
  */
 
 private const val WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
@@ -373,15 +373,16 @@ private fun MainActivity.supplierFoot(c: SCard, again: () -> Unit): View {
     f.isClickable = true
     f.addView(hair())
     val n = c.rows.size
-    val under = send.isNotEmpty() && !SupplierOrders.reached(p, send)
+    val miss = if (send.isEmpty()) null else SupplierOrders.missing(p, send)
     val txt = when {
         c.state == SState.NONE -> "Hai detto che non serve niente"
         n == 0 -> "Scansiona gli articoli che ti servono"
         c.checked == 0 -> "$n da controllare"
-        c.checked == n -> "$n di $n controllati" + if (under) " · sotto il minimo, invii lo stesso" else ""
+        miss != null -> "${c.checked} di $n controllati · mancano $miss al minimo"
+        c.checked == n -> "$n di $n controllati"
         else -> "${c.checked} di $n controllati · gli altri restano per dopo"
     }
-    f.addView(ui.text(txt, 13f, if (c.checked == n && n > 0) C.GREEN_INK else C.MUTED, ui.bold).oneLine(), ui.lp(top = 10).apply { marginStart = ui.dp(16); marginEnd = ui.dp(16) })
+    f.addView(ui.text(txt, 13f, if (miss != null) C.AMBER_INK else if (c.checked == n && n > 0) C.GREEN_INK else C.MUTED, ui.bold).oneLine(), ui.lp(top = 10).apply { marginStart = ui.dp(16); marginEnd = ui.dp(16) })
     val r = ui.row()
     r.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(10))
     val scan = FrameLayout(this)
@@ -392,6 +393,7 @@ private fun MainActivity.supplierFoot(c: SCard, again: () -> Unit): View {
     r.addView(scan, ui.fixed(56, 54))
     val main = when {
         send.isNotEmpty() && sentBefore && c.state != SState.REFUSED && !SupplierOrders.changed(c.rows, c.list?.sent.orEmpty()) -> actButton("Già inviato", Icons.CHECK, line = true) { slide = 1; showSupplierState(p.key) }
+        miss != null -> actButton("Invia · $boxes ${colli(boxes)}", Icons.SEND, enabled = false) { leaveFields(); belowMinimum(p, miss) }
         send.isNotEmpty() -> actButton((if (sentBefore) "Invia modifiche · " else "Invia · ") + "$boxes ${colli(boxes)}", Icons.SEND) { leaveFields(); confirmSupplier(c) }
         c.state == SState.NONE -> actButton("Fatto") { supHome() }
         else -> actButton("Non serve niente", line = true) { leaveFields(); confirmNothing(c, again) }
@@ -418,14 +420,19 @@ private fun MainActivity.numbersOf(l: List<Pair<SItem?, Int>>): View {
     return threeNumbers(listOf("${l.count { it.second > 0 }}" to if (l.count { it.second > 0 } == 1) "articolo" else "articoli", "$b" to colli(b), SupplierOrders.euro(l.sumOf { (it.first?.price ?: 0.0) * it.second }) to "valore"))
 }
 
+/** Why «Invia» does nothing yet. The list stays as it is. */
+private fun MainActivity.belowMinimum(p: SPlan, miss: String) {
+    ui.notice("Mancano $miss al minimo", "Il minimo di ${Orders.name(p.name)} è ${SupplierOrders.minText(p.min!!)}.\nControlla altri articoli o aggiungine: la lista resta salvata.")
+}
+
 internal fun MainActivity.confirmSupplier(c: SCard) {
     val send = SupplierOrders.toSend(c.rows)
+    SupplierOrders.missing(c.plan, send)?.let { return belowMinimum(c.plan, it) }
     val left = c.rows.size - c.checked
     val s = Sheet(ui, "Inviare all'ufficio acquisti?")
     val box = block(18)
     box.addView(numbersOf(send.map { it.item to it.boxes }))
     s.body.addView(box)
-    if (c.plan.min != null && !SupplierOrders.reached(c.plan, send)) s.body.addView(ui.text("Sotto il minimo di ${SupplierOrders.minText(c.plan.min)}: puoi inviare lo stesso.", 15f, C.AMBER_INK, ui.medium), ui.lp(top = 12))
     if (left > 0) s.body.addView(ui.text(if (left == 1) "1 articolo non controllato resta per dopo." else "$left articoli non controllati restano per dopo.", 15f, C.MUTED), ui.lp(top = 8))
     s.buttons("Invia", C.BLUE, Icons.SEND) {
         s.close()

@@ -200,7 +200,8 @@ start --es page supday --es open pick; shot 14b-fornitori-cambia-giorno 5
 start --es page supday --es open all;  shot 14c-fornitori-tutti 5
 start --es page supplier;   shot 14d-fornitore 5
 start --es page supplier --es state draft; shot 14e-fornitore-in-corso 5
-start --es page supplier --es state draft --es open confirm; shot 14f-fornitore-invia 5
+start --es page supplier --es state full --es open confirm; shot 14f-fornitore-invia 5
+start --es page supplier --es state draft --es open confirm; shot 14f2-fornitore-sotto-minimo 5
 start --es page supplier --es open nothing; shot 14g-fornitore-non-serve 5
 start --es page supplier --es open best;  shot 14h-fornitore-piu-venduti 5
 start --es page supplier --es open every; shot 14i-fornitore-tutti 5
@@ -211,7 +212,7 @@ start --es page supplier --es state waiting;  shot 14m-stato-minimo 5
 start --es page supplier --es state refused;  shot 14n-stato-non-ordinato 5
 start --es page supplier --es state ordered;  shot 14o-stato-ordinato 5
 start --es page supplier --es state bms;      shot 14p-stato-bms 5
-start --es page supplier --es state all --es open offline; shot 14q-stato-senza-rete 5
+start --es page supplier --es state full --es open offline; shot 14q-stato-senza-rete 5
 start --es page tocount;    shot 14r-da-contare 5
 start --es page history;    shot 15-ordini-passati
 start --es page volantino;  shot 16-volantino

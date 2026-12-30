@@ -72,7 +72,7 @@ object Guide {
         Page("guide_sup_lista", "Controlla e invia", listOf(
             "Gli articoli consigliati: tocca il cerchio se va bene, tocca la riga per cambiare i colli.",
             "Manca qualcosa? Scansiona l'articolo o cercalo.",
-            "«Invia»: parte solo quello controllato, il resto resta per dopo. Sotto il minimo puoi inviare lo stesso.")),
+            "«Invia»: parte solo quello controllato, il resto resta per dopo. Sotto il minimo del fornitore non si può inviare: la lista resta salvata.")),
         Page("guide_sup_contare", "Da contare", listOf(
             "La giacenza non torna? Metti l'articolo qui e contalo quando vuoi: non blocca l'ordine.",
             "La lista è la stessa su tutti gli scanner del negozio.")))

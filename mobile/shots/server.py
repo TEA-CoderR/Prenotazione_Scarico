@@ -355,6 +355,8 @@ def sup_view(q):
         v["lists"].append(l(8, "LABRIANTINA", "draft", ln[:2] + [sup_line("8001001000009", "RUNNER ORO 30 CM X 5 M", 1, True, "Più spazio a scaffale")]))
     elif st == "all":
         v["lists"].append(l(8, "LABRIANTINA", "draft", ln))
+    elif st == "full":   # over the minimum order
+        v["lists"].append(l(8, "LABRIANTINA", "draft", [dict(x, boxes=10) for x in ln]))
     elif st:
         office = {"ordered": {"by": "Ufficio", "lines": {"8001001000002": {"boxes": 3, "note": "Solo 3 disponibili"}}}, "bms": {"by": "Ufficio", "via": "bms"},
                   "waiting": {"by": "Ufficio", "missing": "€180"}, "refused": {"by": "Ufficio", "reason": "Il fornitore è chiuso fino al 7 gennaio"}}.get(st)
@@ -367,7 +369,7 @@ def sup_view(q):
         x["lines"] = [y for y in x["lines"] if y["ean"] not in o["lines"]] + [sup_line(y["ean"], y["name"], y["boxes"], y["ok"], y.get("reason")) for y in o["lines"].values() if not y.get("remove")]
         if o["action"]:
             x.update({"status": "sent" if o["action"] == "send" else "none", "sentAt": iso(NOW), "sentBy": "TC22 S.FILIPPO",
-                      "sent": [sup_line(y["ean"], y["name"], y["boxes"]) for y in o["sent"]] if o["action"] == "send" else []})
+                      "sent": o["sent"] if o["action"] == "send" else []})
     v["toCount"] = [y for y in v["toCount"] + SUP_COUNT[0] if y["ean"] not in SUP_COUNT[1]]
     if q.get("have", [""])[0] != v["planAt"]:
         v["plan"] = sup_plan()
@@ -496,12 +498,13 @@ class H(BaseHTTPRequestHandler):
                     SUP_COUNT[0] += [{"ean": x["ean"], "name": x["name"], "by": "TC22", "at": iso(NOW)} for x in b["add"]]
                     SUP_COUNT[1] += b["remove"]
                 else:
-                    o = SUP_POSTED.setdefault(b["supplier"], {"lines": {}, "action": None})
+                    o = SUP_POSTED.setdefault(b["supplier"], {"lines": {}, "action": None, "sent": []})
                     for x in b["lines"]:
                         o["lines"][x["ean"]] = x
                     if b.get("action"):
                         o["action"] = b["action"]
-                        o["sent"] = [x for x in o["lines"].values() if x["ok"] and x["boxes"] > 0]
+                        x = next((y for y in sup_view({})["lists"] if y["supplier"] == b["supplier"]), {"lines": []})
+                        o["sent"] = [dict(y) for y in x["lines"] if y["ok"] and y["boxes"] > 0]
                 q = {"have": [b.get("have", "")]}
             return self.send(sup_view(q))
         if p == "/api/scanner/arrivals/calendar":
