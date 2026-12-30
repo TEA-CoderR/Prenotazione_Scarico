@@ -94,8 +94,11 @@ internal const val NAV_RAISE = 18      // 2026-12-10: smaller scan button (64 �
 internal fun MainActivity.bottomNav(): View {
     val wrap = FrameLayout(this)
     val bg = ui.col()
-    bg.addView(View(this).apply { setBackgroundColor(C.LINE) }, ui.lp(h = ui.dp(1)))
-    bg.addView(View(this).apply { setBackgroundColor(C.CARD) }, ui.lp(h = 0, weight = 1f))
+    // 2026-12-26 «原生设计感»: the bar in navy with round top corners, the chosen tab lit up
+    bg.background = android.graphics.drawable.GradientDrawable().apply {
+        setColor(C.NAVY); val r = ui.dpf(22f); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+    }
+    // no elevation here: it would draw the bar over its own tabs (only the scan button is raised)
     bg.isClickable = true      // the bar itself takes the touches (not the page under it)
     wrap.addView(bg, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(NAV_BAR), Gravity.BOTTOM))
     val bar = ui.row(Gravity.TOP)
@@ -104,15 +107,16 @@ internal fun MainActivity.bottomNav(): View {
         val c = ui.col()
         c.gravity = Gravity.CENTER_HORIZONTAL
         val pill = FrameLayout(this)
-        if (on) pill.background = ui.bg(C.BLUE_SOFT, 999)
-        pill.addView(ui.icon(icon, if (on) C.BLUE_INK else C.MUTED, 22, 2f), FrameLayout.LayoutParams(ui.dp(22), ui.dp(22), Gravity.CENTER))
+        if (on) pill.background = ui.bg(0x2EFFFFFF, 999)
+        pill.addView(ui.icon(icon, if (on) Color.WHITE else C.ON_NAVY_MUTED, 22, 2f), FrameLayout.LayoutParams(ui.dp(22), ui.dp(22), Gravity.CENTER))
         if (badge > 0) pill.addView(ui.text("$badge", 10f, Color.WHITE, ui.bold).apply {
             gravity = Gravity.CENTER; background = ui.bg(0xFFE5484D.toInt(), 999); setPadding(ui.dp(4), 0, ui.dp(4), 0); minWidth = ui.dp(16)
         }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, ui.dp(16), Gravity.TOP or Gravity.END).apply { marginEnd = ui.dp(10) })
         c.addView(pill, LinearLayout.LayoutParams(ui.dp(56), ui.dp(30)))
-        c.addView(ui.text(label, 11f, if (on) C.INK else C.MUTED, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 4))
+        if (on && tabChanged) Motion.pop(pill, 0)
+        c.addView(ui.text(label, 11f, if (on) Color.WHITE else C.ON_NAVY_MUTED, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 4))
         c.contentDescription = label
-        ui.tap(c, 16) { onClick() }
+        ui.tap(c, 16, onDark = true) { onClick() }
         return c
     }
     // Oggi · Acquisti · [Scansiona] · Ordini · Ufficio: the same words as the desktop program («采购», «订单»), 2026-12-10
@@ -122,7 +126,7 @@ internal fun MainActivity.bottomNav(): View {
     // under the raised button: only its label
     val mid = ui.col()
     mid.gravity = Gravity.CENTER_HORIZONTAL
-    mid.addView(ui.text("Scansiona", 11f, C.MUTED, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 30 + 4))     // same line as the other labels
+    mid.addView(ui.text("Scansiona", 11f, C.ON_NAVY_MUTED, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 30 + 4))     // same line as the other labels
     bar.addView(item(Icons.HOME, "Oggi", tab == MainActivity.Tab.HOME, 0) { go(MainActivity.Tab.HOME) }, ui.lp(w = 0, weight = 1f))
     if (isBms) {
         // the BMS warehouse (2026-12-11): Oggi · [Scansiona] · Negozi
@@ -138,8 +142,8 @@ internal fun MainActivity.bottomNav(): View {
     wrap.addView(bar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ui.dp(NAV_BAR - 1), Gravity.BOTTOM))
     // the yellow key scans everywhere (each module its own result); the button opens the scan page
     val b = FrameLayout(this)
-    b.background = ui.bg(C.BLUE, 18)
-    b.elevation = ui.dpf(8f)
+    b.background = ui.bg(C.BLUE, 18, C.NAVY, 3)
+    b.elevation = ui.dpf(14f)
     b.addView(ui.icon(Icons.SCAN, Color.WHITE, 26, 2.2f), FrameLayout.LayoutParams(ui.dp(26), ui.dp(26), Gravity.CENTER))
     b.contentDescription = "Scansiona"
     ui.tap(b, 22, true) { if (isBms) { DataWedge.softScan(this); toast("Punta lo scanner sul codice a barre") } else showScanPage() }

@@ -234,8 +234,10 @@ class Counter(private val ui: Ui, start: Int, private val min: Int, private val 
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         val again = object : Runnable { override fun run() { put(value + d); k.haptic(); main.postDelayed(this, 90) } }
         k.setOnLongClickListener { main.post(again); true }
-        k.setOnTouchListener { _, e -> if (e.actionMasked == android.view.MotionEvent.ACTION_UP || e.actionMasked == android.view.MotionEvent.ACTION_CANCEL) main.removeCallbacks(again); false }
-        return ui.tap(k, 18) { k.haptic(); put(value + d) }
+        ui.tap(k, 18) { k.haptic(); put(value + d) }
+        // after ui.tap (which sets the press motion): stop counting on release, and keep the motion
+        k.setOnTouchListener { v, e -> Motion.touch(v, e); if (e.actionMasked == android.view.MotionEvent.ACTION_UP || e.actionMasked == android.view.MotionEvent.ACTION_CANCEL) main.removeCallbacks(again); false }
+        return k
     }
 }
 

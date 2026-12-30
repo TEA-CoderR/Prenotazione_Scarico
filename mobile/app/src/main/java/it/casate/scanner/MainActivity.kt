@@ -46,7 +46,10 @@ class MainActivity : Activity() {
     internal lateinit var ui: Ui
     internal var catalog: Catalog? = null
     internal lateinit var list: StoreList
-    internal val io = Executors.newSingleThreadExecutor()
+    // one background thread; work handed to it after the page is gone (a redraw posted just before onDestroy) is dropped
+    // instead of closing the app (2026-12-26: RejectedExecutionException from loadArrivals on the screenshots)
+    internal val io = java.util.concurrent.ThreadPoolExecutor(1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+        java.util.concurrent.LinkedBlockingQueue(), java.util.concurrent.ThreadPoolExecutor.DiscardPolicy())
     internal val main = Handler(Looper.getMainLooper())
     private var tones: ToneGenerator? = null
 
@@ -401,6 +404,7 @@ class MainActivity : Activity() {
     /** Redraws the current tab (cheap: the screens are small). */
     internal fun render() {
         if (!api.paired) return
+        val wasFull = fullScreen
         fullScreen = false
         Guide.open = false
         pageBack = null
@@ -420,6 +424,8 @@ class MainActivity : Activity() {
         }
         // the BMS warehouse has its own app: the orders to split among the stores (BmsScreen.kt)
         if (isBms && tab != Tab.HOME && tab != Tab.STORES) tab = Tab.HOME
+        val shown = if (isBms) "bms$tab" else "$tab"
+        tabChanged = shown != lastShown
         val content = if (isBms) (if (tab == Tab.STORES) bmsStoresTab() else bmsHome()) else when (tab) {
             Tab.HOME, Tab.STORES -> homeTab()
             Tab.ORDERS -> ordersTab()
@@ -447,6 +453,9 @@ class MainActivity : Activity() {
         page.removeAllViews()
         page.addView(col)
         restoreScrolls(col)
+        // back from a page: slides in from the left; another tab: rises (a redraw of the same tab stays still)
+        if (wasFull) Motion.enter(col, forward = false) else if (tabChanged) { Motion.rise(col); Motion.stagger(col) }
+        lastShown = shown
         afterRender?.invoke()
         afterRender = null
         main.post { focusSink() }
@@ -454,6 +463,9 @@ class MainActivity : Activity() {
     }
 
     internal var afterRender: (() -> Unit)? = null
+    private var lastShown = ""
+    /** This redraw shows another tab (the bar's lit tab pops, ModulesScreen.bottomNav). */
+    internal var tabChanged = false
 
     // ---- the keyboard is up: the bottom bar and the raised scan button go away (2026-12-10, the store: with the
     // keyboard, the bar and the button the list had a few lines left). The page takes their room back.
@@ -496,6 +508,8 @@ class MainActivity : Activity() {
         navParts = null
         page.removeAllViews()
         page.addView(v)
+        Motion.enter(v)
+        Motion.stagger(v)
     }
 
     internal fun statusBar(dark: Boolean) {
@@ -544,7 +558,7 @@ class MainActivity : Activity() {
         val t = ui.row()
         if (onBack != null) t.addView(roundBack { onBack() }, ui.fixed(40, 40))
         val tc = ui.col()
-        tc.addView(ui.text(title, 22f, C.INK, ui.bold).apply { letterSpacing = -0.01f }.oneLine())
+        tc.addView(ui.text(title, 24f, C.INK, ui.bold).apply { letterSpacing = -0.02f }.oneLine())
         val fg = when (subColor) { C.YELLOW -> C.AMBER_INK; C.ON_NAVY_MUTED, C.ON_NAVY -> C.MUTED; else -> subColor }
         if (!sub.isNullOrEmpty()) tc.addView(ui.text(sub, 13f, fg, ui.medium).oneLine(), ui.lp(top = 1))
         t.addView(tc, ui.lp(w = 0, weight = 1f, start = if (onBack != null) 12 else 2))
