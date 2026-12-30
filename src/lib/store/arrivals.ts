@@ -578,7 +578,8 @@ const receiptSchema = z
 /**
  * The store says what arrived. full = every line as ordered; partial = the counts by line (a line not sent
  * counts as ordered); refused = nothing taken, with a reason. The result is recomputed from the counts:
- * «full» with a short line becomes partial, «partial» with every line complete becomes full.
+ * «full» with a short line becomes partial, «partial» with every line complete becomes full. «Partial» with only a note
+ * (no counts: the scanner writes «Cosa manca?») stays partial and the order stays open (2026-12-29).
  */
 export async function addReceipt(db: Db, who: ArrivalActor, code: number, orderId: number, raw: unknown, now = new Date()) {
   const actor = await actorOf(db, who, code);
@@ -621,7 +622,8 @@ export async function addReceipt(db: Db, who: ArrivalActor, code: number, orderI
   }));
   const short = lines.some((l) => l.got < l.ordered);
   // An order without lines (added by the store) keeps what the store chose.
-  const result: ReceiptResult = refused ? "refused" : !o.lines.length ? v.result : short ? "partial" : "full";
+  // «Partial» without counts was accepted for its note (above): the lines can't say it, the store did.
+  const result: ReceiptResult = refused ? "refused" : !o.lines.length ? v.result : short || (v.result === "partial" && !v.lines.length) ? "partial" : "full";
 
   const status: StoreOrderStatus = result === "full" ? "arrived" : result === "partial" ? "partial" : "stuck";
   try {
