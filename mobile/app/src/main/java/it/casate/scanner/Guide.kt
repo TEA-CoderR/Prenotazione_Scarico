@@ -70,7 +70,7 @@ object Guide {
             "In «Acquisti»: i fornitori da ordinare oggi, quelli rimasti dai giorni prima e quelli già inviati.",
             "«Cambia giorno» per gli altri giorni o per vederli tutti.")),
         Page("guide_sup_lista", "Controlla e invia", listOf(
-            "Gli articoli consigliati sono già in lista. − e + cambiano i colli; a 0 l'articolo è fuori dalla lista.",
+            "In «Lista»: gli articoli consigliati, già pronti, e quelli che aggiungi tu. − e + cambiano i colli; a 0 l'articolo è fuori dalla lista.",
             "In alto quelli con la giacenza da verificare, a 0: guarda lo scaffale e, se serve, premi +.",
             "Manca qualcosa? Scansiona l'articolo o cercalo.",
             "«Invia»: parte tutto quello che non è a 0. Sotto il minimo del fornitore non si può inviare: la lista resta salvata.")),

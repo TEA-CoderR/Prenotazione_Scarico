@@ -1,6 +1,11 @@
 package it.casate.scanner
 
 import android.graphics.Color
+import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -15,7 +20,7 @@ import java.util.Locale
  * «Fornitori settimanali» and «Da contare» (2026-12-29, the user's design «扫码枪新界面», boards Altri*):
  *
  *   the day      suppliers of the day, what is left from the days before on top; one button changes the day
- *   a supplier   Consigliati · Più venduti · Tutti; the tick = in the list (what is suggested is ticked, what may have a wrong
+ *   a supplier   Lista (what is suggested and what the store added) · Più venduti · Tutti; the tick = in the list (what is suggested is ticked, what may have a wrong
  *                stock is on top without tick), a tap or a scan opens the item card (ItemSheet)
  *   sent         where the order is, step by step; it can be changed until the office has ordered
  *   Da contare   the items to count, the same list on every scanner of the store
@@ -273,8 +278,15 @@ internal fun MainActivity.showSupplier(key: String) {
         foot.removeAllViews()
         foot.addView(supplierFoot(x, again))
     }
+    // «Lista n» = what is really in the order, like the line over the button (the store's own additions are in it too)
+    val tabs = FrameLayout(this)
+    val tabsOf = { x: SCard ->
+        tabs.removeAllViews()
+        tabs.addView(lineTabs(listOf("Lista ${x.inList}", "Più venduti", "Tutti"), supplierSeg) { leaveFields(); supplierSeg = it; again() })
+    }
+    tabsOf(c)
     // − / + changes its own row, the total and the button; the rest of the page stays where it is
-    val changed: () -> Unit = { supCard(key)?.let(total) }
+    val changed: () -> Unit = { supCard(key)?.let { total(it); tabsOf(it) } }
     total(c)
     above += top
     // it stays a few seconds: the page is drawn again as soon as the server has the change
@@ -290,7 +302,6 @@ internal fun MainActivity.showSupplier(key: String) {
         main.postDelayed({ b.visibility = View.GONE }, (at + 4000 - System.currentTimeMillis()).coerceAtLeast(0))
         b
     }
-    val tabs = lineTabs(listOf("Consigliati ${rows.size}", "Più venduti", "Tutti"), supplierSeg) { leaveFields(); supplierSeg = it; again() }
     val open = { i: SItem -> leaveFields(); openSupplierItem(key, i.ean, i.ean) { showSupplier(key) } }
     val find = FindPage(this, "Cerca articolo o codice", page0, above, listOf(tabs), 24) { q ->
         fun card(l: List<SItem>, note: (SRow) -> Pair<String, Boolean> = SupplierOrders::stockNote): List<PageRow> =
@@ -376,8 +387,15 @@ private fun MainActivity.supplierRow(key: String, first: SRow, note: (SRow) -> P
     }
     fun paint() {
         val (s, red) = note(r)
-        said.text = s.replace("vendi ", "vendi\u00a0").replace("/mese", "/\u2060mese")
-        said.setTextColor(if (red) C.RED_INK else if (s.startsWith("Novità")) C.BLUE_INK else C.MUTED)
+        val line = s.replace("vendi ", "vendi\u00a0").replace("/mese", "/\u2060mese")
+        val marks = SupplierOrders.marks(line)
+        said.text = SpannableString(line).apply {
+            for ((from, to, zero) in marks) {
+                setSpan(StyleSpan(Typeface.BOLD), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(ForegroundColorSpan(if (zero) C.RED_INK else C.INK), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        said.setTextColor(if (red && marks.isEmpty()) C.RED_INK else if (s.startsWith("Novità")) C.BLUE_INK else C.MUTED)
         name.setTextColor(if (r.removed) C.MUTED else C.INK)
         small()
     }
@@ -494,7 +512,7 @@ private fun MainActivity.belowMinimum(c: SCard, miss: String) {
     s.body.addView(ui.text("Il minimo di ${Orders.name(p.name)} è ${SupplierOrders.minText(p.min!!)}: sotto non si può inviare.", 16f, C.INK))
     s.body.addView(if (look.isEmpty()) ui.text("La lista resta salvata.", 15f, C.MUTED)
         else ui.text("Hai ancora ${SupplierOrders.articles(look.size)} da guardare, in tutto ${SupplierOrders.euro(SupplierOrders.total(look))}.", 15f, C.AMBER_INK, ui.medium), ui.lp(top = 8))
-    // what is still to look at is on top of «Consigliati»; with nothing left, what sells most
+    // what is still to look at is on top of «Lista»; with nothing left, what sells most
     s.buttons(if (look.isEmpty()) "Aggiungi articoli" else if (look.size == 1) "Guarda l'articolo" else "Guarda i ${look.size} articoli", C.BLUE, cancel = "Chiudi") {
         s.close()
         supplierSeg = if (look.isEmpty()) 1 else 0

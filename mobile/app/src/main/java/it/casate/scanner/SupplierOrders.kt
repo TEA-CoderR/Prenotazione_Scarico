@@ -255,6 +255,12 @@ object SupplierOrders {
         val month = (i.daily * 30).let { if (it > 0 && it < 1) "<1" else "${it.roundToInt()}" }
         return if (r.removed) "Tolto" to false else (if (i.stock < 0) "A sistema ${num(i.stock)} · vendi $month/mese" else "Hai ${num(i.stock)} · vendi $month/mese") to (i.stock < 0)
     }
+    /** The numbers of such a line that stand out: from, to, true = red (the stock is 0 or below). The words stay grey. */
+    fun marks(s: String): List<Triple<Int, Int, Boolean>> = if (" · " !in s) emptyList() else
+        Regex("(Hai|A sistema|vendi|in arrivo)[ \u00a0](<?-?[\\d.,]+)").findAll(s).map { m ->
+            val g = m.groups[2]!!.range
+            Triple(g.first, g.last + 1, m.groupValues[1] == "A sistema" || m.groupValues[1] == "Hai" && m.groupValues[2] == "0")
+        }.toList()
     private fun noteOf(r: SRow, today: LocalDate, month: String): Pair<String, Boolean> {
         val i = r.item
         return when {

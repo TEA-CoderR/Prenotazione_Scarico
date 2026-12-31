@@ -146,6 +146,15 @@ class SupplierOrdersTest {
         assertEquals(listOf(false, true, false, true, false), listOf(1 to 2, 2 to 3, 3 to 4, 3 to 6, 6 to 5).map { (a, b) -> SupplierOrders.askBig(i, a, b) })
     }
 
+    @Test fun theNumbersOfARowStandOut() {
+        fun m(s: String) = SupplierOrders.marks(s).map { (a, b, red) -> s.substring(a, b) to red }
+        assertEquals(listOf("0" to true, "42" to false), m("Hai 0 · vendi 42/mese"))
+        assertEquals(listOf("4" to false, "<1" to false), m("Hai 4 · vendi\u00a0<1/\u2060mese"))
+        assertEquals(listOf("-4" to true, "96" to false), m("A sistema -4 · vendi 96/mese"))
+        assertEquals(listOf("3" to false, "24" to false), m("Hai 3 · in arrivo 24 pz"))
+        assertEquals(emptyList<Any>(), m("A sistema -31") + m("Tolto") + m("Fermo dal 15/09"))
+    }
+
     @Test fun notWantedIsNotSent() {
         val r = SupplierOrders.rows(alfa, mapOf("1" to SLine("1", "", 0, false), "2" to SLine("2", "", 4, true)), none)
         assertEquals(3, r.size)
