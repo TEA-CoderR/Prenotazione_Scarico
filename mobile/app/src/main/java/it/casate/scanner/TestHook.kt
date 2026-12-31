@@ -280,7 +280,7 @@ private fun MainActivity.testNote(o: AOrder, open: String?) {
         "donepart" -> return showRegistered(o, Orders.Receipt("partial", true, "1842", few, who, "3 colli di piatti piani", "", "", ""))
         "donerefused" -> return showRegistered(o, Orders.Receipt("refused", true, "1842", 0, who, "", "damaged", "Bancale rovesciato", ""))
     }
-    showReceive(o) { showReceiveList() }
+    showReceive(o, camera = false) { showReceiveList() }
     val t = testReceive ?: return
     when (open) {
         null -> {}

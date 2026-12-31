@@ -129,7 +129,7 @@ internal fun MainActivity.showReceiveWeek(move: Int = 0) {
                 weekCard(w, { today = it }) { o, done ->
                     slide = 1
                     val b = { slide = -1; showReceive() }
-                    if (done) showOrder(o, b) else showReceive(o, b)
+                    if (done) showOrder(o, b) else showReceive(o, back = b)
                 }.also { card = it }
             },
             if (w.noDay > 0) PageRow(16) { weekRest("Senza data", w.noDay, false) { toList() } } else null)
@@ -387,7 +387,7 @@ internal fun MainActivity.showNewOrder(next: Next, pick: Boolean = false, back: 
                 putOrder(o)
                 arrivalsAt = 0
                 slide = 1
-                if (next == Next.BOOK) showBook(o, back) else showReceive(o, back)
+                if (next == Next.BOOK) showBook(o, back) else showReceive(o, back = back)
             }
         }
     }

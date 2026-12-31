@@ -11,7 +11,7 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
- * «Altri fornitori» (2026-12-29): the suppliers the store orders from itself, one list each, by the day of the week.
+ * «Fornitori settimanali» (2026-12-29, until 2026-12-31 «Altri fornitori»): the suppliers the store orders from itself, one list each, by the day of the week.
  * The office's program publishes what it suggests every morning ([SPlan]); the store checks the items, sends the checked
  * ones, the office answers. All the scanners of a store share the same lists. Pure Kotlin (no Android) for the tests.
  */
@@ -58,6 +58,8 @@ data class SRow(val item: SItem, val boxes: Int, val sugg: Int, val line: SLine?
     val inList get() = ok && boxes > 0
     /** Still to look at: neither ticked nor taken out. */
     val toLook get() = doubt && line == null
+    /** Suggested, taken out by the store. */
+    val removed get() = sugg > 0 && line != null && !inList
     /** put in by the store, not suggested */
     val added get() = sugg <= 0 && line != null && line.boxes > 0
     val stock get() = counted?.toDouble() ?: item.stock
@@ -196,10 +198,21 @@ object SupplierOrders {
         return v.lists.none { it.supplier == p.key && it.status == "ordered" && fresh(it.sentAt, p.day, today) }
     }
 
-    /** The line to keep for a tick (null = as the program says, nothing to keep). */
-    fun tick(r: SRow, on: Boolean): SLine? {
-        val n = if (on && r.boxes <= 0) maxOf(1, r.sugg) else r.boxes
-        return if (on == r.preset && n == r.sugg && r.line?.reason == null) null else SLine(r.item.ean, r.item.name, n, on, r.line?.reason)
+    /** The line to keep once the store sets [n] boxes on a row; null = as the program says (or taken out of what it never suggested). */
+    fun set(r: SRow, n: Int): SLine? = when {
+        n <= 0 -> if (r.sugg > 0 && r.preset) SLine(r.item.ean, r.item.name, r.sugg, false, r.line?.reason) else null
+        r.preset && n == r.sugg && r.line?.reason == null -> null
+        else -> SLine(r.item.ean, r.item.name, minOf(n, MAX), true, r.line?.reason)
+    }
+    /** − / + of a row: the first + puts in what is suggested (at least one box), then one box at a time. */
+    fun step(r: SRow, now: Int, d: Int): Int = if (now <= 0 && d > 0) maxOf(1, r.sugg) else (now + d).coerceIn(0, MAX)
+    /** A line of [BIG_LINE] or more is asked about when it gets there, and again when it doubles. */
+    fun askBig(i: SItem, before: Int, now: Int): Boolean = now > before && i.price * now >= BIG_LINE && (i.price * before < BIG_LINE || now >= before * 2)
+    /** The small text under − n +: the box size, from two boxes on how many pieces they are. */
+    fun under(i: SItem, n: Int): String = when {
+        i.pack <= 1 -> if (n == 1) "collo" else "colli"
+        n > 1 -> "$n × ${num(i.pack)} = ${String.format(java.util.Locale.ITALY, "%,d", (n * i.pack).roundToInt())} pz"
+        else -> Arrivals.packText(i.pack)
     }
 
     /** Before sending: the items ticked by themselves are written down, the server sends only what is written. */
@@ -221,12 +234,12 @@ object SupplierOrders {
         val by = rows.sortedByDescending { it.item.sold90 }.groupBy { kind(it) }
         val first = by.keys.minOrNull()
         return listOf("Giacenza sotto zero", "Non si vende da tempo", "Aggiunti dal negozio", "Finiti", "Quasi finiti")
-            .mapIndexedNotNull { k, t -> by[k]?.let { l -> SGroup(t, k == 0, l, if (k == first && l.any { it.doubt }) "Guarda lo scaffale: se serve, metti la spunta" else "") } }
+            .mapIndexedNotNull { k, t -> by[k]?.let { l -> SGroup(t, k == 0, l, if (k == first && l.any { it.doubt }) "Guarda lo scaffale: se serve, premi +" else "") } }
     }
 
     /** «Tutti»: the new items the store never sold on top, then the rest by name. */
     fun news(p: SPlan): List<SItem> = p.items.filter { it.newSince != null && it.sold90 <= 0 && it.lastDays == null }.sortedWith(compareByDescending<SItem> { it.newSince }.thenBy { it.name })
-    fun since(i: SItem): String = "Novità" + (i.newSince?.takeIf { it.length == 10 }?.let { " · in Griglia dal ${it.substring(8, 10)}/${it.substring(5, 7)}" } ?: "")
+    fun since(i: SItem): String = "Novità" + (i.newSince?.takeIf { it.length == 10 }?.let { " dal ${it.substring(8, 10)}/${it.substring(5, 7)}" } ?: "")
     /** The band of a scanned new item: whose it is and since when it is in the Griglia. */
     fun newBand(s: SPlan, i: SItem): String = Orders.name(s.name) + " · novità" + (i.newSince?.takeIf { it.length == 10 }?.let { " dal ${it.substring(8, 10)}/${it.substring(5, 7)}" } ?: "")
 
@@ -234,15 +247,19 @@ object SupplierOrders {
     fun note(r: SRow, today: LocalDate): Pair<String, Boolean> {
         val i = r.item
         val month = (i.daily * 30).let { if (it > 0 && it < 1) "<1" else "${it.roundToInt()}" }
-        val base = noteOf(r, today, month)
-        return if (r.inList || r.sugg <= 0) base
-            else ((if (r.toLook) base.first.removeSuffix(" pz") else if (r.line != null) "Tolto" else base.first) + " · consigliato ${r.sugg}") to (r.toLook && base.second)
+        return if (r.removed) "Tolto" to false else noteOf(r, today, month)
+    }
+    /** The same line in «Più venduti», «Tutti» and the search: what the store has and sells. */
+    fun stockNote(r: SRow): Pair<String, Boolean> {
+        val i = r.item
+        val month = (i.daily * 30).let { if (it > 0 && it < 1) "<1" else "${it.roundToInt()}" }
+        return if (r.removed) "Tolto" to false else (if (i.stock < 0) "A sistema ${num(i.stock)} · vendi $month/mese" else "Hai ${num(i.stock)} · vendi $month/mese") to (i.stock < 0)
     }
     private fun noteOf(r: SRow, today: LocalDate, month: String): Pair<String, Boolean> {
         val i = r.item
         return when {
             r.counted != null -> "Contati ${r.counted}, sistema ${num(i.stock)}" to (i.stock < 0)
-            i.stock < 0 -> "A sistema ${num(i.stock)} pz" to true
+            i.stock < 0 -> "A sistema ${num(i.stock)}" to true
             still(i) -> today.minusDays(i.lastDays!!.toLong()).let { "Fermo dal %02d/%02d".format(it.dayOfMonth, it.monthValue) } to false
             i.transit > 0 -> "Hai ${num(i.stock)} · in arrivo ${num(i.transit)} pz" to false
             else -> "Hai ${num(i.stock)} · vendi $month/mese" to false
@@ -329,7 +346,7 @@ object SupplierOrders {
         fun by(l: List<SCard>) = if (day == 0) l.sortedWith(compareBy<SCard> { it.plan.day }.then(money)) else l.sortedWith(money)
         return (left.groupBy { it.plan.day }.toSortedMap().map { (d, l) -> SSection("Rimasti da ${DAYS[d - 1].lowercase()}", by(l)) } +
             SSection("Da ordinare", by(mine.filter { !it.done && it.toDo })) + SSection("Inviati", by(mine.filter { it.done })) +
-            SSection("Altri fornitori", mine.filter { !it.done && !it.toDo }.sortedWith(compareBy({ if (day == 0) it.plan.day else 0 }, { it.plan.name })))).filter { it.cards.isNotEmpty() }
+            SSection("Gli altri", mine.filter { !it.done && !it.toDo }.sortedWith(compareBy({ if (day == 0) it.plan.day else 0 }, { it.plan.name })))).filter { it.cards.isNotEmpty() }
     }
 
     /** Suppliers still to do today (with what is left from the days before): the number on Oggi. */

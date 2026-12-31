@@ -33,7 +33,7 @@ private val MATCH = FrameLayout.LayoutParams.MATCH_PARENT
 /** One photo of the note and what the scanner read on it. */
 private class NotePage(val jpeg: ByteArray, val read: BollaRead) { val picture by lazy { BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, BitmapFactory.Options().apply { inSampleSize = 2 }) } }
 
-internal fun MainActivity.showReceive(o: AOrder, back: () -> Unit) {
+internal fun MainActivity.showReceive(o: AOrder, camera: Boolean = true, back: () -> Unit) {
     val av = arrivals
     val key = UUID.randomUUID().toString()          // the same delivery sent twice is registered once
     val pages = mutableListOf<NotePage>()
@@ -277,6 +277,8 @@ internal fun MainActivity.showReceive(o: AOrder, back: () -> Unit) {
     paintPhoto(); paint()
     testReceive = TestReceive({ sharp -> check(Ocr.testNote(sharp)) }, { n, c, w -> num.setText(n); colli.put(c); who = w; whoBox.set(w); paint() }, { ask() }, { whoBox.open() }, { k -> kinds.pick(k); if (k == 1) lack.setText("3 colli di piatti piani"); if (k == 2) { reason = "damaged"; whyBox.set(Orders.reason(reason).orEmpty()) } })
     open()
+    // the first thing to do here is the photo: the camera opens by itself, once (2026-12-31, the user)
+    if (camera) main.postDelayed({ if (root.isAttachedToWindow && onPhoto == null && pages.isEmpty() && !checking && !sheet.isOpen) shoot() }, 350)
 }
 
 /** Set by the page on screen: takes the photo again (from «3 foto non leggibili»). */

@@ -66,14 +66,14 @@ object Guide {
 
     // 2026-12-29 (test app only, with the order pages): the suppliers the store orders from itself
     private val SUPPLIER_PAGES = listOf(
-        Page("guide_sup_giorno", "Altri fornitori", listOf(
+        Page("guide_sup_giorno", "Fornitori settimanali", listOf(
             "In «Acquisti»: i fornitori da ordinare oggi, quelli rimasti dai giorni prima e quelli già inviati.",
             "«Cambia giorno» per gli altri giorni o per vederli tutti.")),
         Page("guide_sup_lista", "Controlla e invia", listOf(
-            "Gli articoli consigliati sono già in lista: togli la spunta a quelli che non servono, tocca la riga per cambiare i colli.",
-            "In alto quelli con la giacenza da verificare, senza spunta: guarda lo scaffale e, se serve, mettila tu.",
+            "Gli articoli consigliati sono già in lista. − e + cambiano i colli; a 0 l'articolo è fuori dalla lista.",
+            "In alto quelli con la giacenza da verificare, a 0: guarda lo scaffale e, se serve, premi +.",
             "Manca qualcosa? Scansiona l'articolo o cercalo.",
-            "«Invia»: parte tutto quello che ha la spunta. Sotto il minimo del fornitore non si può inviare: la lista resta salvata.")),
+            "«Invia»: parte tutto quello che non è a 0. Sotto il minimo del fornitore non si può inviare: la lista resta salvata.")),
         Page("guide_sup_contare", "Da contare", listOf(
             "La giacenza non torna? Metti l'articolo qui e contalo quando vuoi: non blocca l'ordine.",
             "La lista è la stessa su tutti gli scanner del negozio.")))
@@ -85,7 +85,7 @@ object Guide {
         "L'ufficio controlla: se va bene, i colli vanno da soli nella lista di quel fornitore."))
     private val NEWS = Page("guide_sup_novita", "Le novità", listOf(
         "In «Tutti», in alto: gli articoli nuovi che non hai ancora venduto. Il sistema non li consiglia: scegli tu se provarli.",
-        "Metti la spunta e un collo va in lista."))
+        "Premi + e un collo va in lista."))
 
     // 2026-12-31 (test app only, with the order pages): the paper week planner of the stores
     private val WEEK = Page("guide_ord_settimana", "La settimana", listOf(
@@ -94,14 +94,24 @@ object Guide {
         "In rosso in alto quelli in ritardo. Tocca un fornitore per registrare l'arrivo."))
 
     private val LOGO = Page("guide_sup_logo", "Di quale fornitore è", listOf(
-        "Scansioni un articolo degli altri fornitori: il logo è in basso a destra, sulla scheda dell'articolo. Senza logo c'è il nome.",
+        "Scansioni un articolo dei fornitori settimanali: il logo è in basso a destra, sulla scheda dell'articolo. Senza logo c'è il nome.",
         "Anche in «Scheda prodotto» il logo è in alto a destra."))
 
+    // 2026-12-31, after two days in the stores: − n + on every row, the name, the camera
+    private val STEPS = Page("guide_sup_lista", "− e + su ogni riga", listOf(
+        "«Altri fornitori» ora si chiama «Fornitori settimanali».",
+        "Ogni articolo ha − e +: il primo + mette i colli consigliati, poi uno alla volta. A 0 è fuori dalla lista.",
+        "Sotto trovi quanti pezzi ha un collo e quanti ne ordini in tutto. Tocca il numero per scriverlo."))
+    private val CAMERA = Page("guide_ord_arrivo", "Merce arrivata: subito la foto", listOf(
+        "Scegli l'ordine e si apre la fotocamera: fotografa la bolla.",
+        "Se la chiudi, la foto la fai quando vuoi con «Fotografa la bolla»."))
+
     val RELEASES = listOf(
+        Release("2026-12-31-settimanali", "Fornitori settimanali", listOf(STEPS, CAMERA), orders = true),
         Release("2026-12-31-logo", "Il logo del fornitore", listOf(LOGO), orders = true),
         Release("2026-12-31-settimana", "Merce arrivata: la settimana", listOf(WEEK), orders = true),
-        Release("2026-12-30-fornitori-proposte", "Altri fornitori: più veloce", listOf(SUPPLIER_PAGES[1], NEWS, PROPOSAL), orders = true),
-        Release("2026-12-29-fornitori", "Altri fornitori", SUPPLIER_PAGES, orders = true),
+        Release("2026-12-30-fornitori-proposte", "Fornitori settimanali: più veloce", listOf(NEWS, PROPOSAL), orders = true),
+        Release("2026-12-29-fornitori", "Fornitori settimanali", SUPPLIER_PAGES, orders = true),
         Release("2026-12-29-ordini", "Ordini e arrivi", ORDERS_PAGES, orders = true),
         Release("2026-12-27-trasf-bms", "Trasferimenti: anche al BMS", listOf(NEWTR_BMS)),
         Release("2026-12-27-gestione-trasf-bms", "Trasferimenti: anche al BMS", listOf(NEWTR_BMS), manager = true),

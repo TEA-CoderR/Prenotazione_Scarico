@@ -24,7 +24,7 @@ internal enum class Module(val title: String, val icon: Icons.Spec, val fg: Int,
     DET("DETERSIVI", Icons.BOTTLE, C.BLUE_INK, C.BLUE_SOFT),
     ORD("ORDINI E ARRIVI", Icons.TRUCK, C.TEAL, C.TEAL_SOFT),
     TRA("TRASFERIMENTI", Icons.SWAP, C.VIOLET_INK, C.VIOLET_SOFT),
-    FOR("ALTRI FORNITORI", Icons.STORE, C.BROWN, C.BROWN_SOFT),
+    FOR("SETTIMANALI", Icons.STORE, C.BROWN, C.BROWN_SOFT),
     PRE("PRENOTA SCARICO", Icons.CALENDAR, C.BLUE_INK, C.BLUE_SOFT),
     ARR("MERCE ARRIVATA", Icons.CAMERA, C.BLUE_INK, C.BLUE_SOFT),
     CON("DA CONTARE", Icons.BOX, C.BLUE_INK, C.BLUE_SOFT),
@@ -160,7 +160,7 @@ internal fun MainActivity.buyTabs(onDet: Boolean): View {
     val seg = ui.row()
     seg.background = ui.bg(0xFFE6E8EE.toInt(), 14)
     seg.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3))
-    fun half(on: Boolean, label: String, soon: Boolean, onClick: () -> Unit) {
+    fun half(on: Boolean, label: String, soon: Boolean, wide: Float, onClick: () -> Unit) {
         val c = ui.row(Gravity.CENTER)
         c.minimumHeight = ui.dp(40)
         if (on) { c.background = ui.bg(C.CARD, 11); c.elevation = ui.dpf(1f) }
@@ -169,10 +169,10 @@ internal fun MainActivity.buyTabs(onDet: Boolean): View {
         if (soon) c.addView(ui.chip("PRESTO", C.BROWN, C.BROWN_SOFT, 9f), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
         c.contentDescription = label
         if (!on) ui.tap(c, 11) { onClick() }
-        seg.addView(c, ui.lp(w = 0, weight = 1f))
+        seg.addView(c, ui.lp(w = 0, weight = wide))
     }
-    half(onDet, "DETERSIVI", false) { go(MainActivity.Tab.SCAN) }
-    half(!onDet, "Altri fornitori", !ORDERS_LIVE) { go(MainActivity.Tab.SUPPLIERS) }
+    half(onDet, "DETERSIVI", false, 1f) { go(MainActivity.Tab.SCAN) }
+    half(!onDet, "Fornitori settimanali", !ORDERS_LIVE, 1.75f) { go(MainActivity.Tab.SUPPLIERS) }
     return seg
 }
 
@@ -284,7 +284,7 @@ internal fun MainActivity.homeTab(): View {
             "pre" to tile(Module.PRE, toBook?.size?.toString() ?: "–", "da prenotare", byStore(toBook), C.MUTED) { openBook() },
             "arr" to tile(Module.ARR, coming?.size?.toString() ?: "–", "in arrivo oggi", byStore(coming), C.MUTED) { openReceive() },
             "det" to det,
-            "for" to tile(Module.FOR, nSup?.toString() ?: "–", "da ordinare", "", C.MUTED) { go(MainActivity.Tab.SUPPLIERS) },
+            "for" to tile(Module.FOR, nSup?.toString() ?: "–", if (nSup == 1) "fornitore" else "fornitori", "", C.MUTED) { go(MainActivity.Tab.SUPPLIERS) },
             "tra" to tra,
             "con" to tile(Module.CON, "$nCount", if (nCount == 1) "articolo" else "articoli", "", C.MUTED) { slide = 1; showToCount() },
         )
@@ -341,7 +341,7 @@ internal fun MainActivity.ordersTab(): View {
 internal fun MainActivity.suppliersTab(): View {
     val root = ui.col()
     root.addView(buyTabs(onDet = false), ui.lp(top = 12, bottom = 4).apply { marginStart = ui.dp(16); marginEnd = ui.dp(16) })
-    root.addView(moduleHead(Module.FOR, "Altri fornitori", "Fornitori che ordina il negozio, ognuno con la sua lista come DETERSIVI", onBack = null))
+    root.addView(moduleHead(Module.FOR, "Fornitori settimanali", "Fornitori che ordina il negozio, ognuno con la sua lista come DETERSIVI", onBack = null))
     val body = ui.col()
     body.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(NAV_RAISE + 24))
     val how = ui.card(20, 0xFFFFF8EE.toInt(), 0xFFF3DDBD.toInt())

@@ -639,7 +639,7 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
                 else -> "Aggiungi in lista"
             }
             // 0 = take it out of the list (red) / don't order it
-            val saveIt = { go: () -> Unit -> val si = p.supplier?.let { k -> supRow(k, target)?.item }; if (si == null) go() else bigLineCheck(si, p.boxes, go) }
+            val saveIt = { go: () -> Unit -> val si = p.supplier?.let { k -> supRow(k, target)?.item }; if (si == null) go() else bigLineCheck(si, p.boxes, go = go) }
             val added = p.supplier != null && inIt && (b ?: 0) == 0
             val main = if (p.boxes == 0 && p.supplier != null) zeroButton(added) { done(commit(p, target, name)) }
             else if (p.boxes == 0) zeroButton(inIt) { if (inIt) confirmRemove(name, inList!!.boxes) { removeLine(target); done("Tolto dalla lista: ${name.take(36)}") } else done(null) }
