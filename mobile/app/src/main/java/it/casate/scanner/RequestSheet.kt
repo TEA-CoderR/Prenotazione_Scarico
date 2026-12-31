@@ -273,6 +273,7 @@ private fun MainActivity.officeThread(target: String, name: String, v: Verdict, 
     }
 
     d = android.app.Dialog(this, android.R.style.Theme_Material_Light_NoActionBar)
+    Edge.pad(root)
     d.setContentView(root)
     d.window?.apply {
         statusBarColor = Color.WHITE
