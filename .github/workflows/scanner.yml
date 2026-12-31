@@ -181,11 +181,15 @@ jobs:
           [ "$(tail -c 65 live.txt)" = "$(grep -i 'SHA-256 digest' play-info.txt | tail -c 65)" ] && echo "same signature as the scanners' app" | tee -a play-info.txt
         env:
           GH_TOKEN: ${{ github.token }}
+      # private app: the APK goes up in the Google Admin console as it is and keeps this signature (a bundle would get a
+      # new one from Google, and the scanners could not go over to it without uninstalling)
+      - run: cp play.apk casate-scanner-play.apk
       - uses: actions/upload-artifact@v4
         with:
           name: casate-scanner-play
           path: |
             casate-scanner-play.aab
+            casate-scanner-play.apk
             play-info.txt
       - name: Enable KVM
         if: github.event_name == 'pull_request'
