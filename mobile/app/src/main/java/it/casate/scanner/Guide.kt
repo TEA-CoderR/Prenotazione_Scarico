@@ -93,7 +93,12 @@ object Guide {
         "«Prenotato»: il giorno è fissato, con i bancali. In grigio «Previsto»: è solo una stima, prenota lo scarico.",
         "In rosso in alto quelli in ritardo. Tocca un fornitore per registrare l'arrivo."))
 
+    private val LOGO = Page("guide_sup_logo", "Di quale fornitore è", listOf(
+        "Scansioni un articolo degli altri fornitori: il logo è in basso a destra, sulla scheda dell'articolo. Senza logo c'è il nome.",
+        "Anche in «Scheda prodotto» il logo è in alto a destra."))
+
     val RELEASES = listOf(
+        Release("2026-12-31-logo", "Il logo del fornitore", listOf(LOGO), orders = true),
         Release("2026-12-31-settimana", "Merce arrivata: la settimana", listOf(WEEK), orders = true),
         Release("2026-12-30-fornitori-proposte", "Altri fornitori: più veloce", listOf(SUPPLIER_PAGES[1], NEWS, PROPOSAL), orders = true),
         Release("2026-12-29-fornitori", "Altri fornitori", SUPPLIER_PAGES, orders = true),

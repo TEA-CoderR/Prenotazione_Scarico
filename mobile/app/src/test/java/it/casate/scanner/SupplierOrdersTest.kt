@@ -118,6 +118,8 @@ class SupplierOrdersTest {
         assertEquals(listOf("2", "3"), SupplierOrders.news(p).map { it.ean })
         assertEquals("Novità · in Griglia dal 28/12", SupplierOrders.since(p.items[1]))
         assertEquals("Novità", SupplierOrders.since(p.items[2]))
+        assertEquals("A · novità dal 28/12", SupplierOrders.newBand(p, p.items[1]))
+        assertEquals("A · novità", SupplierOrders.newBand(p, p.items[2]))
         assertEquals(0, SupplierOrders.rows(p, emptyMap(), none).size)
     }
 

@@ -227,6 +227,8 @@ object SupplierOrders {
     /** «Tutti»: the new items the store never sold on top, then the rest by name. */
     fun news(p: SPlan): List<SItem> = p.items.filter { it.newSince != null && it.sold90 <= 0 && it.lastDays == null }.sortedWith(compareByDescending<SItem> { it.newSince }.thenBy { it.name })
     fun since(i: SItem): String = "Novità" + (i.newSince?.takeIf { it.length == 10 }?.let { " · in Griglia dal ${it.substring(8, 10)}/${it.substring(5, 7)}" } ?: "")
+    /** The band of a scanned new item: whose it is and since when it is in the Griglia. */
+    fun newBand(s: SPlan, i: SItem): String = Orders.name(s.name) + " · novità" + (i.newSince?.takeIf { it.length == 10 }?.let { " dal ${it.substring(8, 10)}/${it.substring(5, 7)}" } ?: "")
 
     /** The line under a row's barcode and whether it is red. */
     fun note(r: SRow, today: LocalDate): Pair<String, Boolean> {

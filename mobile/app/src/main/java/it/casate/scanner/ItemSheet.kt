@@ -5,6 +5,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -119,9 +120,17 @@ internal fun MainActivity.showItem() {
     if (sub) tc.addView(ui.text("ORDINA QUESTO AL SUO POSTO", 10f, C.BLUE, ui.bold).oneLine(), ui.lp(bottom = 2))
     tc.addView(ui.text(name, 16f, C.INK, ui.bold).lines(2))
     tc.addView(ui.num((item?.ean ?: p.scan) + (pack?.let { " · ${n(it)} pz/collo" } ?: ""), 12f, C.MUTED).oneLine(), ui.lp(top = 3))
-    priceLine(info)?.let { tc.addView(it, ui.lp(top = 7)) }
+    // the supplier («Altri fornitori»): bottom right, beside the price when there is one
+    val mark = p.supplier?.let { k -> suppliers?.plans?.firstOrNull { it.key == k } }?.let { supplierMark(it.name, 28) }
+    val pl = priceLine(info, mark)
+    if (pl != null) tc.addView(pl, ui.lp(top = 7))
+    else if (mark != null) tc.addView(View(this), ui.lp(h = 29))          // its room when the name takes two lines
     pr.addView(tc, ui.lp(w = 0, weight = 1f, start = 12))
-    pc.addView(pr)
+    val pf = FrameLayout(this)
+    pf.addView(pr)
+    if (pl == null && mark != null) pf.addView(mark, FrameLayout.LayoutParams(mark.layoutParams.width, mark.layoutParams.height, Gravity.BOTTOM or Gravity.END)
+        .apply { setMargins(ui.dp(116), 0, ui.dp(12), ui.dp(12)) })
+    pc.addView(pf)
     body.addView(pc)
 
     // this store's numbers: one card, four cells (tap = «In negozio»; «Venduti» switches 30 / 60 / 90 days)
@@ -250,8 +259,9 @@ internal fun MainActivity.showItem() {
 /**
  * The prices on the product card: sale price (struck through when on offer) with the OFFERTA chip, and the price
  * in the next VOLANTINO (violet) on the line below. The purchase price is never shown.
+ * mark = the supplier at the right of the price; the offer then goes on the line below.
  */
-private fun MainActivity.priceLine(info: StoreInfo?): View? {
+private fun MainActivity.priceLine(info: StoreInfo?, mark: View? = null): View? {
     val price = info?.price?.takeIf { it > 0 }
     val promo = info?.promoPrice?.takeIf { it > 0 }
     val v = catalog?.volantino
@@ -264,9 +274,16 @@ private fun MainActivity.priceLine(info: StoreInfo?): View? {
         if (promo != null) ui.struck(sale).setTextColor(C.FAINT)
         pr.addView(sale, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, bottom = 0))
     }
-    if (promo != null) pr.addView(ui.chip("OFFERTA " + eur(promo) + (if (info.promoEnd.isNotEmpty()) " · fino " + info.promoEnd else ""), Color.WHITE, C.RED, 11f),
-        ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = if (price != null) 8 else 0))
+    val offer = if (promo != null) ui.chip("OFFERTA " + eur(promo) + (if (info.promoEnd.isNotEmpty()) " · fino " + info.promoEnd else ""), Color.WHITE, C.RED, 11f) else null
+    if (offer != null && mark == null) pr.addView(offer, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = if (price != null) 8 else 0))
+    if (mark != null) {
+        // the name of a supplier without a logo gives way («…»), the price never
+        val f = FrameLayout(this)
+        f.addView(mark, FrameLayout.LayoutParams(mark.layoutParams.width, mark.layoutParams.height, Gravity.END or Gravity.CENTER_VERTICAL))
+        pr.addView(f, ui.lp(w = 0, weight = 1f, start = 8))
+    }
     if (pr.childCount > 0) box.addView(pr)
+    if (offer != null && mark != null) box.addView(offer, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 4))
     if (next != null) {
         val vp = info!!.vol!!.price?.takeIf { it > 0 }
         val chip = ui.chip("VOLANTINO" + (if (vp != null) " " + eur(vp) else "") + " · " + next.first, Color.WHITE, C.VIOLET, 11f).apply {
@@ -279,7 +296,7 @@ private fun MainActivity.priceLine(info: StoreInfo?): View? {
 
 /** Whose item it is and the day it is ordered (instead of the DETERSIVI wholesalers). */
 private fun MainActivity.supHero(p: Pending): String? = p.supplier?.let { k -> suppliers?.plans?.firstOrNull { it.key == k } }
-    ?.let { s -> s.item(targetEan(p.verdict, p.scan))?.takeIf { it.newSince != null && it.sold90 <= 0 && it.lastDays == null }?.let { i -> return SupplierOrders.since(i) }; s }
+    ?.let { s -> s.item(targetEan(p.verdict, p.scan))?.takeIf { it.newSince != null && it.sold90 <= 0 && it.lastDays == null }?.let { i -> return SupplierOrders.newBand(s, i) }; s }
     ?.let { "In Griglia · ${Orders.name(it.name)}, ${SupplierOrders.DAYS[it.day - 1].lowercase()}" }
 
 internal class Hero(val bg: Int, val fg: Int, val sub: Int, val icon: Icons.Spec, val title: String, val line: String)

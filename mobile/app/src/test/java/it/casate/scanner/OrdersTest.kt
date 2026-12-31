@@ -65,6 +65,7 @@ class OrdersTest {
         assertEquals(R.drawable.sup_colzani, Logos.of("COLZANI S.P.A"))
         assertEquals(R.drawable.sup_colzani, Logos.of("Colzani S.p.A."))
         assertEquals(0, Logos.of("FORNITORE MAI VISTO"))
+        assertEquals(R.drawable.sup_foxi_italia_fox_italy, Logos.of("FOXITALY SRL"))
     }
 
     @Test fun theMonth() {

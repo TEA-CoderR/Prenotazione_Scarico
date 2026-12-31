@@ -44,7 +44,7 @@ internal object Logos {
         add(R.drawable.sup_facco, "FACCO")
         add(R.drawable.sup_far, "FAR")
         add(R.drawable.sup_fgc, "F G C")
-        add(R.drawable.sup_foxi_italia_fox_italy, "FOXI ITALIA")
+        add(R.drawable.sup_foxi_italia_fox_italy, "FOX ITALY", "FOXI ITALIA", "FOXITALY")
         add(R.drawable.sup_gamevision, "GAMEVISION")
         add(R.drawable.sup_geko, "GEKO")
         add(R.drawable.sup_gemitex, "GEMITEX")

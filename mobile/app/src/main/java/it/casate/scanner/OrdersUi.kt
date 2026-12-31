@@ -44,6 +44,21 @@ internal fun MainActivity.logo(supplier: String, w: Int = 64, h: Int = 44): View
     return f
 }
 
+/**
+ * Whose item it is, on the product card of a scan (2026-12-31, the user: easy to find): the logo without a box, at the
+ * right; no logo = the name in full (two letters alone say nothing here: no name beside them).
+ */
+internal fun MainActivity.supplierMark(supplier: String, h: Int = 32): View {
+    val res = Logos.of(supplier)
+    val v: View = if (res != 0) ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_END; setImageResource(res); layoutParams = ui.fixed(84, h) }
+        else ui.text(Orders.name(supplier), 15f, C.INK, ui.bold).oneLine().apply {
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+            layoutParams = LinearLayout.LayoutParams(WRAP, ui.dp(h))
+        }
+    v.contentDescription = "Fornitore ${Orders.name(supplier)}"
+    return v
+}
+
 /** ‹ · title (and a line under it) · something on the right. `back` null = a page of the bottom bar. */
 internal fun MainActivity.pageHead(title: String, back: (() -> Unit)?, right: View? = null, sub: String? = null, subFg: Int = C.MUTED): LinearLayout {
     val r = ui.row()

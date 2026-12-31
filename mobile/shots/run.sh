@@ -211,6 +211,7 @@ start --es page supplier --es open best;  shot 14h-fornitore-piu-venduti 5
 start --es page supplier --es open every; shot 14i-fornitore-tutti 5
 start --es page supplier --es scan 8001001000002; shot 14j-fornitore-articolo 6
 start --es page supplier --es scan 8001001000009; shot 14k-fornitore-non-consigliato 6
+start --es page supplier --es scan 8001005000000; shot 14k2-fornitore-senza-logo 6
 start --es page supplier --es state sent;     shot 14l-stato-inviato 5
 start --es page supplier --es state waiting;  shot 14m-stato-minimo 5
 start --es page supplier --es state refused;  shot 14n-stato-non-ordinato 5
