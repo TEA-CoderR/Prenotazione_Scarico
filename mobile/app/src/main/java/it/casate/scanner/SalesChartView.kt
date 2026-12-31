@@ -17,7 +17,9 @@ import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.time.LocalDate
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -43,6 +45,9 @@ internal class SalesChartView(ctx: Context, private val s: Series, val st: Chart
     private val path = Path()
     private val rect = RectF()
     private val top = DoubleArray(3) { 1.0 }
+    /** first day of the week the header talks about = the blue bar */
+    private var head = Long.MIN_VALUE
+    private val grid = Paint().apply { color = 0xFFDCE1EA.toInt(); strokeWidth = dp(1f) }
 
     private class Anim(val from: Int, val to: Int, val a0: Double, val b0: Double, val a1: Double, val b1: Double, val t0: Long, val dur: Long)
     private var anim: Anim? = null
@@ -55,7 +60,10 @@ internal class SalesChartView(ctx: Context, private val s: Series, val st: Chart
         defaultFocusHighlightEnabled = false
         for (l in 0..2) if (s.has(l)) top[l] = visMax(l, if (l == st.level) st.a else wholeA(l), if (l == st.level) st.b else wholeB(l))
         contentDescription = "Vendite"
+        markHead()
     }
+
+    private fun markHead() { if (st.level == 1) head = SalesChart.headWeek(s, st.b)?.s ?: Long.MIN_VALUE }
 
     private fun wholeA(l: Int) = s.bars(l).first().s.toDouble()
     private fun wholeB(l: Int) = s.bars(l).last().e.toDouble()
@@ -77,6 +85,7 @@ internal class SalesChartView(ctx: Context, private val s: Series, val st: Chart
             s.months.firstOrNull { c >= it.s && c < it.e }?.let { flash = it to SystemClock.uptimeMillis() + 300 }
         }
         st.set(to)
+        markHead()
         top[to.level] = visMax(to.level, to.a, to.b)
         anim = Anim(from, to.level, a0, b0, to.a, to.b, SystemClock.uptimeMillis(), if (reduce) 0 else if (from == to.level) 240 else 420)
         onLevel()
@@ -96,7 +105,7 @@ internal class SalesChartView(ctx: Context, private val s: Series, val st: Chart
     private var winA = st.a
     private var winB = st.b
     private fun x(t: Double) = ((t - winA) / (winB - winA) * width).toFloat()
-    private val labelH get() = dp(26f)
+    private val labelH get() = dp(16f)
     private val numH get() = dp(16f)
     private fun bh() = height - labelH - numH
     private fun hOf(l: Int, v: Double) = (v / top[l] * bh()).toFloat()
@@ -130,7 +139,9 @@ internal class SalesChartView(ctx: Context, private val s: Series, val st: Chart
     private fun drawLevel(c: Canvas, l: Int, alpha: Float, morph: Float, pl: Int?) {
         if (alpha <= 0.01f) return
         val base = height - labelH
+        if (l == 1) drawMonths(c, alpha)
         for (it in s.bars(l)) {
+            val on = if (l == 1) it.s == head else it.cur
             val x0 = x(it.s.toDouble()); val x1 = x(it.e.toDouble())
             if (x1 < -dp(40f) || x0 > width + dp(40f)) continue
             val sw = x1 - x0; val cx = (x0 + x1) / 2
@@ -157,15 +168,35 @@ internal class SalesChartView(ctx: Context, private val s: Series, val st: Chart
                 }
                 else -> {
                     val bw = min(max(sw * .55f, 1f), dp(if (l == 2) 22f else 16f))
-                    drawBar(c, cx - bw / 2, bw, if (it.v > 0) max(h, dp(3f)) else h, if (it.cur) C.BLUE else if (press) BAR_PRESSED else BAR_SOFT, alpha)
-                    if (sw >= dp(14f)) drawNum(c, it.v, cx, base - max(h, 1f) - dp(4f), 11f, if (it.cur) C.BLUE else if (it.v > 0) C.INK else C.FAINT, true, alpha)
+                    drawBar(c, cx - bw / 2, bw, if (it.v > 0) max(h, dp(3f)) else h, if (on) C.BLUE else if (press) BAR_PRESSED else BAR_SOFT, alpha)
+                    if (sw >= dp(14f)) drawNum(c, it.v, cx, base - max(h, 1f) - dp(4f), 11f, if (on) C.BLUE else if (it.v > 0) C.INK else C.FAINT, true, alpha)
                 }
             }
-            if (sw >= dp(11f)) {
-                txt.textSize = sp(10f); txt.typeface = plain; txt.color = if (it.cur) C.BLUE else C.FAINT; txt.alpha = (alpha * 255).toInt()
-                c.drawText(it.l1, cx, base + dp(13f), txt)
-                if (it.l2.isNotEmpty()) c.drawText(it.l2, cx, base + dp(25f), txt)
+            if (it.label.isNotEmpty() && sw >= dp(if (l == 2) 34f else 20f)) {
+                txt.textSize = sp(11f); txt.typeface = plain
+                txt.color = if (it.cur) C.BLUE else if (it.noData) C.FAINT else C.MUTED; txt.alpha = (alpha * 255).toInt()
+                c.drawText(it.label, cx, base + dp(13f), txt)
             }
+        }
+    }
+
+    /** Weeks: a thin line on the 1st of each month, its name at the right of it (January with the year). */
+    private fun drawMonths(c: Canvas, alpha: Float) {
+        val base = height - labelH
+        grid.alpha = (alpha * 255).toInt()
+        var m = LocalDate.ofEpochDay(ceil(winA).toLong()).let { if (it.dayOfMonth == 1) it else it.withDayOfMonth(1).plusMonths(1) }
+        while (m.toEpochDay() < winB) {
+            val px = x(m.toEpochDay().toDouble())
+            val next = x(m.plusMonths(1).toEpochDay().toDouble())
+            txt.textSize = sp(11f); txt.typeface = plain; txt.color = C.MUTED; txt.alpha = (alpha * 255).toInt()
+            val name = SalesChart.MONTHS_SHORT[m.monthValue - 1] + if (m.monthValue == 1) " ${m.year}" else ""
+            val w = txt.measureText(name)
+            // no room for the name (the last days on the right): no line either
+            if (px + dp(4f) + w <= min(next, width.toFloat())) {
+                c.drawLine(px, 0f, px, height.toFloat(), grid)
+                c.drawText(name, px + dp(4f) + w / 2, base + dp(13f), txt)
+            }
+            m = m.plusMonths(1)
         }
     }
 
@@ -289,6 +320,7 @@ internal class SalesChartView(ctx: Context, private val s: Series, val st: Chart
         val w = SalesChart.clamp(s, st.level, a, span)
         val a0 = st.a; val b0 = st.b                // where the finger left it
         st.a = w.first; st.b = w.second
+        markHead()
         anim = Anim(st.level, st.level, a0, b0, w.first, w.second, SystemClock.uptimeMillis(), if (reduce) 0 else 240)
         onLevel()
         postInvalidateOnAnimation()
@@ -361,9 +393,21 @@ internal fun MainActivity.salesChart(info: StoreInfo, state: ChartState?, chartH
             start()
         }
     }
+    /** «**30 nov – 6 dic**  4 settimane fa» on one baseline. */
+    fun headline(big: String, small: String, color: Int): CharSequence = android.text.SpannableStringBuilder().apply {
+        if (big.isNotEmpty()) {
+            append(big)
+            setSpan(android.text.style.AbsoluteSizeSpan(14, true), 0, length, 0)
+            setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, length, 0)
+            setSpan(android.text.style.ForegroundColorSpan(color), 0, length, 0)
+            if (small.isNotEmpty()) append("  ")
+        }
+        append(small)
+    }
     var lastTitle = ""
     fun fill() {
-        val (t, l, r) = SalesChart.texts(s, st.level, st.a, st.b)
+        val h = SalesChart.texts(s, st.level, st.a, st.b)
+        val t = h.title
         // with the switch the title is only «Vendite» (the switch says month / week / day; a long title would wrap)
         title.text = (if (buttons.isEmpty()) t else "Vendite").uppercase()
         subL.removeAllViews()
@@ -378,11 +422,11 @@ internal fun MainActivity.salesChart(info: StoreInfo, state: ChartState?, chartH
                 subL.addView(View(this), ui.fixed(10, 1))
             }
             key(SalesChartView.BAR_SOFT, "Ultimi 12 mesi")
-        } else subL.addView(ui.text(l, 11f, C.MUTED).oneLine(), ui.lp(w = 0, weight = 1f))
-        subR.text = r
+        } else subL.addView(ui.text("", 11.5f, C.MUTED).oneLine().apply { text = headline(h.strong, h.note, C.INK) }, ui.lp(w = 0, weight = 1f))
+        subR.text = headline(h.value, h.tail, C.BLUE)
     }
     fun update() {
-        val (t, _, _) = SalesChart.texts(s, st.level, st.a, st.b)
+        val t = SalesChart.texts(s, st.level, st.a, st.b).title
         moveThumb(true)
         // a new level: the line under the title fades out and back in with the new words
         if (t != lastTitle && lastTitle.isNotEmpty() && ValueAnimator.areAnimatorsEnabled()) {
@@ -395,7 +439,7 @@ internal fun MainActivity.salesChart(info: StoreInfo, state: ChartState?, chartH
     box.addView(sub, ui.lp(h = ui.dp(20), top = 2))
     box.addView(chart, ui.lp(h = ui.dp(chartH), top = 4))
     fill()
-    lastTitle = SalesChart.texts(s, st.level, st.a, st.b).first
+    lastTitle = SalesChart.texts(s, st.level, st.a, st.b).title
     segRow.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (thumb.layoutParams.width == 0) moveThumb(false) }
     return box to chart
 }

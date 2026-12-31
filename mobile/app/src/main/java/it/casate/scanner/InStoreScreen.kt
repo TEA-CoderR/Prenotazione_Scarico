@@ -125,7 +125,7 @@ internal fun MainActivity.showInStore(ean: String, name: String, info: StoreInfo
         }
 
         // sales month → week → day (SalesChart.kt), the same chart as on the item's card
-        salesChart(info, chartState, 124) { chartState = it }?.let { (v, _) ->
+        salesChart(info, chartState, 114) { chartState = it }?.let { (v, _) ->
             val mc = ui.card(16)
             mc.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(12))
             mc.addView(v)

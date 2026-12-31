@@ -28,17 +28,16 @@ class SalesChartTest {
         assertEquals(d(2027, 1, 1), s.months.last().e)
         assertTrue(s.months.last().cur)
         assertEquals(24.0, s.months.last().pv)
-        assertEquals("D", s.months.last().l1)
+        assertEquals("dic", s.months.last().label)
         assertEquals(53, s.weeks.size)
         assertEquals(d(2026, 12, 7), s.weeks.last().s)
-        assertEquals("50", s.weeks.last().l1)
-        assertEquals("dic", s.weeks.last().l2)                         // first week of the month says the month
+        assertEquals("", s.weeks.last().label)                          // no week number, no lone date
         assertEquals(d(2026, 9, 14), s.days.first().s)
         assertEquals(d(2026, 12, 14), s.days.last().e)                   // up to Sunday of this week
         val sun = s.days.last()
         assertTrue(sun.noData)                                           // tomorrow: no bar, a dashed box
         assertTrue(s.days.first { it.s == d(2026, 12, 12) }.cur)
-        assertEquals("S", s.days.first { it.s == d(2026, 12, 12) }.l1)
+        assertEquals("sab 12", s.days.first { it.s == d(2026, 12, 12) }.label)
         assertEquals(listOf(0, 1, 2), s.levels)
     }
 
@@ -106,17 +105,22 @@ class SalesChartTest {
     @Test
     fun headerTexts() {
         val s = SalesChart.series(info(), today)
-        val (t0, _, r0) = SalesChart.texts(s, 0, 0.0, 0.0)
-        assertEquals("Vendite al mese", t0)
-        assertEquals("media 6 pz", r0)                                   // 1…11 (this month not finished)
-        val (t1, l1, _) = SalesChart.texts(s, 1, d(2026, 10, 5).toDouble(), d(2026, 12, 14).toDouble())
-        assertEquals("Vendite alla settimana", t1)
-        assertEquals("ott – dic 2026 · tocca una settimana", l1)
-        val (t2, l2, r2) = SalesChart.texts(s, 2, d(2026, 11, 9).toDouble(), d(2026, 11, 16).toDouble())
-        assertEquals("Vendite al giorno", t2)
-        assertEquals("Sett. 46 · 9–15 nov 2026", l2)
-        assertEquals("totale 7 pz", r2)
-        assertEquals("Sett. 49 · 30 nov – 6 dic 2026", SalesChart.texts(s, 2, d(2026, 11, 30).toDouble(), d(2026, 12, 7).toDouble()).second)
-        assertEquals("totale 6 pz", SalesChart.texts(s, 2, d(2026, 12, 7).toDouble(), d(2026, 12, 14).toDouble()).third)   // Sunday not yet
+        val m = SalesChart.texts(s, 0, 0.0, 0.0)
+        assertEquals("Vendite al mese", m.title)
+        assertEquals("media 6 pz", m.tail)                               // 1…11 (this month not finished)
+        val w = SalesChart.texts(s, 1, d(2026, 10, 5).toDouble(), d(2026, 12, 14).toDouble())
+        assertEquals("7 – 13 dic", w.strong)
+        assertEquals("questa settimana", w.note)
+        assertEquals("${SalesChart.num(s.weeks.last().v)} pz", w.value)
+        assertTrue(w.tail.startsWith("media "))
+        // scrolled back: the newest week on screen (whole)
+        val old = SalesChart.texts(s, 1, d(2026, 9, 28).toDouble(), d(2026, 12, 7).toDouble())
+        assertEquals("30 nov – 6 dic" to "settimana scorsa", old.strong to old.note)
+        assertEquals(d(2026, 11, 30), SalesChart.headWeek(s, d(2026, 12, 10).toDouble())!!.s)
+        val g = SalesChart.texts(s, 2, d(2026, 11, 9).toDouble(), d(2026, 11, 16).toDouble())
+        assertEquals("Vendite al giorno", g.title)
+        assertEquals(listOf("9 – 15 nov", "4 settimane fa", "7 pz", "totale"), listOf(g.strong, g.note, g.value, g.tail))
+        assertEquals("6 pz", SalesChart.texts(s, 2, d(2026, 12, 7).toDouble(), d(2026, 12, 14).toDouble()).value)   // Sunday not yet
+        assertEquals("28 dic – 3 gen", SalesChart.range(d(2026, 12, 28)))
     }
 }

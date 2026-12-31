@@ -106,7 +106,14 @@ object Guide {
         "Scegli l'ordine e si apre la fotocamera: fotografa la bolla.",
         "Se la chiudi, la foto la fai quando vuoi con «Fotografa la bolla»."))
 
+    // 2026-12-31: no week numbers under the bars
+    private val SALES_DATES = Page("guide_sales_dates", "Vendite: le date si leggono", listOf(
+        "«Sett.»: in alto trovi le date della settimana in blu e quanti pezzi hai venduto. Sotto il grafico ci sono solo i mesi.",
+        "Tocca una settimana: si apre sui suoi giorni, con il giorno e la data (lun 30, mar 1…).",
+        "«Mese»: ogni mese ha il suo nome (gen, feb, mar…)."))
+
     val RELEASES = listOf(
+        Release("2026-12-31-vendite-date", "Vendite: date più chiare", listOf(SALES_DATES)),
         Release("2026-12-31-settimanali", "Fornitori settimanali", listOf(STEPS, CAMERA), orders = true),
         Release("2026-12-31-logo", "Il logo del fornitore", listOf(LOGO), orders = true),
         Release("2026-12-31-settimana", "Merce arrivata: la settimana", listOf(WEEK), orders = true),

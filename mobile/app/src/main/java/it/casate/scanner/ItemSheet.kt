@@ -230,7 +230,7 @@ internal fun MainActivity.showItem() {
     if (p.prop == null && Requests.eligible(v)) requestBlock(body, target)
 
     // sales month → week → day (SalesChart.kt; DETERSIVO opens on the weeks) + the last delivery (what used to be one tap away)
-    val chart = if (info != null && p.prop == null) salesChart(info, p.chart, 112) { p.chart = it } else null
+    val chart = if (info != null && p.prop == null) salesChart(info, p.chart, 102) { p.chart = it } else null
     if (info != null && chart != null) {
         val sc = ui.card(18)
         sc.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
