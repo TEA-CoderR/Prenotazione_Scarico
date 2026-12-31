@@ -44,7 +44,7 @@ export interface DeviceRow {
   pairExpiresAt: string | null;
   createdAt: string;
   lastSeenAt: string | null;
-  /** 0023: what the scanner last reported: app versionCode, Android version, night update (ok/tap/perm/old/nojob). */
+  /** 0023: what the scanner last reported: app versionCode, Android version, night update (ok/tap/perm/old/nojob; play = updated by Google Play). */
   appVersion: number | null;
   android: string | null;
   autoUpdate: string | null;
@@ -57,7 +57,7 @@ export interface DeviceInfo {
   autoUpdate?: string | null;
 }
 
-const AUTO_STATES = new Set(["ok", "tap", "perm", "old", "nojob"]);
+const AUTO_STATES = new Set(["ok", "tap", "perm", "old", "nojob", "play"]);
 
 /** Reads the headers; anything malformed is left out (an old app sends none: the last values stay). */
 export function deviceInfoFrom(h: Headers): DeviceInfo {

@@ -10,7 +10,7 @@ def hasKey = keystore != null && new File(keystore).exists()
 
 android {
     namespace 'it.casate.scanner'
-    compileSdk 34
+    compileSdk 36
 
     defaultConfig {
         applicationId 'it.casate.scanner'
@@ -43,6 +43,12 @@ android {
             versionNameSuffix '-test'
             matchingFallbacks = ['release']
         }
+        // Google Play (2026-12-31): same app and same signature, updated by the store instead of by itself (src/play);
+        // targets Android 16 as Play asks for new apps. The APK the scanners install from <site>/app stays on 34.
+        play {
+            initWith release
+            matchingFallbacks = ['release']
+        }
     }
 
     compileOptions {
@@ -52,6 +58,12 @@ android {
     kotlinOptions {
         jvmTarget = '17'
     }
+}
+
+androidComponents {
+    beforeVariants(selector().withBuildType('play')) { it.targetSdk = 36 }
+    // CI only: the test app as the Google Play build behaves on Android 16 (screenshots with the fake platform)
+    beforeVariants(selector().withBuildType('beta')) { if (System.getenv('BETA_TARGET')) it.targetSdk = System.getenv('BETA_TARGET').toInteger() }
 }
 
 dependencies {

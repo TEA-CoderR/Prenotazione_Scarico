@@ -268,7 +268,7 @@ internal fun MainActivity.showScanPage(typing: Boolean = false) {
         true
     }
     showFull(root, dark = true) { DataWedge.softScan(this, false); render() }     // the same as ✕
-    window.statusBarColor = C.NAVY
+    Edge.top(window, C.NAVY)
     scanHook = { raw -> got(raw); true }
     if (typing) {
         searchMode(true)

@@ -65,6 +65,8 @@ class MainActivity : Activity() {
         set(v) { getSharedPreferences("scanner_ui", MODE_PRIVATE).edit().putInt("soldDays", v).apply() }
     /** The test build (CASA&TE Test): no self-update, «PROVA» on the home page. */
     internal val isTest by lazy { resources.getBoolean(R.bool.is_test) }
+    /** The Google Play build: the store updates it (PlayStore.kt). */
+    internal val isPlay by lazy { PlayStore.build(this) }
     /** A full-screen page over the tabs (pairing, counting): scans are ignored there. */
     internal var fullScreen = false
     internal lateinit var root: FrameLayout
@@ -279,7 +281,7 @@ class MainActivity : Activity() {
         sheet = SheetHost(this)
         root.addView(sheet.layer, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         makeSink()
-        setContentView(root)
+        setContentView(Edge.wrap(this, root))
         root.viewTreeObserver.addOnGlobalLayoutListener { checkIme() }
         window.navigationBarColor = Color.WHITE
         // no grey scrim over the white bottom bars (gesture navigation)
@@ -290,8 +292,8 @@ class MainActivity : Activity() {
             render()
         } else showPairing(null)
         showLastCrash()
-        if (!isTest && api.forcedMin > Updater.installed(this)) showForced(null)
-        if (!isTest) AutoUpdate.schedule(this)
+        if (!isTest && !isPlay && api.forcedMin > Updater.installed(this)) showForced(null)
+        if (isPlay) AutoUpdate.cancel(this) else if (!isTest) AutoUpdate.schedule(this)
         testHook(intent)
     }
 
@@ -499,7 +501,7 @@ class MainActivity : Activity() {
     }
 
     internal fun statusBar(dark: Boolean) {
-        window.statusBarColor = if (dark) C.NAVY else C.CANVAS
+        Edge.top(window, if (dark) C.NAVY else C.CANVAS)
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = if (dark) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
@@ -754,9 +756,10 @@ class MainActivity : Activity() {
         ui.choose(api.deviceName.ifEmpty { "Scanner" }, "$store · app " + Updater.installedName(this), null, listOfNotNull(
             if (isManager) Opt("Cambia negozio", "Lavora per un altro negozio o per il BMS", Icons.SWAP, C.VIOLET, C.VIOLET_SOFT) { switchSheet() } else null,
             Opt("Aggiorna catalogo", "Scarica subito le ultime novità dall'ufficio", Icons.REFRESH, C.BLUE, C.BLUE_SOFT) { refreshCatalog(true); sync(false) },
-            Opt("Aggiorna l'app", "Installa la nuova versione se c'è", Icons.DOWN, C.GREEN, C.GREEN_SOFT) { checkUpdate(true) },
+            Opt("Aggiorna l'app", if (isPlay) "Apre Google Play" else "Installa la nuova versione se c'è", Icons.DOWN, C.GREEN, C.GREEN_SOFT) { checkUpdate(true) },
             Opt("Novità e guida", "Cosa c'è di nuovo e come si usa", Icons.SPARK, C.VIOLET, C.VIOLET_SOFT) { showGuide(guideNow()) },
             Opt("Stato scanner", "Se il lettore non legge i codici", Icons.SCAN, C.SLATE, C.SLATE_SOFT) { scannerStatus() },
+            if (isPlay) Opt("Informativa privacy", "Quali dati usa l'app", Icons.FILE, C.SLATE, C.SLATE_SOFT) { PlayStore.privacy(this) } else null,
             Opt("Scollega scanner", "Servirà un nuovo codice dall'ufficio", Icons.CLOSE, danger = true) {
                 ui.ask("Scollegare lo scanner?", "Servirà un nuovo codice dall'ufficio acquisti." +
                     (if (list.pending.isNotEmpty()) "\n${list.pending.size} modifiche non ancora inviate andranno perse." else ""),
@@ -802,6 +805,7 @@ class MainActivity : Activity() {
     internal fun checkUpdate(manual: Boolean) {
         updateAt = System.currentTimeMillis()
         if (isTest) { if (manual) toast("Versione di prova: si aggiorna a mano"); return }
+        if (isPlay) { if (manual && !PlayStore.open(this)) toast("Google Play non disponibile su questo scanner"); return }
         Thread {
             val u = Updater.latest(api.baseUrl)
             val mine = Updater.installed(this)

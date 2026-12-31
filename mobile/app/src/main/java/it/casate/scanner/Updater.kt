@@ -146,9 +146,10 @@ object Updater {
      * Can the night update install by itself on this scanner? Sent to the platform with every call (X-Auto-Update)
      * so the office sees which scanners still need a tap. ok = yes (tap = older versions: they asked once after a
      * manual install, fixed 2026-12-26); perm = «install unknown apps» not allowed yet; old = Android < 12 always
-     * asks; nojob = the night job is not scheduled.
+     * asks; nojob = the night job is not scheduled; play = installed as the Google Play build, the store updates it.
      */
     fun autoState(ctx: Context): String = when {
+        PlayStore.build(ctx) -> "play"
         Build.VERSION.SDK_INT < 31 -> "old"
         !canInstall(ctx) -> "perm"
         ctx.getSystemService(JobScheduler::class.java)?.getPendingJob(AutoUpdate.JOB_ID) == null -> "nojob"
@@ -231,6 +232,9 @@ object AutoUpdate {
             .build()
         runCatching { js.schedule(job) }
     }
+
+    /** The Google Play build replaced a self-updating one: no night update left behind. */
+    fun cancel(ctx: Context) { runCatching { ctx.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID) } }
 
     /** One try (on a background thread). */
     fun run(ctx: Context) {

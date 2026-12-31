@@ -23,6 +23,8 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-latest
+    outputs:
+      number: ${{ steps.version.outputs.number }}
     # two merges at once must not both take the same version number
     concurrency:
       group: scanner-apk-${{ github.ref }}
@@ -33,6 +35,7 @@ jobs:
       # pull request don't use up numbers any more (they build the number the merge would get). If the published
       # version can't be read, the run number (always bigger than any version published so far) keeps it going up.
       - name: Version number
+        id: version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -44,6 +47,7 @@ jobs:
           [[ "$MIN" =~ ^[0-9]+$ ]] || MIN=0
           if [[ "$LAST" =~ ^[0-9]+$ ]]; then NEXT=$((LAST + 1)); else NEXT=${{ github.run_number }}; echo "::warning::published version not readable, using the run number $NEXT"; fi
           echo "BUILD_NUMBER=$NEXT" >> "$GITHUB_ENV"
+          echo "number=$NEXT" >> "$GITHUB_OUTPUT"
           # 强制更新 (forced, 2026-12-26): the merged pull request has the label «强制更新» or «强制更新» in its title
           # (the merge commit message), or the run was started by hand with force → this version becomes the oldest
           # one allowed: older scanners show «Aggiornamento obbligatorio» and can't be used until they update.
@@ -63,7 +67,7 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.7"
+          gradle-version: "8.11.1"
       - name: Release signing key (optional secret)
         env:
           KS: ${{ secrets.SCANNER_KEYSTORE_B64 }}
@@ -124,6 +128,103 @@ jobs:
             --target "${{ github.event.pull_request.head.sha }}" \
             --title "CASA&TE Test 1.0.${BUILD_NUMBER} (PR #${PR})" \
             --notes "Versione di PROVA (si installa accanto all'app vera, non si aggiorna da sola). Non per i negozi." \
+            --prerelease --latest=false
+
+  # Google Play (2026-12-31): the bundle to upload in the Play Console (artifact «casate-scanner-play»), same number and same
+  # signature as the APK of the scanners. Nothing is sent to Google from here. On main at every release; on a pull request
+  # only with the label "google-play", then also checked on an Android 16 emulator (mobile/shots/play.sh).
+  play:
+    needs: apk
+    timeout-minutes: 45
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'google-play'))
+    runs-on: ubuntu-latest
+    env:
+      BUILD_NUMBER: ${{ needs.apk.outputs.number }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Build (signed)
+        env:
+          KS: ${{ secrets.SCANNER_KEYSTORE_B64 }}
+          SCANNER_KEYSTORE_PASSWORD: ${{ secrets.SCANNER_KEYSTORE_PASSWORD }}
+          BETA_TARGET: "36"
+        run: |
+          set -o pipefail
+          [ -n "$KS" ] || { echo "::error::No SCANNER_KEYSTORE_B64: Google Play needs the release signature"; exit 1; }
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/scanner.jks"
+          export SCANNER_KEYSTORE="$RUNNER_TEMP/scanner.jks"
+          gradle -p mobile --no-daemon bundlePlay assemblePlay assembleBeta 2>&1 | tee build.log || {
+            grep -E "^e: |error:|What went wrong|FAILED" -A2 build.log | head -40 | sed 's/^/::error::/'
+            exit 1
+          }
+          rm -f "$RUNNER_TEMP/scanner.jks"
+          O=mobile/app/build/outputs
+          cp $O/bundle/play/app-play.aab casate-scanner-play.aab
+          cp $O/apk/play/app-play.apk play.apk
+          cp $O/apk/beta/app-beta.apk test-36.apk
+      - name: Check what Google Play checks
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump badging play.apk | grep -E "^package|dkVersion|uses-permission|application-label:" | tee play-info.txt
+          "$BT/apksigner" verify --print-certs play.apk | grep -i "SHA-256 digest" | head -1 | tee -a play-info.txt
+          gh release download scanner-latest -p casate-scanner.apk -O live.apk
+          "$BT/apksigner" verify --print-certs live.apk | grep -i "SHA-256 digest" | head -1 > live.txt
+          "$BT/zipalign" -c -P 16 4 play.apk && echo "16 KB pages: ok" | tee -a play-info.txt
+          grep -q "targetSdkVersion:'36'" play-info.txt
+          if grep -E "REQUEST_INSTALL_PACKAGES|UPDATE_PACKAGES_WITHOUT" play-info.txt; then echo "::error::the self-update is still in"; exit 1; fi
+          [ "$(tail -c 65 live.txt)" = "$(grep -i 'SHA-256 digest' play-info.txt | tail -c 65)" ] && echo "same signature as the scanners' app" | tee -a play-info.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # private app: the APK goes up in the Google Admin console as it is and keeps this signature (a bundle would get a
+      # new one from Google, and the scanners could not go over to it without uninstalling)
+      - run: cp play.apk casate-scanner-play.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: casate-scanner-play
+          path: |
+            casate-scanner-play.aab
+            casate-scanner-play.apk
+            play-info.txt
+      - name: Enable KVM
+        if: github.event_name == 'pull_request'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        if: github.event_name == 'pull_request'
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash mobile/shots/play.sh play.apk test-36.apk play-shots
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'pull_request'
+        with:
+          name: casate-scanner-play-shots
+          path: play-shots
+      # like the test build: a pre-release of its own («scanner-play»), the scanners never look at it
+      - name: Publish the Google Play files
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f casate-scanner-play.apk ] || exit 0
+          (cd play-shots && zip -qr ../scanner-play-shots.zip .) || true
+          gh release delete scanner-play --yes --cleanup-tag || true
+          gh release create scanner-play casate-scanner-play.apk casate-scanner-play.aab play-info.txt $(ls scanner-play-shots.zip 2>/dev/null) \
+            --target "${{ github.event.pull_request.head.sha }}" \
+            --title "CASA&TE Scanner per Google Play 1.0.${BUILD_NUMBER}" \
+            --notes "File da caricare su Google Play (versione aggiornata dal negozio, non da sola). Schermate con dati finti." \
             --prerelease --latest=false
 
   # screenshots of the TEST app on an emulator with a fake platform (mobile/shots): to compare with the design

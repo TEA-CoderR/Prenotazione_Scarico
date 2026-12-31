@@ -79,7 +79,7 @@ class SheetHost(private val a: MainActivity) {
         scroll.addView(body)
         foot.removeAllViews()
         if (actions != null) { foot.addView(actions); foot.visibility = View.VISIBLE } else foot.visibility = View.GONE
-        a.window.statusBarColor = color
+        Edge.top(a.window, color)
         @Suppress("DEPRECATION")
         a.window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR or (if (darkIcons) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR else 0)
         if (!isOpen) {

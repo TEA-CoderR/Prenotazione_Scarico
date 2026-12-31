@@ -188,6 +188,11 @@ internal fun MainActivity.showPairing(message: String?) {
     srv.setOnClickListener { url.visibility = if (url.visibility == View.GONE) View.VISIBLE else View.GONE }
     root.addView(srv)
     root.addView(url)
+    if (isPlay) {      // Google Play: the privacy notice also before the scanner is paired
+        val pv = ui.text("Informativa privacy", 13f, C.ON_NAVY_MUTED, ui.medium).apply { setPadding(0, ui.dp(10), 0, ui.dp(10)) }
+        pv.setOnClickListener { PlayStore.privacy(this) }
+        root.addView(pv)
+    }
     val go = FrameLayout(this)
     fun button(busy: Boolean) {
         go.removeAllViews()
