@@ -24,7 +24,7 @@ internal enum class Module(val title: String, val icon: Icons.Spec, val fg: Int,
     DET("DETERSIVI", Icons.BOTTLE, C.BLUE_INK, C.BLUE_SOFT),
     ORD("ORDINI E ARRIVI", Icons.TRUCK, C.TEAL, C.TEAL_SOFT),
     TRA("TRASFERIMENTI", Icons.SWAP, C.VIOLET_INK, C.VIOLET_SOFT),
-    FOR("SETTIMANALI", Icons.STORE, C.BROWN, C.BROWN_SOFT),
+    FOR("FORNITORI SETTIMANALI", Icons.STORE, C.BROWN, C.BROWN_SOFT),
     PRE("PRENOTA SCARICO", Icons.CALENDAR, C.BLUE_INK, C.BLUE_SOFT),
     ARR("MERCE ARRIVATA", Icons.CAMERA, C.BLUE_INK, C.BLUE_SOFT),
     CON("DA CONTARE", Icons.BOX, C.BLUE_INK, C.BLUE_SOFT),
@@ -250,7 +250,7 @@ internal fun MainActivity.homeTab(): View {
         h.addView(View(this), ui.lp(w = 0, h = 1, weight = 1f))
         if (soon) h.addView(ui.chip("PRESTO", C.BROWN, C.BROWN_SOFT, 10f)) else h.addView(ui.icon(Icons.NEXT, C.FAINT, 18, 2f))
         c.addView(h)
-        c.addView(ui.text(m.title, 11f, m.fg, ui.bold).apply { letterSpacing = 0.07f }.oneLine(), ui.lp(top = 12))
+        c.addView(ui.text(m.title, if (m.title.length > 16) 10.5f else 11f, m.fg, ui.bold).apply { letterSpacing = if (m.title.length > 16) 0f else 0.07f }.oneLine(), ui.lp(top = 12))
         if (big.isNotEmpty() || unit.isNotEmpty()) {
             val n = ui.row(Gravity.BOTTOM)
             if (big.isNotEmpty()) n.addView(ui.text(big, 26f, C.INK, ui.bold).apply { letterSpacing = -0.02f; includeFontPadding = false })
@@ -284,7 +284,7 @@ internal fun MainActivity.homeTab(): View {
             "pre" to tile(Module.PRE, toBook?.size?.toString() ?: "–", "da prenotare", byStore(toBook), C.MUTED) { openBook() },
             "arr" to tile(Module.ARR, coming?.size?.toString() ?: "–", "in arrivo oggi", byStore(coming), C.MUTED) { openReceive() },
             "det" to det,
-            "for" to tile(Module.FOR, nSup?.toString() ?: "–", if (nSup == 1) "fornitore" else "fornitori", "", C.MUTED) { go(MainActivity.Tab.SUPPLIERS) },
+            "for" to tile(Module.FOR, nSup?.toString() ?: "–", "da ordinare", "", C.MUTED) { go(MainActivity.Tab.SUPPLIERS) },
             "tra" to tra,
             "con" to tile(Module.CON, "$nCount", if (nCount == 1) "articolo" else "articoli", "", C.MUTED) { slide = 1; showToCount() },
         )
