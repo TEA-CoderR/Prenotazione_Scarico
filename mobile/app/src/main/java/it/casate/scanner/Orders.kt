@@ -189,6 +189,63 @@ internal object Orders {
     }
     fun who(o: AOrder): String? = o.lastBy?.substringBefore(" (")?.trim()?.ifEmpty { null }
 
+    // ------------------------------------------------------------ the week («Merce arrivata», 2026-12-31)
+    /** Of an order on its day: late · booked · only expected (the office's guess, nobody booked it) · arrived (short, refused). */
+    enum class Due(val done: Boolean) { LATE(false), BOOKED(false), EXPECTED(false), SHORT(true), REFUSED(true), ARRIVED(true) }
+    data class WeekEntry(val order: AOrder, val state: Due, val sub: String)
+    data class WeekDay(val iso: String, val name: String, val day: Int, val today: Boolean, val past: Boolean, val entries: List<WeekEntry>)
+    /** [before] / [after]: whether there is a week to go to. [late] · [noDay] = open orders, on whatever week. */
+    data class Week(val title: String, val range: String, val days: List<WeekDay>, val late: Int, val noDay: Int, val before: Boolean, val after: Boolean)
+    /** The arrived ones the platform still sends (RECENT_DAYS of src/lib/store/arrivals.ts). */
+    private const val BACK_DAYS = 14L
+
+    fun pallets(n: Int) = if (n == 1) "1 bancale" else "$n bancali"
+
+    /** The week [at] weeks from this one, of the orders of one store: open ones on the day they come, arrived ones on the day they came. */
+    fun week(open: List<AOrder>, recent: List<AOrder>, today: String, at: Int): Week {
+        val t = date(today) ?: LocalDate.now(ROME)
+        val monday = t.minusDays(t.dayOfWeek.value - 1L)
+        val from = monday.plusWeeks(at.toLong())
+        val live = open.filter { it.isOpen }
+        val ids = live.map { it.id }.toSet()
+        // registered but still open (the rest is to come): only once, as an open order
+        val done = recent.filter { it.id !in ids }
+        val days = (0L..6L).map { k ->
+            val d = from.plusDays(k); val iso = d.toString()
+            val here = live.filter { dayOf(it)?.take(10) == iso } + done.filter { arrivedOn(it) == iso }
+            val l = here.map { o -> o to dueOf(o, today) }
+            WeekDay(iso, DAYS[k.toInt()].uppercase(), d.dayOfMonth, d == t, d < t, l.map { (o, s) ->
+                WeekEntry(o, s, weekSub(o, s, l.any { (x, z) -> x.id != o.id && z == s && Dock.norm(x.supplier) == Dock.norm(o.supplier) }))
+            }.sortedWith(compareBy({ it.state.done }, { it.state }, { name(it.order.supplier) }, { it.order.id })))
+        }
+        val last = live.mapNotNull { date(dayOf(it)) }.maxOrNull()
+        val to = from.plusDays(6)
+        val range = "${dayMonth(from.toString())} – ${dayMonth(to.toString())}".let { if (from.month == to.month) "${from.dayOfMonth} – ${dayMonth(to.toString())}" else it }
+        return Week(when (at) { 0 -> "Questa settimana"; 1 -> "Prossima settimana"; -1 -> "Settimana scorsa"; else -> range }, if (at in -1..1) range else "",
+            days, live.count { isLate(it, today) }, live.count { dayOf(it) == null && !isLate(it, today) },
+            before = from > t.minusDays(BACK_DAYS), after = at < 1 || (last != null && last > to))
+    }
+
+    private fun dueOf(o: AOrder, today: String): Due = when {
+        !o.isOpen -> when { o.lastResult == "refused" -> Due.REFUSED; o.missing.isNotEmpty() || o.lastResult == "partial" -> Due.SHORT; else -> Due.ARRIVED }
+        isLate(o, today) -> Due.LATE
+        isBooked(o, today) -> Due.BOOKED
+        else -> Due.EXPECTED
+    }
+
+    /** «Prenotato · 2 bancali»; two of the same supplier on one day also say the day of the order. */
+    private fun weekSub(o: AOrder, s: Due, twin: Boolean): String {
+        val load = o.booking?.let { b -> if (b.pallets > 0) pallets(b.pallets) else if (b.parcels > 0) boxes(b.parcels) else null }
+        val order = if (twin) dayMonth(o.orderedOn)?.let { "ordine $it" } ?: o.orderNo?.let { "n. $it" } else null
+        return when (s) {
+            Due.LATE -> listOfNotNull("Non arrivato", order, load)
+            Due.BOOKED -> listOfNotNull("Prenotato", order, load)
+            Due.EXPECTED -> if (order != null) listOf("Previsto", order) else listOf("Previsto, da prenotare")
+            Due.ARRIVED -> listOfNotNull("Arrivato", order, load)
+            else -> listOfNotNull(arrivedSub(o).first, order)
+        }.joinToString(" · ")
+    }
+
     /** Whether a booking of the same truck holds other orders too: they move with it (the server keeps one booking). */
     fun sameTruck(o: AOrder, open: List<AOrder>): List<AOrder> =
         if (o.booking == null || o.booking.id <= 0) emptyList() else open.filter { it.id != o.id && it.booking?.id == o.booking.id }

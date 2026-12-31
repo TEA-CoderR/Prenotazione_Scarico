@@ -293,6 +293,8 @@ internal class PageRow(val top: Int, val make: () -> View)
  * The rows are made as they are needed: a store can have a hundred orders, the supplier list has hundreds of names.
  */
 internal class FindPage(private val a: MainActivity, hint: String, private val key: String, above: List<View>, below: List<View>, bottom: Int,
+                        /** Next to the search · in place of the search (then nothing is typed on this page). */
+                        beside: View? = null, instead: View? = null,
                         private val items: (String) -> List<PageRow>) {
     private val ui = a.ui
     private val body = ui.col()
@@ -322,7 +324,10 @@ internal class FindPage(private val a: MainActivity, hint: String, private val k
         bar.setBackgroundColor(C.CANVAS)
         bar.isClickable = true
         bar.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8))
-        bar.addView(sv, FrameLayout.LayoutParams(FULL, ui.dp(44)))
+        val top = ui.row()
+        top.addView(instead ?: sv, LinearLayout.LayoutParams(0, FULL, 1f))
+        if (beside != null) top.addView(beside, LinearLayout.LayoutParams(WRAP, FULL).apply { marginStart = ui.dp(8) })
+        bar.addView(top, FrameLayout.LayoutParams(FULL, ui.dp(44)))
         line.setBackgroundColor(C.LINE2)
         line.visibility = View.INVISIBLE
         bar.addView(line, FrameLayout.LayoutParams(FULL, ui.dp(1), Gravity.BOTTOM).apply { bottomMargin = -ui.dp(8); marginStart = -ui.dp(16); marginEnd = -ui.dp(16) })
@@ -337,6 +342,13 @@ internal class FindPage(private val a: MainActivity, hint: String, private val k
     private fun place() {
         bar.translationY = (pin() - scroll.scrollY).coerceAtLeast(0).toFloat()
         line.visibility = if (scroll.scrollY > pin()) View.VISIBLE else View.INVISIBLE
+    }
+
+    /** Goes down until [v] is under the pinned bar, when it is not all on the screen. */
+    fun reveal(v: View) {
+        var y = 0; var p: View? = v
+        while (p != null && p !== body) { y += p.top; p = p.parent as? View }
+        if (p != null && y + v.height > scroll.scrollY + scroll.height) scroll.scrollTo(0, (y - ui.dp(68)).coerceAtLeast(0))
     }
 
     fun refresh() = fill(field.text.toString())

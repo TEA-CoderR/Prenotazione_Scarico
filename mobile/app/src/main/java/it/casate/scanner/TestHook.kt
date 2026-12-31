@@ -11,7 +11,7 @@ import android.content.Intent
  * scan: a barcode, as if scanned (opens the item card) once the catalog is there.
  * fit: 0 = pages not fitted to the screen (as before 2026-12-19).
  * open (page orders): arrived · notarrived · detail (+find) · new · suppliers.
- * dockbook (+find = typed) · dockday (+find = supplier) · dockbooked · dockreceive · dockbolla (+open ok · bad · bad3 · part · refused · ask · names · done · donepart · donerefused, +find): booking / receiving (2026-12-29, OrdersPages.kt).
+ * dockbook (+find = typed) · dockday (+find = supplier) · dockbooked · dockreceive · dockweek (+find = weeks from now, +open bms) · dockbolla (+open ok · bad · bad3 · part · refused · ask · names · done · donepart · donerefused, +find): booking / receiving (2026-12-29, OrdersPages.kt).
  * update: a version name, as if a newer app were on the platform (banner «Nuova versione» on Oggi).
  * In the real app (isTest = false) this does nothing.
  */
@@ -163,7 +163,7 @@ internal fun MainActivity.testHook(i: Intent?) {
             "device" -> { tab = MainActivity.Tab.HOME; render(); main.postDelayed({ menu() }, 600); return }
             "scanpage" -> { tab = MainActivity.Tab.HOME; render(); showScanPage(); return }
             // «Prenota scarico» / «Merce arrivata» / «Ordini» (2026-12-29: OrdersPages.kt, BookPage.kt, ReceivePage.kt)
-            "dockbook", "dockday", "dockbooked", "dockreceive", "dockbolla" -> { tab = MainActivity.Tab.HOME; render(); testOrders(page, i.getStringExtra("find").orEmpty()); return }
+            "dockbook", "dockday", "dockbooked", "dockreceive", "dockweek", "dockbolla" -> { tab = MainActivity.Tab.HOME; render(); testOrders(page, i.getStringExtra("find").orEmpty()); return }
             // «Altri fornitori» (SuppliersPages.kt): state = what the fake platform says of the list of LA BRIANTINA
             "supplier", "supday", "tocount" -> { testSuppliers(page, i.getStringExtra("state").orEmpty(), scan, i.getStringExtra("find").orEmpty()); return }
             "orders" -> { tab = MainActivity.Tab.ORDERS; render(); if (TestHook.open != null) testOrders(page, i.getStringExtra("find").orEmpty()); return }
@@ -254,6 +254,8 @@ private fun MainActivity.testOrders(page: String, find: String) {
             when (page) {
                 "dockbook" -> { Lists.query["book"] = find; showBookList() }
                 "dockreceive" -> { Lists.query["receive"] = find; showReceiveList() }
+                // «Merce arrivata» as a week (+find = weeks from this one, +open bms)
+                "dockweek" -> { weekAt = find.toIntOrNull() ?: 0; if (open == "bms") ordersStore = 0; showReceiveWeek() }
                 "dockday" -> pick(if (find.isEmpty()) Orders.toBook(v.open, v.today) else v.open)?.let { showBook(it) { showBookList() } }
                 "dockbooked" -> pick(v.open.filter { Orders.isBooked(it, v.today) })?.let { showBooked(it, null) }
                 "dockbolla" -> pick(Orders.comingToday(v.open, v.today).ifEmpty { v.open })?.let { testNote(it, open) }

@@ -73,6 +73,10 @@ class MainActivity : Activity() {
     /** The order pages of 2026-12-29 (OrdersPages.kt): the store chosen on the switch (null = this store) · a page that wants
      *  to be drawn again when new orders come · its search field · which way the next page slides (1 in, -1 back, 0 not). */
     internal var ordersStore: Int? = null
+    /** «Merce arrivata» as a week: which one (0 = this week) · go to today when drawn · the list opened from «In ritardo». */
+    internal var weekAt = 0
+    internal var weekToday = false
+    internal var weekLate = false
     internal var arrivalsHook: (() -> Unit)? = null
     internal var pageField: android.widget.EditText? = null
     internal var pageFieldNext: android.widget.EditText? = null

@@ -17,6 +17,11 @@ class Api(private val ctx: Context) {
         // the first builds had a wrong default (casa-te.top): a saved old address is corrected on read
         get() = (prefs.getString("url", DEFAULT_URL) ?: DEFAULT_URL).replace("casa-te.top", "casaete.top")
         set(v) = prefs.edit().putString("url", v.trim().trimEnd('/')).apply()
+    /** «Merce arrivata» opens as a week: the view this scanner used last (false = the list). */
+    var receiveWeek: Boolean
+        get() = prefs.getBoolean("receiveWeek", false)
+        set(v) = prefs.edit().putBoolean("receiveWeek", v).apply()
+
     /** DataWedge confirmed our scanner profile for this app version (else it is written again). */
     var dwOk: Boolean
         get() = prefs.getInt("dwOkVersion", -1) == appVersion

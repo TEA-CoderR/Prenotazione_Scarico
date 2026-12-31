@@ -39,6 +39,10 @@ start --es page dockday;    shot 20c-prenota-mese 6
 start --es page dockday --es find MERCURY; shot 20g-prenota-sposta 6
 start --es page dockbooked; shot 20d-prenotato 5
 start --es page dockreceive; shot 21a-merce-arrivata 5
+# the same as a week (2026-12-31)
+start --es page dockweek; shot 21o-settimana 5
+start --es page dockweek --es open bms; shot 21p-settimana-bms 5
+start --es page dockweek --es find 1; shot 21q-settimana-dopo 5
 start --es page dockbolla --es find MELONI; shot 21h-arrivo-vuoto 4
 start --es page dockbolla --es find MELONI --es open ok;      shot 21b-arrivo-tutto 16
 start --es page dockbolla --es find MELONI --es open part;    shot 21i-arrivo-manca 16

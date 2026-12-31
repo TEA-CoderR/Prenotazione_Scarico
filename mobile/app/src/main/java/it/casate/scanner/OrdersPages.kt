@@ -103,17 +103,56 @@ internal fun MainActivity.showBookList() {
 }
 
 // ---------------------------------------------------------------- Merce arrivata: who arrived
-internal fun MainActivity.openReceive() { forget("receive"); slide = 1; showReceiveList() }
+internal fun MainActivity.openReceive() { forget("receive"); forget("receiveweek"); weekAt = 0; weekToday = true; weekLate = false; slide = 1; showReceive() }
+
+/** The view this scanner used last. */
+internal fun MainActivity.showReceive() { if (api.receiveWeek && !weekLate) showReceiveWeek() else showReceiveList() }
+
+/** Seven days: who comes on which day, who came. */
+internal fun MainActivity.showReceiveWeek(move: Int = 0) {
+    val back = { home() }
+    val av = arrivals
+    val mine = av?.let { Orders.of(it.open, it, dockStore(it)) }.orEmpty()
+    val w = Orders.week(mine, av?.let { Orders.of(it.recent, it, dockStore(it)) }.orEmpty(), av?.today ?: java.time.LocalDate.now(rome).toString(), weekAt)
+    val again = { showReceiveWeek() }
+    val head = pageHead("Merce arrivata", back, newPill { slide = 1; showNewOrder(Next.RECEIVE) { slide = -1; showReceive() } })
+    var today: View? = null
+    var card: View? = null
+    fun toList() { weekLate = true; forget("receive"); slide = 1; showReceiveList() }
+    val page = FindPage(this, "", "receiveweek", listOfNotNull(head, av?.let { switchFor(it, again) }), emptyList(), 24,
+        beside = viewSwitch(true) { api.receiveWeek = false; forget("receive"); showReceiveList() },
+        instead = weekArrows(w) { d -> weekAt += d; weekToday = false; forget("receiveweek"); showReceiveWeek(d) }) {
+        if (av == null) return@FindPage waiting()
+        listOfNotNull(
+            if (w.late > 0) PageRow(16) { weekRest("In ritardo, non arrivati", w.late, true) { toList() } } else null,
+            PageRow(16) {
+                weekCard(w, { today = it }) { o, done ->
+                    slide = 1
+                    val b = { slide = -1; showReceive() }
+                    if (done) showOrder(o, b) else showReceive(o, b)
+                }.also { card = it }
+            },
+            if (w.noDay > 0) PageRow(16) { weekRest("Senza data", w.noDay, false) { toList() } } else null)
+    }
+    showList(page, "receiveweek", back, again)
+    pageField = null
+    if (move != 0) card?.let { Moves.side(it, move, ui.dpf(56f)) }
+    if (weekToday) today?.let { weekToday = false; showToday(page, it) }
+}
 
 internal fun MainActivity.showReceiveList() {
-    val back = { leaveFields(); home() }
+    // opened from «In ritardo» of the week: the late ones first, and back to the week
+    val late = weekLate
+    val back = { leaveFields(); if (late) { weekLate = false; slide = -1; showReceive() } else home() }
     val again = { showReceiveList() }
     val av = arrivals
     val head = pageHead("Merce arrivata", back, newPill { slide = 1; showNewOrder(Next.RECEIVE) { slide = -1; showReceiveList() } })
-    val page = FindPage(this, "Cerca fornitore", "receive", listOfNotNull(head, av?.let { switchFor(it, again) }), emptyList(), 24) { q ->
+    val page = FindPage(this, "Cerca fornitore", "receive", listOfNotNull(head, av?.let { switchFor(it, again) }), emptyList(), 24,
+        beside = viewSwitch(false) { weekLate = false; api.receiveWeek = true; leaveFields(); forget("receiveweek"); showReceiveWeek() }) { q ->
         if (av == null) return@FindPage waiting()
         val mine = Orders.of(av.open, av, dockStore(av))
-        sectionItems(Orders.comingList(Orders.find(mine, q), av.today), if (q.isBlank()) "Nessun ordine in arrivo" else "Nessun ordine trovato") { o, s ->
+        val secs = Orders.comingList(Orders.find(mine, q), av.today).let { l -> if (late) l.sortedByDescending { it.late } else l }
+        sectionItems(secs, if (q.isBlank()) "Nessun ordine in arrivo" else "Nessun ordine trovato") { o, s ->
             orderRow(o.supplier, Orders.sub(o, mine), right = if (s.title == "Oggi") ui.icon(Icons.NEXT, C.MUTED, 20, 2f) else dayRight(o, av.today)) {
                 leaveFields(); slide = 1
                 showReceive(o) { slide = -1; showReceiveList() }

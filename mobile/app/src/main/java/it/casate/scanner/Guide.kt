@@ -87,7 +87,14 @@ object Guide {
         "In «Tutti», in alto: gli articoli nuovi che non hai ancora venduto. Il sistema non li consiglia: scegli tu se provarli.",
         "Metti la spunta e un collo va in lista."))
 
+    // 2026-12-31 (test app only, with the order pages): the paper week planner of the stores
+    private val WEEK = Page("guide_ord_settimana", "La settimana", listOf(
+        "In «Merce arrivata», il calendario accanto alla ricerca: chi arriva ogni giorno, chi è già arrivato. Lo scanner ricorda la vista che usi.",
+        "«Prenotato»: il giorno è fissato, con i bancali. In grigio «Previsto»: è solo una stima, prenota lo scarico.",
+        "In rosso in alto quelli in ritardo. Tocca un fornitore per registrare l'arrivo."))
+
     val RELEASES = listOf(
+        Release("2026-12-31-settimana", "Merce arrivata: la settimana", listOf(WEEK), orders = true),
         Release("2026-12-30-fornitori-proposte", "Altri fornitori: più veloce", listOf(SUPPLIER_PAGES[1], NEWS, PROPOSAL), orders = true),
         Release("2026-12-29-fornitori", "Altri fornitori", SUPPLIER_PAGES, orders = true),
         Release("2026-12-29-ordini", "Ordini e arrivi", ORDERS_PAGES, orders = true),
