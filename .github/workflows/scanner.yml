@@ -177,7 +177,7 @@ jobs:
           "$BT/apksigner" verify --print-certs live.apk | grep -i "SHA-256 digest" | head -1 > live.txt
           "$BT/zipalign" -c -P 16 4 play.apk && echo "16 KB pages: ok" | tee -a play-info.txt
           grep -q "targetSdkVersion:'36'" play-info.txt
-          ! grep -E "REQUEST_INSTALL_PACKAGES|UPDATE_PACKAGES_WITHOUT" play-info.txt
+          if grep -E "REQUEST_INSTALL_PACKAGES|UPDATE_PACKAGES_WITHOUT" play-info.txt; then echo "::error::the self-update is still in"; exit 1; fi
           [ "$(tail -c 65 live.txt)" = "$(grep -i 'SHA-256 digest' play-info.txt | tail -c 65)" ] && echo "same signature as the scanners' app" | tee -a play-info.txt
         env:
           GH_TOKEN: ${{ github.token }}
