@@ -212,6 +212,20 @@ jobs:
         with:
           name: casate-scanner-play-shots
           path: play-shots
+      # like the test build: a pre-release of its own («scanner-play»), the scanners never look at it
+      - name: Publish the Google Play files
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f casate-scanner-play.apk ] || exit 0
+          (cd play-shots && zip -qr ../scanner-play-shots.zip .) || true
+          gh release delete scanner-play --yes --cleanup-tag || true
+          gh release create scanner-play casate-scanner-play.apk casate-scanner-play.aab play-info.txt $(ls scanner-play-shots.zip 2>/dev/null) \
+            --target "${{ github.event.pull_request.head.sha }}" \
+            --title "CASA&TE Scanner per Google Play 1.0.${BUILD_NUMBER}" \
+            --notes "File da caricare su Google Play (versione aggiornata dal negozio, non da sola). Schermate con dati finti." \
+            --prerelease --latest=false
 
   # screenshots of the TEST app on an emulator with a fake platform (mobile/shots): to compare with the design
   # before anyone tests it. Published as the pre-release «scanner-shots» (pull requests labelled "scanner-test").
