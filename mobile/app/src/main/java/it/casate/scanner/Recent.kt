@@ -31,6 +31,26 @@ class RecentSearches(saved: String = "") {
     companion object { const val MAX = 8 }
 }
 
+/** The words typed in the search page, newest first (RONALDO, 2027-01-01). A barcode is not a word. */
+class RecentWords(saved: String = "") {
+    private val items = ArrayList<String>()
+    init { for (l in saved.split('\n').reversed()) add(l) }
+
+    fun add(text: String) {
+        val w = text.trim().replace(Regex("\\s+"), " ")
+        if (w.length < 2 || w.all { it.isDigit() || it == ' ' }) return
+        items.removeAll { it.equals(w, ignoreCase = true) }
+        items.add(0, w)
+        while (items.size > MAX) items.removeAt(items.size - 1)
+    }
+
+    fun clear() = items.clear()
+    fun list(): List<String> = items.toList()
+    fun save(): String = items.joinToString("\n")
+
+    companion object { const val MAX = 8 }
+}
+
 /** The last hours before the list closes (2026-12-10: the yellow «Chiude tra …» banner of the list page). */
 object Deadline {
     /** The banner shows only when the list is not sent and less than this is left. */

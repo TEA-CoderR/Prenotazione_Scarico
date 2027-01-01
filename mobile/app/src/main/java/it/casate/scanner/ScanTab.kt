@@ -96,18 +96,6 @@ internal fun MainActivity.scanTab(): View {
     val body = ui.col()
     body.setPadding(ui.dp(18), ui.dp(16), ui.dp(18), ui.dp(12))
     val rest = ui.col()
-    flash?.let { msg ->
-        flash = null
-        val b = ui.row()
-        b.background = ui.bg(C.GREEN_SOFT, 14)
-        b.setPadding(ui.dp(14), ui.dp(11), ui.dp(14), ui.dp(11))
-        b.addView(ui.icon(Icons.CHECK, C.GREEN_INK, 18, 2.6f))
-        b.addView(ui.text(msg, 14f, C.GREEN_INK, ui.bold).lines(2), ui.lp(w = 0, weight = 1f, start = 10))
-        ui.tap(b, 14) { go(MainActivity.Tab.LIST) }
-        rest.addView(b, ui.lp(bottom = 12))
-        b.alpha = 0f
-        b.animate().alpha(1f).setDuration(200).start()
-    }
     update?.let { u ->
         val b = ui.row()
         b.background = ui.bg(C.BLUE_SOFT, 14, 0xFFC6D5FF.toInt())

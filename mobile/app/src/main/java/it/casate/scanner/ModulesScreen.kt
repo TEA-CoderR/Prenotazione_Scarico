@@ -165,14 +165,14 @@ internal fun MainActivity.buyTabs(onDet: Boolean): View {
         c.minimumHeight = ui.dp(40)
         if (on) { c.background = ui.bg(C.CARD, 11); c.elevation = ui.dpf(1f) }
         if (on && !soon) c.addView(ui.iconBadge(if (label == "DETERSIVI") Icons.BOTTLE else Icons.STORE, C.BLUE_SOFT, C.BLUE_INK, 22, 13, 2.2f), ui.fixed(22, 22))
-        c.addView(ui.text(label, 14f, if (on) C.INK else C.MUTED, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = if (on && !soon) 7 else 0))
+        c.addView(ui.text(label, 13f, if (on) C.INK else C.MUTED, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = if (on && !soon) 6 else 0))
         if (soon) c.addView(ui.chip("PRESTO", C.BROWN, C.BROWN_SOFT, 9f), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
         c.contentDescription = label
         if (!on) ui.tap(c, 11) { onClick() }
         seg.addView(c, ui.lp(w = 0, weight = wide))
     }
     half(onDet, "DETERSIVI", false, 1f) { go(MainActivity.Tab.SCAN) }
-    half(!onDet, "Fornitori settimanali", !ORDERS_LIVE, 1.75f) { go(MainActivity.Tab.SUPPLIERS) }
+    half(!onDet, "Fornitori settimanali", !ORDERS_LIVE, 1.15f) { go(MainActivity.Tab.SUPPLIERS) }
     return seg
 }
 

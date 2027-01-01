@@ -26,7 +26,7 @@ MONDAY = TODAY - timedelta(days=TODAY.weekday())
 VSTART = TODAY - timedelta(days=4)
 VEND = TODAY + timedelta(days=13)
 SOURCES = ["MELONI", "SAPI", "DETERGROUP"]
-DIRECTS = ["HENKEL DIRETTO"]
+DIRECTS = ["HENKEL DIRETTO", "LA BRIANTINA SPA"]
 
 # ean, name, griglia, sources, subEan, subName, direct, pack, dept | store: stock, sold30, transit, suggest, price, vol
 ITEMS = [
@@ -47,6 +47,8 @@ ITEMS = [
     # «Fuori assortimento» (in no Griglia, no direct supplier): still in the shop · shelf empty · a wholesaler still has it
     ("8000000000222", "SOLE PIATTI LIMONE 1,1 L", 0, [], "", "", -1, 12, "PIATTI", 6, 3, 0, None, 1.79, None),
     ("8000000000345", "DIXAN GEL MARSIGLIA 25 LAV", 2, [], "", "", -1, 8, "BUCATO", 0, 0, 0, None, 6.49, None),
+    # of a supplier of «Fornitori settimanali»: scanned in DETERSIVI it goes in that supplier's list
+    ("8001001000009", "RUNNER ORO 30 CM X 5 M", 0, [], "", "", 1, 12, "FESTE", 20, 2, 0, None, 3.99, None),
     ("8000000000468", "AJAX VETRI SPRAY 750 ML", 0, [2], "", "", -1, 12, "CASA", 2, 5, 0, None, 2.29, None),
 ]
 

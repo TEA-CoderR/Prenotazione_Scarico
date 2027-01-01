@@ -78,6 +78,15 @@ fun Ui.primary(label: String, color: Int = C.BLUE, enabled: Boolean = true, icon
     return tap(r, 16, enabled) { r.haptic(); if (enabled) onClick() else whyDisabled?.invoke() }
 }
 
+/** Like [primary] for a longer text: no icon, the letters shrink a little when it would not fit («Aggiungi a La Briantina»). */
+fun Ui.primaryFit(label: String, color: Int, onClick: () -> Unit): View {
+    val t = text(label, 16f, Color.WHITE, bold).apply {
+        gravity = Gravity.CENTER; maxLines = 1; background = bg(color, 16); setPadding(dp(8), 0, dp(8), 0); contentDescription = label
+        setAutoSizeTextTypeUniformWithConfiguration(13, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+    }
+    return tap(t, 16) { t.haptic(); onClick() }
+}
+
 /** Quiet text action ("Annulla", "Togli dalla lista"). */
 fun Ui.ghost(label: String, color: Int = C.INK, onClick: () -> Unit): View {
     val t = text(label, 15f, color, medium).apply { gravity = Gravity.CENTER; minHeight = dp(48); setPadding(dp(16), 0, dp(16), 0) }

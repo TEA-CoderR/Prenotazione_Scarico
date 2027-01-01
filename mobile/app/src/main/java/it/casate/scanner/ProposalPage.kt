@@ -341,7 +341,7 @@ internal fun MainActivity.placeApproved() {
         val n = x.request.boxes ?: continue
         if (supRow(x.key, x.item.ean)?.line == null) {
             supPut(x.key, x.item.ean, SLine(x.item.ean, x.item.name, n, true, "Proposto dal negozio", api.deviceName, System.currentTimeMillis()))
-            supNews[x.key] = "In Griglia: ${x.item.name.take(36)} · ${boxesText(n)}"
+            supNews[x.key] = Said("Aggiunto alla lista ${Orders.name(v.plans.firstOrNull { it.key == x.key }?.name.orEmpty())}", "Ora è in Griglia · ${boxesText(n)} · ${x.item.name}")
         }
         markRequestSeen(x.request)
     }

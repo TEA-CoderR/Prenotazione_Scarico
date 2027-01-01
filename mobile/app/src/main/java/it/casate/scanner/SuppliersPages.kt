@@ -256,11 +256,8 @@ internal fun MainActivity.openSupplier(key: String) {
 }
 
 // ---------------------------------------------------------------- one supplier
-/** What was just done on the card, on top of the supplier's page: supplier, text, when. */
-private var supFlash: Triple<String, String, Long>? = null
-
 /** Approved by the office and put in the list meanwhile: said when the supplier's page opens. */
-internal val supNews = HashMap<String, String>()
+internal val supNews = HashMap<String, Said>()
 
 internal fun MainActivity.showSupplier(key: String) {
     val c = supCard(key) ?: return supHome()
@@ -289,19 +286,6 @@ internal fun MainActivity.showSupplier(key: String) {
     val changed: () -> Unit = { supCard(key)?.let { total(it); tabsOf(it) } }
     total(c)
     above += top
-    // it stays a few seconds: the page is drawn again as soon as the server has the change
-    supNews.remove(key)?.let { supFlash = Triple(key, it, System.currentTimeMillis()) }
-    flash?.let { supFlash = Triple(key, it, System.currentTimeMillis()); flash = null }
-    // over the buttons, not on top: seen wherever the list was left, and the rows do not move when it goes
-    val band = supFlash?.takeIf { it.first == key && System.currentTimeMillis() - it.third < 4000 }?.let { (_, f, at) ->
-        val b = ui.row()
-        b.background = ui.bg(C.GREEN_SOFT, 16)
-        b.setPadding(ui.dp(14), ui.dp(11), ui.dp(14), ui.dp(11))
-        b.addView(ui.icon(Icons.CHECK, C.GREEN_INK, 18, 2.6f))
-        b.addView(ui.text(f, 14f, C.GREEN_INK, ui.bold).lines(2), ui.lp(w = 0, weight = 1f, start = 10))
-        main.postDelayed({ b.visibility = View.GONE }, (at + 4000 - System.currentTimeMillis()).coerceAtLeast(0))
-        b
-    }
     val open = { i: SItem -> leaveFields(); openSupplierItem(key, i.ean, i.ean) { showSupplier(key) } }
     val find = FindPage(this, "Cerca articolo o codice", page0, above, listOf(tabs), 24) { q ->
         fun card(l: List<SItem>, note: (SRow) -> Pair<String, Boolean> = SupplierOrders::stockNote): List<PageRow> =
@@ -328,9 +312,10 @@ internal fun MainActivity.showSupplier(key: String) {
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
     root.addView(find.view, ui.lp(h = 0, weight = 1f))
-    if (band != null) root.addView(band, ui.lp(top = 8, bottom = 8).apply { marginStart = ui.dp(16); marginEnd = ui.dp(16) })
     root.addView(foot)
     showFull(root, dark = false) { supHome() }
+    pageFoot = foot
+    supNews.remove(key)?.let { notice.show(it) }
     restoreScrolls(root)
     pageField = find.field
     scanHook = { raw -> leaveFields(); supplierScan(raw, key) }
@@ -713,7 +698,8 @@ internal fun MainActivity.stepsCard(steps: List<Step>, c: LinearLayout = block()
 internal fun MainActivity.supplierScan(raw: String, key: String?): Boolean {
     val ks = Catalog.keys(raw).ifEmpty { return false }
     val p0 = pending
-    if (sheet.isOpen && p0 != null && (p0.supplier != null || p0.prop != null) && Catalog.keys(p0.scan).firstOrNull() == ks.first()) {
+    if (sheet.isOpen && p0 != null && (p0.supplier != null || p0.prop != null || p0.from != null || p0.office) && Catalog.keys(p0.scan).firstOrNull() == ks.first()) {
+        if (p0.office || p0.prop == null && !p0.orderable) return true
         p0.boxes = (p0.boxes + 1).coerceAtMost(SupplierOrders.MAX); beep(Kind.ORDER); showItem(); return true
     }
     val names = ks + listOfNotNull(catalog?.find(raw)?.ean)            // another barcode of the same item
@@ -725,14 +711,20 @@ internal fun MainActivity.supplierScan(raw: String, key: String?): Boolean {
     }
     if (sheet.isOpen) sheet.close()
     if (key == null && plans.isEmpty()) return false
-    // an item of the DETERSIVI list opens there
     val v = catalog?.judge(raw)
-    if (v != null && v.kind in setOf(Kind.ORDER, Kind.SUBSTITUTE, Kind.NOT_AVAILABLE)) { toast("È nella lista DETERSIVI"); tab = MainActivity.Tab.SCAN; render(); openItem(raw) }
-    else openProposal(raw) { if (key != null) showSupplier(key) else render() }
+    val back = { if (key != null) showSupplier(key) else render() }
+    val ean = v?.item?.ean ?: ks.first()
+    when (Route.fromWeekly(v?.kind, Route.office(v?.item, plans), list.request(ean)?.let { it.status != "cancelled" } == true)) {
+        // added to DETERSIVI from here; the store stays with its supplier
+        Route.To.DETERSIVI -> openItem(raw, plans.firstOrNull { it.key == key }?.let { Orders.name(it.name) } ?: "Fornitori settimanali", back)
+        Route.To.OFFICE -> openOffice(raw, v!!.item!!, back)
+        else -> openProposal(raw, back)
+    }
     return true
 }
 
-internal fun MainActivity.openSupplierItem(key: String, ean: String, raw: String, after: () -> Unit) {
+/** from = scanned in DETERSIVI: the item goes in this supplier's list, the store stays there. */
+internal fun MainActivity.openSupplierItem(key: String, ean: String, raw: String, from: String? = null, after: () -> Unit) {
     val p = suppliers?.plans?.firstOrNull { it.key == key } ?: return
     val i = p.item(ean) ?: return
     val r = supRow(key, ean) ?: return
@@ -740,6 +732,7 @@ internal fun MainActivity.openSupplierItem(key: String, ean: String, raw: String
     val item = Item(i.ean, i.name.ifEmpty { known?.name ?: i.ean }, 1, emptyList(), "", "", p.name, i.pack)
     val x = Pending(raw, Verdict(Kind.ORDER, item, null), if (r.boxes > 0) r.boxes else 1, remind = false)
     x.supplier = key
+    x.from = from
     x.after = after
     r.line?.reason?.let { w -> x.reason = if (w in WHY_REASONS || w == SupplierOrders.WHY_MIN) w else { x.other = w; "Altro" } }
     pending = x
@@ -773,16 +766,15 @@ internal fun MainActivity.supTotalLine(key: String, ean: String, boxes: Int): St
     return Orders.name(c.plan.name) + " " + v + (if (m == null) "" else if (sum(m.eur) >= m.value - 0.005) " · minimo ok" else " · minimo ${SupplierOrders.minText(m)}")
 }
 
-/** What was decided on the card goes in the supplier's list. Returns what to flash. */
-internal fun MainActivity.supCommit(p: Pending, ean: String, why: String?): String? {
+/** What was decided on the card goes in the supplier's list. Returns what to say. */
+internal fun MainActivity.supCommit(p: Pending, ean: String, why: String?): Said? {
     val key = p.supplier ?: return null
     val r = supRow(key, ean) ?: return null
-    if (p.boxes == 0 && r.sugg <= 0) { if (r.line != null) { supPut(key, ean, null); return "Tolto: ${r.item.name.take(36)}" }; return null }
+    val list = Orders.name(suppliers?.plans?.firstOrNull { it.key == key }?.name.orEmpty())
+    if (p.boxes == 0 && r.sugg <= 0) { if (r.line != null) { supPut(key, ean, null); return Said.put(list, r.item.name, 0, 1) }; return null }
     supPut(key, ean, supLine(r, p.boxes, p.boxes > 0, why))
-    return when {
-        p.boxes == 0 -> "Tolto dalla lista: ${r.item.name.take(36)}"
-        else -> "In lista: ${r.item.name.take(36)} · ${p.boxes} ${colli(p.boxes)}"
-    }
+    // a suggested item is in the list by itself: from DETERSIVI the store has just put it there
+    return Said.put(list, r.item.name, p.boxes, if (r.inList && (p.from == null || r.line != null)) r.boxes else 0)
 }
 
 // ---------------------------------------------------------------- Da contare

@@ -69,16 +69,6 @@ internal fun MainActivity.detHome(): View {
         body.addView(st, ui.lp(top = 10))
     }
 
-    flash?.let { msg ->
-        flash = null
-        val b = ui.row()
-        b.background = ui.bg(C.GREEN_SOFT, 14)
-        b.setPadding(ui.dp(14), ui.dp(11), ui.dp(14), ui.dp(11))
-        b.addView(ui.icon(Icons.CHECK, C.GREEN_INK, 18, 2.6f))
-        b.addView(ui.text(msg, 14f, C.GREEN_INK, ui.bold).lines(2), ui.lp(w = 0, weight = 1f, start = 10))
-        ui.tap(b, 14) { go(MainActivity.Tab.LIST) }
-        body.addView(b, ui.lp(top = 12))
-    }
     // the new version of the app is on Oggi now (updateBanner, 2026-12-19)
 
     // the dark card: this week's list

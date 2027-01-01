@@ -101,8 +101,11 @@ class MainActivity : Activity() {
     internal lateinit var sheet: SheetHost
     internal var offline = false
     private var syncing = false
-    /** One line shown once (green toast-like bar on the scan tab) after something was put in the list. */
-    internal var flash: String? = null
+    /** The short message at the bottom after something was put in a list (Notice.kt). */
+    internal val notice by lazy { NoticeHost(this) }
+    /** The buttons at the bottom of the full page on screen: the message stays over them. */
+    internal var pageFoot: View? = null
+    internal fun bottomBar(): View? = if (fullScreen) pageFoot else navParts?.second
     internal var search = ""
     /** Set while the home page is in «search» mode (header and bottom bar hidden): Back leaves it. */
     internal var searchExit: (() -> Unit)? = null
@@ -529,6 +532,7 @@ class MainActivity : Activity() {
         saveScrolls(page)
         finder = null
         navParts = null
+        pageFoot = null
         arrivalsHook = null
         suppliersHook = null
         pageField = null
@@ -617,6 +621,7 @@ class MainActivity : Activity() {
     // ================================================================== scanning
     internal fun onScan(raw: String) {
         if (forcedView != null) return     // forced update: nothing works until the app is updated
+        notice.hide()
         // a page that reads the scans itself (picking / receiving a transfer)
         scanHook?.let { if (it(raw)) return }
         if (fullScreen && Guide.open) { api.guideSeen = guideNow().id; render() }

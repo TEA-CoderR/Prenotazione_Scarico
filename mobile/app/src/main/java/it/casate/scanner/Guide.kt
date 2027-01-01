@@ -113,6 +113,13 @@ object Guide {
         "«Mese»: ogni mese ha il suo nome (gen, feb, mar…)."))
 
     // 2027-01-01: «Arrivi e vendite» redone
+    private val OTHER_LIST = Page("guide_altra_lista", "Ogni articolo nella sua lista", listOf(
+        "Scansiona qualsiasi articolo, in DETERSIVI o in Fornitori settimanali: in alto vedi in quale lista va.",
+        "Il pulsante lo aggiunge a quella lista. In basso compare un messaggio per qualche secondo.",
+        "Poi torni dov'eri. Se c'è scritto «Lo ordina l'ufficio» non devi fare niente."))
+    private val WORDS = Page("guide_cerca_parole", "Cerca: le parole già usate", listOf(
+        "Tocca una parola per cercarla di nuovo. «Cancella» le toglie tutte.",
+        "Qui sotto gli articoli che hai aperto."))
     private val ARRIVI = Page("guide_arrivi", "Arrivi e vendite", listOf(
         "Sulla scheda di un articolo tocca «Arrivi e vendite».",
         "«In arrivo»: che giorno arriva e quanti pezzi. Verde = scarico prenotato, grigio = solo previsto.",
@@ -120,6 +127,7 @@ object Guide {
         "In basso i pezzi che hanno il BMS e gli altri negozi."))
 
     val RELEASES = listOf(
+        Release("2027-01-01-liste", "Scansiona e aggiungi", listOf(OTHER_LIST, WORDS), orders = true),
         Release("2027-01-01-arrivi", "Arrivi e vendite", listOf(ARRIVI)),
         Release("2026-12-31-vendite-date", "Vendite: date più chiare", listOf(SALES_DATES)),
         Release("2026-12-31-settimanali", "Fornitori settimanali", listOf(STEPS, CAMERA), orders = true),
