@@ -850,7 +850,8 @@ private fun MainActivity.inStoreFromSheet(p: Pending, ean: String, name: String,
     val keep = p
     sheet.onClose = null
     sheet.close(false)
-    showInStore(ean, name, info, pack) { backToCard(keep) }
+    val who = p.supplier?.let { k -> suppliers?.plans?.firstOrNull { it.key == k }?.name }.orEmpty()
+    showInStore(ean, name, info, pack, chart = false, supplier = who) { backToCard(keep) }
 }
 
 /** The page the card was opened from, with the card on it again. */

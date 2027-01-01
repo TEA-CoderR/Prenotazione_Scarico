@@ -112,7 +112,15 @@ object Guide {
         "Tocca una settimana: si apre sui suoi giorni, con il giorno e la data (lun 30, mar 1…).",
         "«Mese»: ogni mese ha il suo nome (gen, feb, mar…)."))
 
+    // 2027-01-01: «Arrivi e vendite» redone
+    private val ARRIVI = Page("guide_arrivi", "Arrivi e vendite", listOf(
+        "Sulla scheda di un articolo tocca «Arrivi e vendite».",
+        "«In arrivo»: che giorno arriva e quanti pezzi. Verde = scarico prenotato, grigio = solo previsto.",
+        "«Arrivi»: ogni quanto arriva e quanti pezzi hai venduto dopo ogni arrivo.",
+        "In basso i pezzi che hanno il BMS e gli altri negozi."))
+
     val RELEASES = listOf(
+        Release("2027-01-01-arrivi", "Arrivi e vendite", listOf(ARRIVI)),
         Release("2026-12-31-vendite-date", "Vendite: date più chiare", listOf(SALES_DATES)),
         Release("2026-12-31-settimanali", "Fornitori settimanali", listOf(STEPS, CAMERA), orders = true),
         Release("2026-12-31-logo", "Il logo del fornitore", listOf(LOGO), orders = true),

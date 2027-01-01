@@ -65,21 +65,31 @@ LINES = [  # ean, boxes, kind, reason
 NAMES = {i[0]: i[1] for i in ITEMS}
 
 
+def arrived(pack, stock, sold):
+    """Deliveries (newest first): day, pieces, 1 = transfer, from, sold until the next one."""
+    d = lambda k: int((TODAY - timedelta(days=k)).strftime("%Y%m%d"))
+    p = pack or 6
+    return [[d(9), p, 0, "MELONI", 8], [d(37), 2 * p, 0, "MELONI", 2 * p - 3], [d(52), 5, 1, "MARLIA", 5], [d(66), p, 0, "MELONI", p],
+            [d(95), 2 * p, 0, "MELONI", 2 * p], [d(130), 2 * p, 0, "MELONI"]]
+
+
 def catalog():
     items, store = [], []
     for (ean, name, g, src, sub, subn, d, pack, dept, stock, sold, transit, sugg, price, vol) in ITEMS:
         items.append([ean, name, g, src, sub, subn, d, pack, round(price * 0.62, 2), src[0] if src else -1])
         v = [vol, sold * 0.9, 0, "VOLANTINO 05/11", int(sold * 0.8), False, dept] if vol else None
         store.append([ean, stock, sold, transit, sugg, round(price * 0.62, 2), price, None, None, pack, 3 if ean == "8000000000093" else 1,
-                      1 if ean == "8000000000031" else 0, [[int((TODAY - timedelta(days=9)).strftime("%Y%m%d")), 12, 0, "MELONI", 8]],
-                      [round(sold * f) for f in (0.7, 0.8, 0.9, 1.0, 0.8, 1.1, 1.2, 0.9, 1.0, 0.9, 1.0, 0.6)], [["MARLIA", 14], ["FOIANO", 6]], v, [round(sold * 1.9), round(sold * 2.8)],
+                      1 if ean == "8000000000031" else 0, arrived(pack, stock, sold),
+                      [round(sold * f) for f in (0.7, 0.8, 0.9, 1.0, 0.8, 1.1, 1.2, 0.9, 1.0, 0.9, 1.0, 0.6)], [["BMS", 0 if stock > 20 else 48], ["FOIANO", 6], ["MARLIA", 14], ["S.MARCO", 0], ["S.CONCORDIO", 9]], v, [round(sold * 1.9), round(sold * 2.8)],
                       [round(sold * f) for f in (0.6, 0.7, 0.8, 0.8, 0.7, 0.9, 1.1, 0.8, 0.8, 0.7, 0.9, 1.0)],
                       # weekly sales (DETERSIVO items ordered from the wholesalers): 26 weeks, the last = this week so far
                       [MONDAY.isoformat(), [max(0, round(sold / 4.3 * (0.6 + 0.8 * ((k * 5 + len(name)) % 7) / 6))) for k in range(25)]
                        + [round(sold / 4.3 * (TODAY.weekday() + 1) / 7)]] if (g or src) else None,
                       # every item (the chart month → week → day): 53 weeks + each day from 12 weeks before this Monday to today
                       [MONDAY.isoformat(), [max(0, round(sold / 4.3 * (0.6 + 0.8 * ((k * 3 + len(name)) % 7) / 6))) for k in range(53)],
-                       [((k * 7 + len(name)) % 5) // 2 for k in range(84 + TODAY.weekday() + 1)]]])
+                       [((k * 7 + len(name)) % 5) // 2 for k in range(84 + TODAY.weekday() + 1)]]]
+                     # the orders on their way: ordered on, supplier, boxes, pieces (transfers), the day, booked
+                     + ([[[day(-3), "MELONI", transit, None, day(4), 1 if transit > 1 else 0]]] if transit else []))
     return {"id": 77, "week": MONDAY.isoformat(), "publishedAt": iso(NOW - timedelta(hours=3)), "sources": SOURCES, "directs": DIRECTS,
             "items": items, "store": store, "imageUrl": "", "advice": {"horizon": 14, "dataDate": TODAY.isoformat()},
             "volantino": {"name": "VOLANTINO " + VSTART.strftime("%d/%m"), "start": VSTART.isoformat(), "end": VEND.isoformat(), "days": 17, "items": 239},
@@ -267,7 +277,8 @@ def order_lines(n, boxes):
 def arrivals():
     def o(i, sup, exp, status, late=False, boxes=12, n=8, is_open=True, rec=None, booking=None, manual=False, no=None, gi=None, ent=3, on=-5, note=None):
         return {"id": i, "supplier": sup, "orderedOn": day(on), "expected": exp, "status": status, "isOpen": is_open, "late": late, "boxes": boxes,
-                "lines": order_lines(n, boxes), "note": note, "receipts": [rec] if rec else [], "booking": booking, "manual": manual, "orderNo": no,
+                # order 1 also brings an item of the catalog (its page «Arrivi e vendite» shows this booking)
+                "lines": order_lines(n, boxes)[:-1] + [dict(x, ean="8000000000079" if i == 1 else x["ean"]) for x in order_lines(n, boxes)[-1:]], "note": note, "receipts": [rec] if rec else [], "booking": booking, "manual": manual, "orderNo": no,
                 "goodsIn": gi, "entityCode": ent, "store": "BMS" if ent == 0 else "SAN FILIPPO"}
 
     def missing(oid, sup, no, gi):

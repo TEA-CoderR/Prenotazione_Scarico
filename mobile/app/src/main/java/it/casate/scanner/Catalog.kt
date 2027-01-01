@@ -66,6 +66,8 @@ data class StoreInfo(
      */
     val salesWeeks: List<Double>? = null,
     val salesDays: List<Double>? = null,
+    /** The orders on their way (2027-01-01); empty = none, or an older office program ([transitBoxes] still says how many boxes). */
+    val coming: List<Coming> = emptyList(),
     val salesFrom: String = "",
 ) {
     /**
@@ -115,6 +117,9 @@ data class StoreInfo(
 }
 
 /** One delivery: day (yyyymmdd), pieces, from a supplier or moved from another store / the BMS warehouse. */
+/** An order on its way with this item, as the office published it: ordered on, supplier, boxes (null for a transfer: [pcs]), the day, booked. */
+data class Coming(val ordered: String?, val from: String, val boxes: Double?, val pcs: Double?, val day: String?, val booked: Boolean)
+
 data class Arrival(val day: Int, val qty: Double, val transfer: Boolean, val from: String, val soldSince: Double? = null) {
     val dayText get() = "%02d/%02d/%02d".format(day % 100, day / 100 % 100, day / 10000 % 100)
 }
