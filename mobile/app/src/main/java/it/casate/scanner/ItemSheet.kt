@@ -882,11 +882,11 @@ private fun MainActivity.stockChoices(p: Pending, ean: String, name: String, sys
     body.setPadding(ui.dp(18), ui.dp(18), ui.dp(18), ui.dp(16))
     body.addView(ui.text("La giacenza è sbagliata?", 22f, C.INK, ui.bold).oneLine())
     body.addView(ui.text("A sistema ${n(sys.stock)} pz · ${name.take(40)}", 13f, C.MUTED).oneLine(), ui.lp(top = 4))
-    fun option(icon: Icons.Spec, fg: Int, fill: Int, line: Int, title: String, sub: String, onClick: () -> Unit) {
+    fun option(pic: Pics.Pic, fg: Int, fill: Int, line: Int, title: String, sub: String, onClick: () -> Unit) {
         val r = ui.row()
         r.background = ui.bg(fill, 18, line, 2)
         r.setPadding(ui.dp(16), ui.dp(16), ui.dp(14), ui.dp(16))
-        r.addView(ui.iconBadge(icon, Color.WHITE, fg, 48, 24, 2.2f))
+        r.addView(ui.pic(pic, 44))
         val t = ui.col()
         t.addView(ui.text(title, 17f, C.INK, ui.bold))
         t.addView(ui.text(sub, 13f, C.MUTED).lines(2), ui.lp(top = 3))
@@ -896,20 +896,20 @@ private fun MainActivity.stockChoices(p: Pending, ean: String, name: String, sys
         body.addView(r, ui.lp(top = 14))
     }
     if (p.stockForWhy) {
-        option(Icons.BOX, C.RED_INK, C.RED_BG, 0xFFF7C6C0.toInt(), "Conta adesso e aggiungi", "Lo conti ora, lo segnali e va in lista") {
+        option(Pics.COUNT, C.RED_INK, C.RED_BG, 0xFFF7C6C0.toInt(), "Conta adesso e aggiungi", "Lo conti ora, lo segnali e va in lista") {
             countFromSheet(p, ean, name, sys, forWhy = true)
         }
-        option(Icons.LIST, C.AMBER_INK, C.AMBER_SOFT, C.AMBER_LINE, "Aggiungi e contalo dopo", "Va in lista ora e in «Da contare»") {
+        option(Pics.CLOCK, C.AMBER_INK, C.AMBER_SOFT, C.AMBER_LINE, "Aggiungi e contalo dopo", "Va in lista ora e in «Da contare»") {
             toCount.add(ean, name, System.currentTimeMillis()); saveToCount()
             p.reason = "Giacenza da verificare · da contare"
             p.mode = 0
             done(commitWithReason(p, ean, name, "Giacenza da verificare · da contare"))
         }
     } else {
-        option(Icons.BOX, C.RED_INK, C.RED_BG, 0xFFF7C6C0.toInt(), "Conta adesso", "Scaffale e magazzino, poi lo segnali all'ufficio") {
+        option(Pics.COUNT, C.RED_INK, C.RED_BG, 0xFFF7C6C0.toInt(), "Conta adesso", "Scaffale e magazzino, poi lo segnali all'ufficio") {
             countFromSheet(p, ean, name, sys, forWhy = false)
         }
-        option(Icons.LIST, C.AMBER_INK, C.AMBER_SOFT, C.AMBER_LINE, "Metti in «Da contare»", "Lo conti dopo con gli altri · intanto continui") {
+        option(Pics.CLOCK, C.AMBER_INK, C.AMBER_SOFT, C.AMBER_LINE, "Metti in «Da contare»", "Lo conti dopo con gli altri · intanto continui") {
             toCount.add(ean, name, System.currentTimeMillis()); saveToCount()
             p.mode = 0
             toast("In «Da contare» · ${toCount.size}")

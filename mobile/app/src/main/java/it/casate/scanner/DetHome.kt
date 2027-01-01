@@ -17,13 +17,13 @@ internal fun MainActivity.leftShort(deadline: Long): String {
     return when { d > 0 -> "${d}g ${h}h"; h > 0 -> "${h}h ${m}m"; else -> "${m}m" }
 }
 
-/** One tappable row of the new look: coloured square icon, title, line under it, chevron. */
-internal fun MainActivity.navRow(icon: Icons.Spec, fg: Int, fill: Int, title: String, sub: String, subFg: Int = C.MUTED,
+/** One tappable row of the new look: icon, title, line under it, chevron. */
+internal fun MainActivity.navRow(pic: Pics.Pic, title: String, sub: String, subFg: Int = C.MUTED,
                                  line: Int = C.LINE, onClick: () -> Unit): View {
     val r = ui.row()
     r.background = ui.bg(C.CARD, 18, line)
     r.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12))
-    r.addView(ui.iconBadge(icon, fill, fg, 44, 22, 2.2f), ui.fixed(44, 44))
+    r.addView(ui.pic(pic), ui.fixed(40, 40))
     val t = ui.col()
     t.addView(ui.text(title, 15f, C.INK, ui.bold).lines(2))
     if (sub.isNotEmpty()) t.addView(ui.text(sub, 13f, subFg).lines(2), ui.lp(top = 2))
@@ -140,22 +140,22 @@ internal fun MainActivity.detHome(): View {
     val coming = cks.filter { it.level == 1 }
     fun names(c: List<MainActivity.Check>) = c.take(2).joinToString(" · ") { it.line.name } + (if (c.size > 2) " · …" else "")
     fun add(v: View) = todo.addView(v, ui.lp(top = if (todo.childCount == 0) 0 else 8))
-    if (notOrderable.isNotEmpty()) add(navRow(Icons.EXCL, C.RED_INK, C.RED_SOFT,
+    if (notOrderable.isNotEmpty()) add(navRow(Pics.ALERT,
         if (notOrderable.size == 1) "1 non più ordinabile" else "${notOrderable.size} non più ordinabili", names(notOrderable)) { go(MainActivity.Tab.TASKS) })
-    if (much.isNotEmpty()) add(navRow(Icons.EXCL, C.RED_INK, C.RED_SOFT,
+    if (much.isNotEmpty()) add(navRow(Pics.ALERT,
         if (much.size == 1) "1 con tanta scorta" else "${much.size} con tanta scorta", much.first().line.name + " · " + much.first().text) { go(MainActivity.Tab.TASKS) })
-    if (coming.isNotEmpty()) add(navRow(Icons.TRUCK, C.BLUE_INK, C.BLUE_SOFT,
+    if (coming.isNotEmpty()) add(navRow(Pics.TRUCK,
         if (coming.size == 1) "1 già in arrivo" else "${coming.size} già in arrivo", names(coming)) { go(MainActivity.Tab.TASKS) })
-    if (nCount > 0) add(navRow(Icons.HASH, C.AMBER_INK, 0xFFFFF3D6.toInt(),
+    if (nCount > 0) add(navRow(Pics.COUNT,
         "Conta $nCount " + (if (nCount == 1) "articolo" else "articoli"), "Giacenza da verificare") { go(MainActivity.Tab.TASKS) })
     val back = backInStock()
-    if (back.isNotEmpty()) add(navRow(Icons.REFRESH, C.GREEN_INK, C.GREEN_SOFT,
+    if (back.isNotEmpty()) add(navRow(Pics.PRODUCT,
         if (back.size == 1) "1 di nuovo disponibile" else "${back.size} di nuovo disponibili", "Li avevi chiesti: ora si possono ordinare") { go(MainActivity.Tab.TASKS) })
     val vol = catalog?.volantino
     if (vol != null && !sent) {
         val c = Volantino.counts(volRows())
         val n = c[Volantino.Filter.TODO] ?: 0
-        if (n > 0) add(navRow(Icons.TAG, C.VIOLET_INK, 0xFFF1E8FD.toInt(), "Volantino ${Volantino.dm(vol.start)}: $n da preparare", "Aggiungili con un tocco") { go(MainActivity.Tab.VOLANTINO) })
+        if (n > 0) add(navRow(Pics.LEAFLET, "Volantino ${Volantino.dm(vol.start)}: $n da preparare", "Aggiungili con un tocco") { go(MainActivity.Tab.VOLANTINO) })
     }
     if (todo.childCount > 0) {
         body.addView(sectionHead("Prima di inviare", if (todo.childCount == 1) "1 cosa" else "${todo.childCount} cose"), ui.lp(top = 24))
@@ -169,9 +169,9 @@ internal fun MainActivity.detHome(): View {
         val d = Volantino.daysTo(vol.start, java.time.LocalDate.now())
         val e = Volantino.daysTo(vol.end, java.time.LocalDate.now())
         val whenTxt = when { d == null -> ""; d > 1L -> "parte tra $d giorni"; d == 1L -> "parte domani"; d == 0L -> "parte oggi"; e != null && e >= 0L -> "in corso · fino al ${Volantino.dm(vol.end)}"; else -> "finito" }
-        more.addView(navRow(Icons.LEAFLET, C.BLUE_INK, C.BLUE_SOFT, "Volantino ${Volantino.dm(vol.start)} – ${Volantino.dm(vol.end)}",
+        more.addView(navRow(Pics.LEAFLET, "Volantino ${Volantino.dm(vol.start)} – ${Volantino.dm(vol.end)}",
             listOf("${vol.items} articoli", whenTxt).filter { it.isNotEmpty() }.joinToString(" · ")) { go(MainActivity.Tab.VOLANTINO) })
-    } else more.addView(navRow(Icons.LEAFLET, C.MUTED, 0xFFF1F4F8.toInt(), "Prossimo volantino", "L'ufficio non l'ha ancora caricato") { go(MainActivity.Tab.VOLANTINO) })
+    } else more.addView(navRow(Pics.LEAFLET, "Prossimo volantino", "L'ufficio non l'ha ancora caricato") { go(MainActivity.Tab.VOLANTINO) })
     val prev = list.server?.previous
     val w = prev?.let { History.week(it) }
     val hsub = when {
@@ -180,7 +180,7 @@ internal fun MainActivity.detHome(): View {
         else -> listOfNotNull(weekNo(w.list.week), "${w.ordered} su ${w.items.size} ordinati",
             w.notOrdered.takeIf { it > 0 }?.let { "$it non ordinati" }).joinToString(" · ")
     }
-    more.addView(navRow(Icons.CLOCK, C.BLUE_INK, C.BLUE_SOFT, "Ordini passati", hsub) { openHistory() }, ui.lp(top = 8))
+    more.addView(navRow(Pics.CLOCK, "Ordini passati", hsub) { openHistory() }, ui.lp(top = 8))
     body.addView(more, ui.lp(top = 10))
     // search the DETERSIVI catalog (2026-12-10, the store: a round button like on the lists, a field takes too much room)
     val stage = FrameLayout(this)
@@ -218,7 +218,7 @@ internal fun MainActivity.detTabs(on: Int): View {
     c.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), 0)
     val top = ui.row()
     top.addView(roundBack("DETERSIVI") { go(MainActivity.Tab.SCAN) }, ui.fixed(40, 40))
-    top.addView(ui.iconBadge(Icons.BOTTLE, C.BLUE_SOFT, C.BLUE_INK, 28, 16, 2.2f), LinearLayout.LayoutParams(ui.dp(28), ui.dp(28)).apply { marginStart = ui.dp(10) })
+    top.addView(ui.pic(Pics.BOTTLE, 28), LinearLayout.LayoutParams(ui.dp(28), ui.dp(28)).apply { marginStart = ui.dp(10) })
     top.addView(ui.text("DETERSIVI", 12f, C.BLUE_INK, ui.bold).apply { letterSpacing = 0.08f }.oneLine(), ui.lp(w = 0, weight = 1f, start = 8))
     c.addView(top)
     val seg = ui.row()

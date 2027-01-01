@@ -84,7 +84,7 @@ internal fun MainActivity.tasksTab(): View {
         }
         if (reqs.isNotEmpty()) c.addView(ui.divider())
         val waiting = Requests.counts(allReqs)[Requests.Filter.WAITING] ?: 0
-        c.addView(ui.listRow(ui.iconBadge(Icons.LIST, C.BLUE_SOFT, C.BLUE_INK, 40, 20, 2.2f), "Tutte le richieste",
+        c.addView(ui.listRow(ui.pic(Pics.SEND), "Tutte le richieste",
             "$nAll negli ultimi 90 giorni" + (if (waiting > 0) " · $waiting in attesa" else ""), C.MUTED,
             ui.icon(Icons.NEXT, C.FAINT, 18, 2.2f)) { reqFilter = null; go(MainActivity.Tab.REQUESTS) })
     }
@@ -133,7 +133,7 @@ internal fun MainActivity.tasksTab(): View {
             }
             for (d in fb.deliveries) {
                 c.addView(ui.divider())
-                c.addView(ui.listRow(ui.iconBadge(Icons.TRUCK, 0xFFF1F4F8.toInt(), C.INK, 40, 20, 2f), d.first, "Scarico ${d.second}"))
+                c.addView(ui.listRow(ui.pic(Pics.TRUCK), d.first, "Scarico ${d.second}"))
             }
         }
         c.addView(ui.divider())

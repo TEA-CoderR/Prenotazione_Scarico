@@ -82,7 +82,7 @@ internal fun MainActivity.historyCard(): View {
     val r = ui.row()
     r.background = ui.bg(C.CARD, 16, C.LINE)
     r.setPadding(ui.dp(14), ui.dp(10), ui.dp(10), ui.dp(10))
-    r.addView(ui.iconBadge(Icons.TRUCK, 0xFFF1F4F8.toInt(), C.INK, 34, 18, 2f))
+    r.addView(ui.pic(Pics.CLOCK, 34))
     val t = ui.col()
     t.addView(ui.text("Ordini passati", 14f, C.INK, ui.bold).oneLine())
     val sub = when {
@@ -135,7 +135,7 @@ internal fun MainActivity.historyTab(): View {
 private fun MainActivity.historyMessage(title: String, hint: String, retry: Boolean): View {
     val e = ui.col(24)
     e.gravity = Gravity.CENTER_HORIZONTAL
-    e.addView(ui.iconBadge(if (retry) Icons.REFRESH else Icons.TRUCK, 0xFFE8ECF3.toInt(), C.MUTED, 64, 30, 2.2f),
+    e.addView(if (retry) ui.iconBadge(Icons.REFRESH, 0xFFE8ECF3.toInt(), C.MUTED, 64, 30, 2.2f) else ui.pic(Pics.CLOCK, 64),
         LinearLayout.LayoutParams(ui.dp(64), ui.dp(64)).apply { gravity = Gravity.CENTER_HORIZONTAL })
     e.addView(ui.text(title, 18f, C.INK, ui.bold).apply { gravity = Gravity.CENTER }, ui.lp(top = 12))
     e.addView(ui.text(hint, 13f, C.MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 4))

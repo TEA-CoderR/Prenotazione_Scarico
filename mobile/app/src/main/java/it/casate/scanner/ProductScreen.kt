@@ -405,7 +405,7 @@ internal fun MainActivity.showProduct(raw: String) {
                 InStore.monthAvg(m)?.let { Stat("Media al mese", n(Math.round(it).toDouble()), "pz") },
             ))
             body.addView(st, ui.lp(top = 12))
-            body.addView(navRow(Icons.CLOCK, C.BLUE_INK, C.BLUE_SOFT, "Vendite mese per mese", "Anche l'anno prima · $store") {
+            body.addView(navRow(Pics.CLOCK, "Vendite mese per mese", "Anche l'anno prima · $store") {
                 showInStore(ean, name, local, null, salesOnly = true) { showProduct(raw) }
             }, ui.lp(top = 8))
         }
@@ -417,7 +417,7 @@ internal fun MainActivity.showProduct(raw: String) {
             ))
             body.addView(st, ui.lp(top = 12))
             // the whole story of this store: sales month by month (and a year earlier), arrivals, stock check
-            if (info.months != null || info.arrivals.isNotEmpty()) body.addView(navRow(Icons.CLOCK, C.BLUE_INK, C.BLUE_SOFT,
+            if (info.months != null || info.arrivals.isNotEmpty()) body.addView(navRow(Pics.CLOCK,
                 "Vendite e arrivi", "Mese per mese, anche l'anno prima · $store") {
                 showInStore(ean, name, info, item?.pack ?: info.pack) { showProduct(raw) }
             }, ui.lp(top = 8))
@@ -438,7 +438,7 @@ internal fun MainActivity.showProduct(raw: String) {
             val r = ui.row()
             r.background = ui.bg(C.CARD, 18, C.LINE)
             r.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12))
-            r.addView(ui.iconBadge(Icons.BOTTLE, C.BLUE_SOFT, C.BLUE_INK, 40, 20, 2.2f), ui.fixed(40, 40))
+            r.addView(ui.pic(Pics.BOTTLE), ui.fixed(40, 40))
             val t = ui.col()
             t.addView(ui.text("È un articolo DETERSIVI", 15f, C.INK, ui.bold).oneLine())
             t.addView(ui.text("Apri la sua scheda per ordinarlo", 12f, C.MUTED).oneLine(), ui.lp(top = 1))

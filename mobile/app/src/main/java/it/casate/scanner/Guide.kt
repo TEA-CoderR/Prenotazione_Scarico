@@ -113,6 +113,9 @@ object Guide {
         "«Mese»: ogni mese ha il suo nome (gen, feb, mar…)."))
 
     // 2027-01-01: «Arrivi e vendite» redone
+    private val PICS = Page("guide_icone", "Icone nuove", listOf(
+        "Ogni sezione ha la sua icona: la stessa nella Home, in Acquisti e nelle righe delle liste.",
+        "La pagina «Oggi» ora si chiama «Home»."))
     private val OTHER_LIST = Page("guide_altra_lista", "Ogni articolo nella sua lista", listOf(
         "Scansiona qualsiasi articolo, in DETERSIVI o in Fornitori settimanali: in alto vedi in quale lista va.",
         "Il pulsante lo aggiunge a quella lista. In basso compare un messaggio per qualche secondo.",
@@ -127,6 +130,7 @@ object Guide {
         "In basso i pezzi che hanno il BMS e gli altri negozi."))
 
     val RELEASES = listOf(
+        Release("2027-01-01-icone", "Icone nuove", listOf(PICS), orders = true),
         Release("2027-01-01-liste", "Scansiona e aggiungi", listOf(OTHER_LIST, WORDS), orders = true),
         Release("2027-01-01-arrivi", "Arrivi e vendite", listOf(ARRIVI)),
         Release("2026-12-31-vendite-date", "Vendite: date più chiare", listOf(SALES_DATES)),

@@ -28,7 +28,7 @@ internal fun MainActivity.transfersCard(): View? {
     val hot = sv.toPick > 0                       // only preparing is a job; «in arrivo» is just news
     r.background = ui.bg(if (hot) C.BLUE_SOFT else C.CARD, 16, if (hot) 0xFFC6D5FF.toInt() else C.LINE)
     r.setPadding(ui.dp(14), ui.dp(10), ui.dp(10), ui.dp(10))
-    r.addView(ui.iconBadge(Icons.TRUCK, if (hot) C.CARD else C.BLUE_SOFT, C.BLUE_INK, 34, 18, 2.2f))
+    r.addView(ui.pic(Pics.SWAP, 34))
     val t = ui.col()
     t.addView(ui.text("Trasferimenti tra negozi", 14f, C.INK, ui.bold).oneLine())
     t.addView(ui.text(listOfNotNull(
@@ -286,9 +286,7 @@ private fun MainActivity.pickCard(t: Transfer): View {
     val c = ui.card(22, line = VIOLET_LINE)
     c.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16))
     val r = ui.row()
-    r.addView(ui.iconBadge(Icons.SWAP, C.VIOLET_SOFT, C.VIOLET_INK, 46, 22, 2.2f).also {
-        (it.background as? android.graphics.drawable.GradientDrawable)?.apply { shape = android.graphics.drawable.GradientDrawable.RECTANGLE; cornerRadius = ui.dpf(14f) }
-    }, ui.fixed(46, 46))
+    r.addView(ui.pic(Pics.SWAP), ui.fixed(40, 40))
     val tc = ui.col()
     tc.addView(ui.text("Per ${Transfers.store(t.to)}", 17f, C.INK, ui.bold).oneLine())
     tc.addView(ui.text(listOfNotNull("${t.lines.size} articoli", "${t.pieces} pz", dueText(t)).joinToString(" · "), 13f, C.MUTED).oneLine(), ui.lp(top = 2))
@@ -596,7 +594,7 @@ private fun MainActivity.showReady(t: Transfer, d: PickDraft) {
     val info = ui.card(18)
     info.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
     val ir = ui.row()
-    ir.addView(ui.iconBadge(Icons.LIST, C.BLUE_SOFT, C.BLUE_INK, 40, 20, 2.2f), ui.fixed(40, 40))
+    ir.addView(ui.pic(Pics.FILE), ui.fixed(40, 40))
     val ic = ui.col()
     ic.addView(ui.text("Dopo: il DDT su ITO", 15f, C.INK, ui.bold).oneLine())
     ic.addView(infoLine("Sito del negozio → ITO", "Come fare il DDT",

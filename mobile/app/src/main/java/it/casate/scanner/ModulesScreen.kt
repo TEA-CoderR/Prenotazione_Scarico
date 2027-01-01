@@ -18,17 +18,17 @@ import java.util.Locale
  *            Altri fornitori (later)
  *   Bottom bar on the top-level pages: Oggi · Scansiona · Ufficio
  *
- * A module's colour is only on its icon and name, never used for a state (green = ok, amber = look, red = bad).
+ * Every module has its own filled icon ([Pics]) and its name in the same blue; green, amber and red are for states only.
  */
-internal enum class Module(val title: String, val icon: Icons.Spec, val fg: Int, val bg: Int) {
-    DET("DETERSIVI", Icons.BOTTLE, C.BLUE_INK, C.BLUE_SOFT),
-    ORD("ORDINI E ARRIVI", Icons.TRUCK, C.TEAL, C.TEAL_SOFT),
-    TRA("TRASFERIMENTI", Icons.SWAP, C.VIOLET_INK, C.VIOLET_SOFT),
-    FOR("FORNITORI SETTIMANALI", Icons.STORE, C.BROWN, C.BROWN_SOFT),
-    PRE("PRENOTA SCARICO", Icons.CALENDAR, C.BLUE_INK, C.BLUE_SOFT),
-    ARR("MERCE ARRIVATA", Icons.CAMERA, C.BLUE_INK, C.BLUE_SOFT),
-    CON("DA CONTARE", Icons.BOX, C.BLUE_INK, C.BLUE_SOFT),
-    UFF("UFFICIO ACQUISTI", Icons.CHAT, C.SLATE, C.SLATE_SOFT),
+internal enum class Module(val title: String, val pic: Pics.Pic) {
+    DET("DETERSIVI", Pics.BOTTLE),
+    ORD("ORDINI E ARRIVI", Pics.TRUCK),
+    TRA("TRASFERIMENTI", Pics.SWAP),
+    FOR("FORNITORI SETTIMANALI", Pics.CUPS),
+    PRE("PRENOTA SCARICO", Pics.SLOTS),
+    ARR("MERCE ARRIVATA", Pics.ARRIVED),
+    CON("DA CONTARE", Pics.COUNT),
+    UFF("UFFICIO ACQUISTI", Pics.SEND),
 }
 
 /** «Ordini e arrivi» is not ready for the stores yet (2026-12-10, the office; 2026-12-19 still off): shown as «In arrivo a breve»
@@ -62,9 +62,6 @@ internal fun MainActivity.loadArrivals(force: Boolean = false) {
 }
 
 // ---------------------------------------------------------------- pieces
-private fun MainActivity.moduleBadge(m: Module, size: Int = 40, icon: Int = 22): View =
-    ui.iconBadge(m.icon, m.bg, m.fg, size, icon, 2.2f).also { (it.background as? android.graphics.drawable.GradientDrawable)?.apply { shape = android.graphics.drawable.GradientDrawable.RECTANGLE; cornerRadius = ui.dpf(size * 0.32f) } }
-
 /** Light header of a module page: back to Oggi · module icon and name · big title · a line. */
 internal fun MainActivity.moduleHead(m: Module, title: String, sub: String?, onBack: (() -> Unit)? = { go(MainActivity.Tab.HOME) }): View {
     val c = ui.col()
@@ -76,8 +73,8 @@ internal fun MainActivity.moduleHead(m: Module, title: String, sub: String?, onB
     back.contentDescription = "Indietro"
     ui.tap(back, 999) { onBack?.invoke() }
     if (onBack != null) r.addView(back, ui.fixed(40, 40))
-    r.addView(moduleBadge(m, 28, 16), ui.fixed(28, 28, if (onBack != null) 10 else 0))
-    r.addView(ui.text(m.title, 12f, m.fg, ui.bold).apply { letterSpacing = 0.08f }.oneLine(), ui.lp(w = 0, weight = 1f, start = 8))
+    r.addView(ui.pic(m.pic, 28), ui.fixed(28, 28, if (onBack != null) 10 else 0))
+    r.addView(ui.text(m.title, 12f, C.BLUE_INK, ui.bold).apply { letterSpacing = 0.08f }.oneLine(), ui.lp(w = 0, weight = 1f, start = 8))
     c.addView(r)
     c.addView(ui.text(title, 28f, C.INK, ui.bold).oneLine(), ui.lp(top = 14))
     if (!sub.isNullOrEmpty()) c.addView(ui.text(sub, 14f, C.MUTED).lines(2), ui.lp(top = 4))
@@ -127,7 +124,7 @@ internal fun MainActivity.bottomNav(): View {
     val mid = ui.col()
     mid.gravity = Gravity.CENTER_HORIZONTAL
     mid.addView(ui.text("Scansiona", 11f, C.MUTED, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 30 + 4))     // same line as the other labels
-    bar.addView(item(Icons.HOME, "Oggi", tab == MainActivity.Tab.HOME, 0) { go(MainActivity.Tab.HOME) }, ui.lp(w = 0, weight = 1f))
+    bar.addView(item(Icons.HOME, "Home", tab == MainActivity.Tab.HOME, 0) { go(MainActivity.Tab.HOME) }, ui.lp(w = 0, weight = 1f))
     if (isBms) {
         // the BMS warehouse (2026-12-11): Oggi · [Scansiona] · Negozi
         bar.addView(mid, ui.lp(w = 0, weight = 1.1f))
@@ -164,7 +161,7 @@ internal fun MainActivity.buyTabs(onDet: Boolean): View {
         val c = ui.row(Gravity.CENTER)
         c.minimumHeight = ui.dp(40)
         if (on) { c.background = ui.bg(C.CARD, 11); c.elevation = ui.dpf(1f) }
-        if (on && !soon) c.addView(ui.iconBadge(if (label == "DETERSIVI") Icons.BOTTLE else Icons.STORE, C.BLUE_SOFT, C.BLUE_INK, 22, 13, 2.2f), ui.fixed(22, 22))
+        if (on && !soon) c.addView(ui.pic(if (label == "DETERSIVI") Pics.BOTTLE else Pics.CUPS, 22), ui.fixed(22, 22))
         c.addView(ui.text(label, 13f, if (on) C.INK else C.MUTED, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = if (on && !soon) 6 else 0))
         if (soon) c.addView(ui.chip("PRESTO", C.BROWN, C.BROWN_SOFT, 9f), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
         c.contentDescription = label
@@ -246,11 +243,11 @@ internal fun MainActivity.homeTab(): View {
         c.setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(14))
         c.minimumHeight = ui.dp(132)
         val h = ui.row()
-        h.addView(moduleBadge(m), ui.fixed(40, 40))
+        h.addView(ui.pic(m.pic), ui.fixed(40, 40))
         h.addView(View(this), ui.lp(w = 0, h = 1, weight = 1f))
         if (soon) h.addView(ui.chip("PRESTO", C.BROWN, C.BROWN_SOFT, 10f)) else h.addView(ui.icon(Icons.NEXT, C.FAINT, 18, 2f))
         c.addView(h)
-        c.addView(ui.text(m.title, if (m.title.length > 16) 10.5f else 11f, m.fg, ui.bold).apply { letterSpacing = if (m.title.length > 16) 0f else 0.07f }.oneLine(), ui.lp(top = 12))
+        c.addView(ui.text(m.title, if (m.title.length > 16) 10.5f else 11f, C.BLUE_INK, ui.bold).apply { letterSpacing = if (m.title.length > 16) 0f else 0.07f }.oneLine(), ui.lp(top = 12))
         if (big.isNotEmpty() || unit.isNotEmpty()) {
             val n = ui.row(Gravity.BOTTOM)
             if (big.isNotEmpty()) n.addView(ui.text(big, 26f, C.INK, ui.bold).apply { letterSpacing = -0.02f; includeFontPadding = false })
@@ -306,7 +303,7 @@ internal fun MainActivity.homeTab(): View {
         val r = ui.row()
         r.background = ui.bg(C.CARD, 18, C.LINE)
         r.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12))
-        r.addView(moduleBadge(m, 40, 20), ui.fixed(40, 40))
+        r.addView(ui.pic(m.pic), ui.fixed(40, 40))
         val t = ui.col()
         t.addView(ui.text(title, 15f, C.INK, ui.bold).oneLine())
         if (sub.isNotEmpty()) t.addView(ui.text(sub, 13f, C.MUTED).oneLine(), ui.lp(top = 1))
@@ -368,7 +365,7 @@ private fun MainActivity.soonCard(text: String): View {
     val soon = ui.card(20)
     soon.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16))
     val sr = ui.row()
-    sr.addView(ui.iconBadge(Icons.SPARK, C.BROWN_SOFT, C.BROWN, 44, 22, 2.2f), ui.fixed(44, 44))
+    sr.addView(ui.pic(Pics.CLOCK, 44), ui.fixed(44, 44))
     val sc = ui.col()
     sc.addView(ui.text("In arrivo a breve", 17f, C.INK, ui.bold).oneLine())
     sc.addView(ui.text(text, 13f, C.MUTED).lines(3), ui.lp(top = 2))
