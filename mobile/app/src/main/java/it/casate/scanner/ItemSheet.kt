@@ -148,7 +148,8 @@ internal fun MainActivity.showItem() {
     // a stock the store reported (not handled yet): everything is computed with what was counted
     val info = if (rep?.status == "open") sys?.copy(stock = rep.counted.toDouble(), suspect = false) else sys
     val pack = info?.pack?.takeIf { it > 0 } ?: item?.pack
-    val inList = if (p.supplier != null) sup?.line?.takeIf { it.ok && it.boxes > 0 }?.let { Line(it.ean, it.name, it.boxes, reason = it.reason, updatedBy = it.by, updatedAt = it.at) }
+    // a suggested item is in the supplier's list by itself, before anybody touches it: it says so too (RONALDO, 2027-01-01)
+    val inList = if (p.supplier != null) sup?.takeIf { it.inList }?.let { Line(it.item.ean, it.item.name, it.boxes, reason = it.line?.reason, updatedBy = it.line?.by, updatedAt = it.line?.at ?: 0) }
         else list.line(target)?.takeIf { it.boxes > 0 || it.kind == "remind" }
     val adv = Catalog.advise(info, pack)
     val name = item?.name?.ifEmpty { null } ?: p.prop?.noName() ?: "Articolo non in catalogo"
@@ -161,7 +162,9 @@ internal fun MainActivity.showItem() {
 
     val body = ui.col()
     body.setPadding(ui.dp(12), 0, ui.dp(12), ui.dp(16))
-    val hero = heroBand(v, adv, line = supHero(p), own = if (p.office) OFFICE else p.prop?.let { propHero(it) }, right = heroMark(p))
+    val strip = elsewhere(p, inList)
+    val band = heroBand(v, adv, line = supHero(p), own = if (p.office) OFFICE else p.prop?.let { propHero(it) }, right = heroMark(p), short = strip != null)
+    val hero = if (strip == null) band else ui.col().apply { addView(strip); addView(band) }
     val sub = v.kind == Kind.SUBSTITUTE
 
     // the product (for a substitute: the old one crossed out on top of the same card, then the new one)
@@ -193,7 +196,7 @@ internal fun MainActivity.showItem() {
     }
     val pr = ui.row(Gravity.TOP)
     pr.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12))
-    pr.addView(ui.photo(item?.ean ?: p.scan, name, 92, if (v.kind == Kind.NOT_AVAILABLE) C.AMBER_INK else kindColor(v.kind)))
+    pr.addView(ui.photo(item?.ean ?: p.scan, name, if (strip != null) 72 else 92, if (v.kind == Kind.NOT_AVAILABLE) C.AMBER_INK else kindColor(v.kind)))
     val tc = ui.col()
     if (sub) tc.addView(ui.text("ORDINA QUESTO AL SUO POSTO", 10f, C.BLUE, ui.bold).oneLine(), ui.lp(bottom = 2))
     tc.addView(ui.text(name, 16f, C.INK, ui.bold).lines(2))
@@ -208,7 +211,7 @@ internal fun MainActivity.showItem() {
     val pf = FrameLayout(this)
     pf.addView(pr)
     if (pl == null && mark != null) pf.addView(mark, FrameLayout.LayoutParams(mark.layoutParams.width, mark.layoutParams.height, Gravity.BOTTOM or Gravity.END)
-        .apply { setMargins(ui.dp(116), 0, ui.dp(12), ui.dp(12)) })
+        .apply { setMargins(ui.dp(if (strip != null) 96 else 116), 0, ui.dp(12), ui.dp(12)) })
     pc.addView(pf)
     body.addView(pc)
 
@@ -282,8 +285,8 @@ internal fun MainActivity.showItem() {
     }
 
     // already in the list (someone else may have put it there)
-    if ((v.kind == Kind.ORDER || sub || v.kind == Kind.URGENT_ONLY) && inList != null && inList.boxes > 0) {
-        val by = if (!inList.updatedBy.isNullOrEmpty() && inList.updatedBy != api.deviceName) " · aggiunto da ${inList.updatedBy}" else ""
+    if (strip == null && (v.kind == Kind.ORDER || sub || v.kind == Kind.URGENT_ONLY) && inList != null && inList.boxes > 0) {
+        val by = addedBy(inList)
         val r = ui.row()
         r.background = ui.bg(C.BLUE_SOFT, 14)
         r.setPadding(ui.dp(12), ui.dp(9), ui.dp(12), ui.dp(9))
@@ -331,7 +334,8 @@ internal fun MainActivity.showItem() {
     if (sup == null && p.prop == null) lastWeekLine(target)?.let { body.addView(it, ui.lp(top = 12)) }
 
     val hc = if (p.office) OFFICE.bg to false else p.prop?.let { propHero(it).bg to false } ?: heroColor(v.kind)
-    sheet.show(hero, body, if (p.office) officeFoot(p) else if (p.prop != null) propActions(p, target, name, pack) else actions(p, v, target, item, info, sys, adv, inList, rep, pack), animate = p.fresh, color = hc.first, darkIcons = hc.second, overlap = true)
+    sheet.show(hero, body, if (p.office) officeFoot(p) else if (p.prop != null) propActions(p, target, name, pack) else actions(p, v, target, item, info, sys, adv, inList, rep, pack), animate = p.fresh,
+        color = if (strip != null) ELSEWHERE else hc.first, darkIcons = strip != null || hc.second, overlap = true)
     p.fresh = false
 }
 
@@ -379,6 +383,30 @@ private fun MainActivity.supHero(p: Pending): String? = p.supplier?.let { k -> s
     ?.let { (if (p.from != null) "Fornitore settimanale · " else "In Griglia · ${Orders.name(it.name)}, ") + SupplierOrders.DAYS[it.day - 1].lowercase() }
     ?: if (p.from != null && p.verdict.kind == Kind.ORDER) "In Griglia DETERSIVI" + (list.server?.week?.let { " · " + weekNo(it).lowercase() } ?: "") else null
 
+private fun MainActivity.addedBy(l: Line) = if (!l.updatedBy.isNullOrEmpty() && l.updatedBy != api.deviceName) " · aggiunto da ${l.updatedBy}" else ""
+
+private val ELSEWHERE = 0xFFFFC93C.toInt()
+
+/**
+ * The yellow strip on top of an item that goes in another list than the one on screen (RONALDO, 2027-01-01: the store thought it had
+ * ordered it in DETERSIVI): whose it is, and where it is added. null = it is of the page under the card.
+ */
+private fun MainActivity.elsewhere(p: Pending, inList: Line?): View? {
+    val from = p.from ?: return null
+    if (p.office || p.prop != null || p.verdict.kind == Kind.OUT || p.verdict.kind == Kind.UNKNOWN) return null
+    val (title, sub) = Route.strip(listName(p), from, inList?.boxes ?: 0)
+    val r = ui.row()
+    r.setBackgroundColor(ELSEWHERE)
+    r.setPadding(ui.dp(14), ui.dp(9), ui.dp(14), ui.dp(9))
+    r.addView(ui.iconBadge(Icons.SWAP, C.NAVY, ELSEWHERE, 34, 20, 2.4f), ui.fixed(34, 34))
+    val t = ui.col()
+    t.addView(ui.text(title, 18f, C.INK, ui.bold).lines(2))
+    t.addView(ui.text(sub + (inList?.takeIf { it.boxes > 0 }?.let { addedBy(it) } ?: ""), 14f, C.INK).lines(2))
+    r.addView(t, ui.lp(w = 0, weight = 1f, start = 11))
+    r.contentDescription = "$title. $sub"
+    return r
+}
+
 /** Whose list the item goes in when it is not the page's: its logo, or «DETERSIVI», in place of the week. */
 private fun MainActivity.heroMark(p: Pending): View? {
     if (p.from == null || p.verdict.kind == Kind.OUT) return null      // the same card in both modules
@@ -406,7 +434,7 @@ private fun MainActivity.officeFoot(p: Pending): View {
 internal class Hero(val bg: Int, val fg: Int, val sub: Int, val icon: Icons.Spec, val title: String, val line: String)
 
 /** The coloured band of the verdict (v4: one line · close, badge, verdict, week; the reason under it). */
-private fun MainActivity.heroBand(v: Verdict, adv: Advice?, overlap: Boolean = true, line: String? = null, own: Hero? = null, right: View? = null): View {
+private fun MainActivity.heroBand(v: Verdict, adv: Advice?, overlap: Boolean = true, line: String? = null, own: Hero? = null, right: View? = null, short: Boolean = false): View {
     val h = own ?: when (v.kind) {
         // green = can be ordered (a fact about the item); whether the system advises it is said in the card below
         Kind.ORDER -> Hero(C.GREEN, Color.WHITE, 0xFFD5F5E8.toInt(), Icons.CHECK, "Ordinabile",
@@ -427,7 +455,7 @@ private fun MainActivity.heroBand(v: Verdict, adv: Advice?, overlap: Boolean = t
     }
     val c = ui.col()
     c.setBackgroundColor(h.bg)
-    c.setPadding(ui.dp(14), ui.dp(18), ui.dp(14), ui.dp(if (overlap) 42 else 32))
+    c.setPadding(ui.dp(14), ui.dp(if (short) 14 else 18), ui.dp(14), ui.dp(if (overlap) 42 else 32))
     val light = h.fg != Color.WHITE
     val top = ui.row()
     val x = ui.icon(Icons.CLOSE, h.fg, 34, 2.4f).apply {
@@ -445,7 +473,7 @@ private fun MainActivity.heroBand(v: Verdict, adv: Advice?, overlap: Boolean = t
         background = ui.bg(if (light) 0x1F000000 else 0x29000000, 999); setPadding(ui.dp(10), ui.dp(5), ui.dp(10), ui.dp(5))
     }, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
     c.addView(top)
-    c.addView(ui.text(line ?: h.line, 13f, h.sub).lines(2), ui.lp(top = 6, start = 44))
+    if (!short || v.kind != Kind.ORDER) c.addView(ui.text(line ?: h.line, 13f, h.sub).lines(2), ui.lp(top = 6, start = 44))
     return c
 }
 
@@ -733,7 +761,7 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
                 val pcs = pack?.let { " = ${n(it * p.boxes)} pz" } ?: ""
                 val withPack = info?.copy(pack = pack) ?: pack?.let { StoreInfo(pack = it) }
                 val cover = Catalog.coverAfter(withPack, p.boxes)?.let { " · arrivi a ~${Catalog.months(it)}" } ?: ""
-                note.text = if (p.boxes == 0) "0 colli · " + (if (inIt && p.supplier == null) "lo togli dalla lista" else "non lo ordini")
+                note.text = if (p.boxes == 0) "0 colli · " + (if (inIt) "lo togli dalla lista" else "non lo ordini")
                     else "${p.boxes} ${colli(p.boxes)}$pcs$cover" + (if (need) " · ti chiediamo il motivo" else "")
                 note.setTextColor(if (need) C.AMBER_INK else C.INK)
             }
@@ -741,15 +769,14 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
             val same = inIt && inList!!.boxes == p.boxes
             val label = when {
                 p.from != null && !inIt -> Route.button(listName(p))
-                same && (!need || p.supplier != null) || p.supplier != null && !inIt && b != null && b > 0 && p.boxes == b -> "Va bene così"
-                p.supplier != null && (b ?: 0) > 0 -> "Cambia in ${p.boxes}"
+                same && (!need || p.supplier != null) -> "Va bene così"
                 inIt -> "Cambia in ${p.boxes}"
                 v.kind == Kind.SUBSTITUTE -> "Ordina il nuovo"
                 else -> "Aggiungi in lista"
             }
             // 0 = take it out of the list (red) / don't order it
             val saveIt = { go: () -> Unit -> val si = p.supplier?.let { k -> supRow(k, target)?.item }; if (si == null) go() else bigLineCheck(si, p.boxes, go = go) }
-            val added = p.supplier != null && inIt && (b ?: 0) == 0
+            val added = p.supplier != null && inIt
             val put = {
                 // ask again only if the decision changed since the saved reason
                 val saved = inList?.reason

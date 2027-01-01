@@ -705,8 +705,10 @@ internal fun MainActivity.supplierScan(raw: String, key: String?): Boolean {
     val names = ks + listOfNotNull(catalog?.find(raw)?.ean)            // another barcode of the same item
     val plans = suppliers?.plans.orEmpty().let { l -> l.filter { it.key == key } + l.filter { it.key != key } }
     for (p in plans) for (k in names) p.item(k)?.let { i ->
-        val to = p.key
-        openSupplierItem(to, i.ean, raw) { showSupplier(to) }
+        // of another supplier than the one on screen: in its list, and the store stays where it is (RONALDO, 2027-01-01)
+        val mine = plans.firstOrNull { it.key == key }
+        if (mine != null && p.key != key) openSupplierItem(p.key, i.ean, raw, Orders.name(mine.name)) { showSupplier(mine.key) }
+        else openSupplierItem(p.key, i.ean, raw) { showSupplier(p.key) }
         return true
     }
     if (sheet.isOpen) sheet.close()
@@ -776,8 +778,7 @@ internal fun MainActivity.supCommit(p: Pending, ean: String, why: String?): Said
     val list = Orders.name(suppliers?.plans?.firstOrNull { it.key == key }?.name.orEmpty())
     if (p.boxes == 0 && r.sugg <= 0) { if (r.line != null) { supPut(key, ean, null); return Said.put(list, r.item.name, 0, 1) }; return null }
     supPut(key, ean, supLine(r, p.boxes, p.boxes > 0, why))
-    // a suggested item is in the list by itself: from DETERSIVI the store has just put it there
-    return Said.put(list, r.item.name, p.boxes, if (r.inList && (p.from == null || r.line != null)) r.boxes else 0)
+    return Said.put(list, r.item.name, p.boxes, if (r.inList) r.boxes else 0)
 }
 
 // ---------------------------------------------------------------- Da contare

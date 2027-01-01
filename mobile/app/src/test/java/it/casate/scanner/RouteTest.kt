@@ -57,6 +57,14 @@ class RouteTest {
         assertEquals("Tolto dalla lista DETERSIVI", Said.put("DETERSIVI", "PANNO", 0, 2).title)
     }
 
+    /** An item of another list says whose it is and where it is added before anything is pressed. */
+    @Test fun strip() {
+        assertEquals("È un articolo di La Briantina" to "Lo aggiungi a La Briantina, non a DETERSIVI", Route.strip("La Briantina", "DETERSIVI", 0))
+        assertEquals("È un articolo DETERSIVI" to "Lo aggiungi a DETERSIVI, non a La Briantina", Route.strip("DETERSIVI", "La Briantina", 0))
+        assertEquals("Già in lista DETERSIVI: 3 colli", Route.strip("DETERSIVI", "GICOS", 3).second)
+        assertEquals("Già in lista GICOS: 1 collo", Route.strip("GICOS", "DETERSIVI", 1).second)
+    }
+
     @Test fun button() {
         assertEquals("Aggiungi a La Briantina", Route.button("La Briantina"))
         assertEquals("Aggiungi in lista", Route.button("Un Fornitore Lunghissimo"))

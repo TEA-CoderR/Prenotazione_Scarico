@@ -58,6 +58,11 @@ internal object Route {
         supplier.isNotBlank() && plans.isNotEmpty() && Proposals.plan(plans, supplier) == null &&
             (names.any { Suppliers.key(it) == Suppliers.key(supplier) } || Proposals.spellings(names, supplier).any { it != supplier.trim() && it in names })
 
+    /** The yellow strip of an item of another list: «È un articolo di La Briantina» · «Lo aggiungi a La Briantina, non a DETERSIVI»; [had] = boxes already in that list. */
+    fun strip(list: String, from: String, had: Int): Pair<String, String> =
+        (if (list == "DETERSIVI") "È un articolo DETERSIVI" else "È un articolo di $list") to
+            if (had > 0) "Già in lista $list: $had ${if (had == 1) "collo" else "colli"}" else "Lo aggiungi a $list, non a $from"
+
     /** «Aggiungi a La Briantina»; a name that does not fit the button = «Aggiungi in lista» (the card says whose it is). */
     fun button(list: String): String = if (list.length <= 13) "Aggiungi a $list" else "Aggiungi in lista"
 }
