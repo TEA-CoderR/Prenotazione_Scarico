@@ -64,7 +64,9 @@ internal object Route {
             if (had > 0) "Già in lista $list: $had ${if (had == 1) "collo" else "colli"}" else "Lo aggiungi a $list, non a $from"
 
     /** «Aggiungi a La Briantina»; a name that does not fit the button = «Aggiungi in lista» (the card says whose it is). */
-    fun button(list: String): String = if (list.length <= 13) "Aggiungi a $list" else "Aggiungi in lista"
+    fun button(list: String): String = (ON_BUTTON[list] ?: list).let { if (it.length <= 13) "Aggiungi a $it" else "Aggiungi in lista" }
+    /** Only on the button: short names for suppliers whose own name does not fit (RONALDO, 2027-01-01). */
+    private val ON_BUTTON = mapOf("Sun Distribuzione" to "Sunlux", "Sun Disbuzione" to "Sunlux")
 }
 
 /**

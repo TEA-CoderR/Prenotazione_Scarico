@@ -305,7 +305,7 @@ private fun MainActivity.pickProposal(p: Pending) {
     fun fill(text: String) {
         rows.removeAllViews()
         val k = Dock.norm(text).replace(" ", "")
-        val a = (listOfNotNull(likely) + plans.filter { it !== likely }).filter { k.isEmpty() || Orders.searchKey(it.name).contains(k) }
+        val a = (listOfNotNull(likely) + plans.filter { it !== likely }).filter { k.isEmpty() || Dock.norm(it.name).replace(" ", "").contains(k) }
         val b = if (k.length < 2) emptyList() else Suppliers.find(rest, text).filter { Proposals.plan(plans, it.name) == null }.take(20)
         a.forEachIndexed { i, x -> row(x.name, true, if (x === likely) q.lastArrival().replaceFirstChar { it.uppercase() }.ifEmpty { "Risulta nel gestionale" } else "", i == a.size + b.size - 1) }
         b.forEachIndexed { i, x -> row(x.name, false, "Senza lista: chiedi all'ufficio", i == b.size - 1) }
