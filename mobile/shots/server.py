@@ -519,6 +519,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send({"error": "NOT_FOUND"}, 404)
             if "ean=8000061065491" in self.path:
                 return self.send(other_product() | {"ean": "8000061065491", "code": "300812", "name": "COVER SCOPA MICROFIBRA LISCIA", "supplier": "LA BRIANTINA S.R.L.", "pack": 12})
+            if "ean=8001999000017" in self.path:      # in no list, of a supplier of the head office
+                return self.send(other_product() | {"ean": "8001999000017", "code": "300955", "name": "GEL DOCCIA MENTA 250 ML", "supplier": "HENKEL DIRETTO S.R.L.", "pack": 6})
             if "ean=8009629059132" in self.path:
                 return self.send(other_product() | {"ean": "8009629059132", "code": "300901", "name": "PIASTRINE ZINCATE 67X40", "supplier": "MASIDEF S.R.L."})
             return self.send({"salesMonth": TODAY.strftime("%Y-%m"), "sales": product_sales([14, 30, 9, 6, 2], [True, False, False, False, False]),

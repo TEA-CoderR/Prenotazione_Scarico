@@ -2,6 +2,7 @@ package it.casate.scanner
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Where an item scanned in a module goes, and what the message at the bottom says (2027-01-01). */
@@ -24,6 +25,22 @@ class RouteTest {
         assertEquals(Route.To.HERE, Route.fromWeekly(Kind.DIRECT_ONLY, office = true, open = true))
         assertEquals(Route.To.HERE, Route.fromWeekly(Kind.DIRECT_ONLY, office = false, open = false))
         assertEquals(Route.To.HERE, Route.fromWeekly(null, office = false, open = false))
+    }
+
+    /** In no list: «Fuori assortimento» in both modules, whoever it was bought from. */
+    @Test fun outOfTheLists() {
+        assertEquals(Route.To.HERE, Route.fromDet(Kind.OUT, weekly = false, office = false, open = false))
+        assertEquals(Route.To.OUT, Route.fromWeekly(Kind.OUT, office = false, open = false))
+        assertEquals(Route.To.OUT, Route.fromWeekly(Kind.OUT, office = false, open = true))
+        assertEquals(Route.To.HERE, Route.fromWeekly(Kind.OUT, office = false, open = true, proposed = true))
+        val names = listOf("F.LLI PETRILLO", "L'OREAL ITALIA spa", "LA BRIANTINA", "MELONI")
+        val plans = listOf(SPlan("LABRIANTINA", "LA BRIANTINA DI POLI GIOVANNI S.P.A", 2, null, emptyList()))
+        for (s in listOf("F.LLI PETRILLO & C. S.R.L.", "L'OREAL ITALIA SPA - SOC. A SOCIO U", "MELONI WALTER SPA")) assertTrue(s, Route.dropped(s, names, plans))
+        // the store can propose it for that list; nobody knows this one; no lists yet
+        assertFalse(Route.dropped("LA BRIANTINA DI POLI GIOVANNI S.P.A", names, plans))
+        assertFalse(Route.dropped("MASIDEF S.R.L.", names, plans))
+        assertFalse(Route.dropped("", names, plans))
+        assertFalse(Route.dropped("MELONI WALTER SPA", names, emptyList()))
     }
 
     /** Before the lists of the suppliers arrive nobody knows who orders what. */

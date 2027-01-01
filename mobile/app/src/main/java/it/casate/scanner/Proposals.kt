@@ -42,9 +42,13 @@ object Proposals {
         if (name.isBlank()) return null
         val k = Suppliers.key(name)
         plans.firstOrNull { it.key == name || Suppliers.key(it.name) == k }?.let { return it }
-        val e = Suppliers.together(plans.map { it.name } + name).firstOrNull { name.trim() in it.spellings } ?: return null
-        return plans.filter { it.name.trim() in e.spellings }.singleOrNull()
+        val same = spellings(plans.map { it.name }, name)
+        return plans.filter { it.name.trim() in same }.singleOrNull()
     }
+
+    /** How [names] and [name] write the same supplier ([name] too), or nothing. */
+    fun spellings(names: List<String>, name: String): List<String> =
+        Suppliers.together(names + name).firstOrNull { name.trim() in it.spellings }?.spellings.orEmpty()
 
     enum class Proof { SAME, OTHER, NONE }
     /** Does the gestionale say the same supplier? erp = the one it has for the item ("" = none / item not there). */

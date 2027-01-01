@@ -34,7 +34,8 @@ internal class Prop(val ean: String) {
 
 private fun say(name: String) = Orders.name(shortSupplier(name))
 
-internal fun MainActivity.openProposal(raw: String, after: () -> Unit) {
+/** [from] = the page under the card, when it was scanned there. */
+internal fun MainActivity.openProposal(raw: String, after: () -> Unit, from: String? = null) {
     val ks = Catalog.keys(raw).ifEmpty { return }
     val known = catalog?.find(raw)
     val q = Prop(known?.ean ?: ks.first())
@@ -48,6 +49,8 @@ internal fun MainActivity.openProposal(raw: String, after: () -> Unit) {
     propLoad(q, ks) { c ->
         val cur = pending
         if (cur?.prop !== q) return@propLoad
+        if (from != null && c != null && q.request == null && sheet.isOpen && Route.dropped(c.supplier, catalog?.supplierNames.orEmpty(), suppliers?.plans.orEmpty()))
+            return@propLoad openOut(raw, c, from, after)
         val name = c?.name?.ifEmpty { null } ?: known?.name
         if (name != null) pending = pend(cur, item(name, c?.pack ?: known?.pack)).also { it.mode = cur.mode }
         if (sheet.isOpen) showItem()

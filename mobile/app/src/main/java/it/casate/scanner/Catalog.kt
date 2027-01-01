@@ -188,6 +188,8 @@ class Catalog(
 ) {
     init { Companion.horizon = horizon.coerceIn(7, 28) }
     val size get() = items.size
+    /** The wholesalers and the direct suppliers of the head office and of the stores, as this catalog writes them. */
+    val supplierNames: List<String> by lazy { items.values.flatMapTo(HashSet()) { it.wholesalers + it.direct }.filter { it.isNotEmpty() }.sorted() }
     val hasStoreData get() = store.isNotEmpty()
 
     fun find(scan: String): Item? {

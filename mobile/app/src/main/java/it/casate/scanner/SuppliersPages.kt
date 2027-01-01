@@ -714,11 +714,14 @@ internal fun MainActivity.supplierScan(raw: String, key: String?): Boolean {
     val v = catalog?.judge(raw)
     val back = { if (key != null) showSupplier(key) else render() }
     val ean = v?.item?.ean ?: ks.first()
-    when (Route.fromWeekly(v?.kind, Route.office(v?.item, plans), list.request(ean)?.let { it.status != "cancelled" } == true)) {
+    val asked = list.request(ean)?.takeIf { it.status != "cancelled" }
+    val here = plans.firstOrNull { it.key == key }?.let { Orders.name(it.name) } ?: "Fornitori settimanali"
+    when (Route.fromWeekly(v?.kind, Route.office(v?.item, plans), asked != null, asked?.let { Proposals.of(it) } != null)) {
         // added to DETERSIVI from here; the store stays with its supplier
-        Route.To.DETERSIVI -> openItem(raw, plans.firstOrNull { it.key == key }?.let { Orders.name(it.name) } ?: "Fornitori settimanali", back)
+        Route.To.DETERSIVI -> openItem(raw, here, back)
         Route.To.OFFICE -> openOffice(raw, v!!.item!!, back)
-        else -> openProposal(raw, back)
+        Route.To.OUT -> openOut(raw, null, here, back)
+        else -> openProposal(raw, back, here)
     }
     return true
 }

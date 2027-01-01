@@ -31,6 +31,8 @@ internal class Pending(val scan: String, val verdict: Verdict, var boxes: Int, v
     var prop: Prop? = null
     /** It goes in another module's list: the name of the page under the card, where the store goes back (Route). */
     var from: String? = null
+    /** This store's numbers of an item that is not in the catalog (asked to the server). */
+    var info: StoreInfo? = null
     /** The head office orders it: the product and its numbers only. */
     var office = false
     val orderable get() = verdict.kind == Kind.ORDER || verdict.kind == Kind.SUBSTITUTE || verdict.kind == Kind.URGENT_ONLY
@@ -61,6 +63,36 @@ internal fun MainActivity.openItem(raw: String, from: String? = null, after: (()
     beep(v.kind)
     showItem()
     sheet.top()
+    // not in the catalog: the office's data may know whose it is
+    if (v.kind == Kind.UNKNOWN && ORDERS_LIVE) whoseIs(raw) { c ->
+        if (pending === p && sheet.isOpen && p.mode == 0 && Route.dropped(c.supplier, cat.supplierNames, suppliers?.plans.orEmpty())) openOut(raw, c, from, after)
+    }
+}
+
+/** The product of a scan from the server; nothing when it is not there or the scanner is offline. */
+private fun MainActivity.whoseIs(raw: String, then: (ProductCard) -> Unit) {
+    val ks = (listOfNotNull(catalog?.find(raw)?.ean) + Catalog.keys(raw)).distinct()
+    io.execute {
+        val c = runCatching { ks.firstNotNullOfOrNull { api.fetchProduct(it) } }.getOrNull() ?: return@execute
+        main.post { if (!isDestroyed) then(c) }
+    }
+}
+
+/** «Fuori assortimento», the same card from every module. [card] = an item that is not in the catalog. */
+internal fun MainActivity.openOut(raw: String, card: ProductCard?, from: String?, after: (() -> Unit)?) {
+    val item = catalog?.find(raw) ?: Item(Catalog.keys(raw).firstOrNull() ?: raw, card?.name.orEmpty(), 0, emptyList(), "", "", "", card?.pack)
+    val p = Pending(raw, Verdict(Kind.OUT, item, null), 1, remind = false)
+    p.info = card?.let { catalog?.info(item.ean) ?: Products.stockInfo(it) }
+    p.from = from
+    p.after = after
+    pending = p
+    beep(Kind.OUT)
+    showItem()
+    sheet.top()
+    // an item of a supplier the store orders from: there it can be proposed for its list
+    if (from != null && card == null) whoseIs(raw) { c ->
+        if (pending === p && sheet.isOpen && p.mode == 0 && Proposals.plan(suppliers?.plans.orEmpty(), c.supplier) != null) openProposal(raw, after ?: { render() })
+    }
 }
 
 /** The weekly supplier that has it in its list: key and the item's code there. */
@@ -111,7 +143,7 @@ internal fun MainActivity.showItem() {
     val target = targetEan(v, p.scan)
     val item = if (v.kind == Kind.SUBSTITUTE) v.substitute else v.item
     val sup = p.supplier?.let { supRow(it, target) }
-    val sys = if (sup != null) supInfo(sup) else p.prop?.info ?: catalog?.info(target)
+    val sys = if (sup != null) supInfo(sup) else p.prop?.info ?: p.info ?: catalog?.info(target)
     val rep = list.report(target)
     // a stock the store reported (not handled yet): everything is computed with what was counted
     val info = if (rep?.status == "open") sys?.copy(stock = rep.counted.toDouble(), suspect = false) else sys
@@ -349,7 +381,7 @@ private fun MainActivity.supHero(p: Pending): String? = p.supplier?.let { k -> s
 
 /** Whose list the item goes in when it is not the page's: its logo, or «DETERSIVI», in place of the week. */
 private fun MainActivity.heroMark(p: Pending): View? {
-    if (p.from == null) return null
+    if (p.from == null || p.verdict.kind == Kind.OUT) return null      // the same card in both modules
     if (p.supplier == null) return ui.text("DETERSIVI", 13f, heroColor(p.verdict.kind).first.let { if (it == C.AMBER) C.AMBER_INK else it }, ui.bold).apply {
         background = ui.bg(Color.WHITE, 999); setPadding(ui.dp(10), ui.dp(5), ui.dp(10), ui.dp(5))
     }
@@ -390,7 +422,7 @@ private fun MainActivity.heroBand(v: Verdict, adv: Advice?, overlap: Boolean = t
         }
         Kind.DIRECT_ONLY -> Hero(C.RED, Color.WHITE, 0xFFFFD9D4.toInt(), Icons.BAN, "Non in Griglia", "Nessun grossista DETERSIVI lo ha")
         Kind.OUT -> Hero(C.STONE, Color.WHITE, 0xFFE7E5E4.toInt(), Icons.ARCHIVE, "Fuori assortimento",
-            if (v.item!!.griglia == 2) "Tolto dalla Griglia DETERSIVI · nessun fornitore diretto" else "Né in Griglia DETERSIVI né dai fornitori diretti")
+            if (v.item!!.griglia == 2) "Tolto dalla Griglia DETERSIVI · nessun fornitore diretto" else "Non è in Griglia né nelle liste dei fornitori")
         Kind.UNKNOWN -> Hero(0xFF475569.toInt(), Color.WHITE, 0xFFE2E8F0.toInt(), Icons.INFO, "Sconosciuto", "Non è in Griglia né nei listini dei grossisti")
     }
     val c = ui.col()
@@ -405,7 +437,7 @@ private fun MainActivity.heroBand(v: Verdict, adv: Advice?, overlap: Boolean = t
     top.addView(x, ui.fixed(34, 34))
     top.addView(ui.iconBadge(h.icon, if (light) 0xE62B1A00.toInt() else Color.WHITE, h.bg, 30, 17, 2.8f),
         LinearLayout.LayoutParams(ui.dp(30), ui.dp(30)).apply { marginStart = ui.dp(10) })
-    top.addView(ui.text(h.title, 22f, h.fg, ui.bold).apply { letterSpacing = -0.01f; includeFontPadding = false }.oneLine(),
+    top.addView(ui.text(h.title, if (h.title.length > 16) 20f else 22f, h.fg, ui.bold).apply { letterSpacing = -0.01f; includeFontPadding = false }.oneLine(),
         ui.lp(w = 0, weight = 1f, start = 10))
     val wk = list.server?.week?.let { weekNo(it).lowercase() }.orEmpty()
     if (right != null) top.addView(right, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))

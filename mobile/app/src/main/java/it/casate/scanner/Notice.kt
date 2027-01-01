@@ -28,7 +28,7 @@ internal data class Said(val title: String, val sub: String, val good: Boolean =
  * store stays in the module it is in. An item in both: the module on screen wins.
  */
 internal object Route {
-    enum class To { HERE, WEEKLY, DETERSIVI, OFFICE }
+    enum class To { HERE, WEEKLY, DETERSIVI, OFFICE, OUT }
 
     /** Scanned in DETERSIVI. [weekly] = it is in the list of a weekly supplier; [open] = something about it is going on here (in the list, asked to the office). */
     fun fromDet(kind: Kind, weekly: Boolean, office: Boolean, open: Boolean): To = when {
@@ -38,8 +38,9 @@ internal object Route {
         else -> To.HERE
     }
 
-    /** Scanned in «Fornitori settimanali», in the list of none of them. */
-    fun fromWeekly(kind: Kind?, office: Boolean, open: Boolean): To = when {
+    /** Scanned in «Fornitori settimanali», in the list of none of them. [proposed] = the store said whose it is: that page shows how it goes. */
+    fun fromWeekly(kind: Kind?, office: Boolean, open: Boolean, proposed: Boolean = false): To = when {
+        kind == Kind.OUT && !proposed -> To.OUT
         kind == Kind.ORDER || kind == Kind.SUBSTITUTE || kind == Kind.NOT_AVAILABLE -> To.DETERSIVI
         office && !open -> To.OFFICE
         else -> To.HERE
@@ -48,6 +49,14 @@ internal object Route {
     /** Its direct supplier is not one the stores order from: the head office does it. No lists yet on this scanner = nobody knows. */
     fun office(item: Item?, plans: List<SPlan>): Boolean =
         item != null && item.direct.isNotEmpty() && plans.isNotEmpty() && Proposals.plan(plans, item.direct) == null
+
+    /**
+     * Not in the catalog, but of a supplier whose list the company keeps (a wholesaler, L'Oréal…): it is not in that list, so it is
+     * «Fuori assortimento» like the others (RONALDO, 2027-01-01). A supplier the stores order from is not: they can propose the item.
+     */
+    fun dropped(supplier: String, names: List<String>, plans: List<SPlan>): Boolean =
+        supplier.isNotBlank() && plans.isNotEmpty() && Proposals.plan(plans, supplier) == null &&
+            (names.any { Suppliers.key(it) == Suppliers.key(supplier) } || Proposals.spellings(names, supplier).any { it != supplier.trim() && it in names })
 
     /** «Aggiungi a La Briantina»; a name that does not fit the button = «Aggiungi in lista» (the card says whose it is). */
     fun button(list: String): String = if (list.length <= 13) "Aggiungi a $list" else "Aggiungi in lista"

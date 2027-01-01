@@ -119,7 +119,7 @@ object Guide {
     private val OTHER_LIST = Page("guide_altra_lista", "Ogni articolo nella sua lista", listOf(
         "Scansiona qualsiasi articolo, in DETERSIVI o in Fornitori settimanali: in alto vedi in quale lista va.",
         "Il pulsante lo aggiunge a quella lista. In basso compare un messaggio per qualche secondo.",
-        "Poi torni dov'eri. Se c'è scritto «Lo ordina l'ufficio» non devi fare niente."))
+        "Poi torni dov'eri. Se c'è scritto «Lo ordina l'ufficio» non devi fare niente; «Fuori assortimento» = non si riordina più."))
     private val WORDS = Page("guide_cerca_parole", "Cerca: le parole già usate", listOf(
         "Tocca una parola per cercarla di nuovo. «Cancella» le toglie tutte.",
         "Qui sotto gli articoli che hai aperto."))
