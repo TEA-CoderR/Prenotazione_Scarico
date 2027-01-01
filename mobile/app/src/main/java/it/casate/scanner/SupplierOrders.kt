@@ -334,7 +334,7 @@ object SupplierOrders {
 
     fun find(all: List<SCard>, q: String): List<SCard> {
         val k = Dock.norm(q).replace(" ", "")
-        return all.filter { Dock.norm(it.plan.name).replace(" ", "").contains(k) }.sortedBy { it.plan.name }
+        return all.filter { Orders.searchKey(it.plan.name).contains(k) }.sortedBy { it.plan.name }
     }
 
     fun items(p: SPlan, q: String): List<SItem> {

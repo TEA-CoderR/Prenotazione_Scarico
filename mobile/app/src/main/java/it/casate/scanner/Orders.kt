@@ -30,7 +30,10 @@ internal object Orders {
     private val LOWER = setOf("DI", "E", "DEL", "DELLA", "DEI", "DA", "&")
 
     /** «COLZANI S.P.A» → «Colzani», «LA BRIANTINA» → «La Briantina»; short names without a vowel stay («BMS», «PTS»). */
-    fun name(supplier: String): String = shortSupplier(supplier).split(' ').filter { it.isNotEmpty() }.mapIndexed { i, w ->
+    fun name(supplier: String): String = KNOWN_AS[logoKey(supplier)] ?: plain(supplier)
+    /** Suppliers the stores know by another name than the system (RONALDO, 2027-01-01). */
+    private val KNOWN_AS = mapOf("SUN DISTRIBUZIONE" to "Sunlux", "SUN DISBUZIONE" to "Sunlux")
+    private fun plain(supplier: String): String = shortSupplier(supplier).split(' ').filter { it.isNotEmpty() }.mapIndexed { i, w ->
         val u = w.uppercase()
         when {
             i > 0 && u in LOWER -> w.lowercase()
@@ -39,6 +42,14 @@ internal object Orders {
             else -> w.lowercase().replaceFirstChar { it.uppercase() }
         }
     }.joinToString(" ")
+
+    /** For a list to choose from: two companies with the same everyday name keep the name of the system. */
+    fun names(suppliers: List<String>): List<Pair<String, String>> {
+        val n = suppliers.groupingBy { name(it) }.eachCount()
+        return suppliers.map { it to if (n[name(it)] == 1) name(it) else plain(it) }
+    }
+    /** What a search looks in: the name of the system and the one on the screen. */
+    fun searchKey(supplier: String): String = (Dock.norm(supplier) + "|" + Dock.norm(name(supplier))).replace(" ", "")
 
     /** Two letters for a supplier without a logo. */
     fun letters(supplier: String): String {
@@ -137,7 +148,7 @@ internal object Orders {
     fun find(orders: List<AOrder>, q: String): List<AOrder> {
         val k = Dock.norm(q).replace(" ", "")
         if (k.isEmpty()) return orders
-        return orders.filter { Dock.norm(it.supplier).replace(" ", "").contains(k) || it.orderNo?.let { n -> Dock.norm(n).replace(" ", "").contains(k) } == true }
+        return orders.filter { searchKey(it.supplier).contains(k) || it.orderNo?.let { n -> Dock.norm(n).replace(" ", "").contains(k) } == true }
     }
 
     private fun oldest(l: List<AOrder>) = l.sortedWith(compareBy({ it.orderedOn ?: dayOf(it) ?: "9" }, { it.supplier }, { it.id }))

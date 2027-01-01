@@ -105,6 +105,16 @@ class OrdersTest {
         assertEquals(listOf("CINQUENOVESETTE S.R.L."), Suppliers.find(r, "597").map { it.name })
     }
 
+    /** The stores know Sun Distribuzione as Sunlux (2027-01-01); the system has both companies. */
+    @Test fun everydayName() {
+        assertEquals("Sunlux", Orders.name("SUN DISTRIBUZIONE SRL"))
+        assertEquals("Sunlux", Orders.name("SUNLUX SRL"))
+        assertEquals("Aggiungi a Sunlux", Route.button(Orders.name("SUN DISTRIBUZIONE")))
+        assertEquals(listOf("Sun Distribuzione", "Sunlux", "Sais"), Orders.names(listOf("SUN DISTRIBUZIONE SRL", "SUNLUX SRL", "SAIS SRL")).map { it.second })
+        assertEquals(listOf("Sunlux"), Orders.names(listOf("SUN DISTRIBUZIONE SRL")).map { it.second })
+        assertTrue(Orders.searchKey("SUN DISTRIBUZIONE SRL").let { it.contains("SUNLUX") && it.contains("SUNDIST") })
+    }
+
     /** Names that look alike but are different companies keep their rows. */
     @Test fun differentSuppliersStayApart() {
         val l = listOf("SUNLUX SRL", "SUN DISTRIBUZIONE SRL", "HD GROUP S.R.L.", "HD STAR S.R.L.", "HD", "CANTINI RAFFAELLO SRL",

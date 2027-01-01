@@ -186,7 +186,7 @@ internal fun MainActivity.ordersPage(): View {
             }
             else -> {
                 val k = Dock.norm(q).replace(" ", "")
-                val l = Orders.notArrived(av, st).filter { k.isEmpty() || Dock.norm(it.supplier).replace(" ", "").contains(k) }
+                val l = Orders.notArrived(av, st).filter { k.isEmpty() || Orders.searchKey(it.supplier).contains(k) }
                 if (l.isEmpty()) listOf(note(if (k.isEmpty()) "Negli ultimi 14 giorni è arrivato tutto" else none))
                 else l.mapIndexed { i, n -> PageRow(if (i == 0) 16 else 12) { shortCard(n, av.today) } } + note("L'ufficio li chiede al fornitore.", 14)
             }
@@ -424,12 +424,12 @@ private fun MainActivity.showSuppliers(back: () -> Unit, onPick: (String) -> Uni
     forget("suppliers")
     val av = arrivals
     val each = Suppliers.list((av?.suppliers.orEmpty() + av?.open.orEmpty().map { it.supplier }).filter { it.isNotBlank() })
-    val all = each.map { it.name to Orders.name(it.name) }.sortedBy { Dock.norm(it.second) }
+    val all = Orders.names(each.map { it.name }).sortedBy { Dock.norm(it.second) }
     val leave = { leaveFields(); back() }
     val pick = { s: String -> leaveFields(); onPick(s) }
     val page = FindPage(this, "Cerca fornitore", "suppliers", listOf(pageHead("Fornitore", leave)), emptyList(), 24) { q ->
         val k = Dock.norm(q)
-        val l = if (k.isEmpty()) all else Suppliers.find(each, q).map { it.name to Orders.name(it.name) }
+        val l = if (k.isEmpty()) all else Suppliers.find(each, q).map { it.name }.toSet().let { f -> all.filter { it.first in f || Orders.searchKey(it.first).contains(Dock.norm(q).replace(" ", "")) } }
         val typed = q.trim().uppercase()
         val rows = l.mapIndexed { i, (s, n) -> PageRow(if (i == 0) 16 else 0) {
             val c = ui.col()
