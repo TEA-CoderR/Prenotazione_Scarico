@@ -105,12 +105,15 @@ class OrdersTest {
         assertEquals(listOf("CINQUENOVESETTE S.R.L."), Suppliers.find(r, "597").map { it.name })
     }
 
-    /** Sun Distribuzione is «Sunlux» on the add button only; everywhere else it keeps its name (2027-01-01). */
+    /** Long names have a short one on the add button only; everywhere else they keep their name (2027-01-01). */
     @Test fun shortNameOnTheButton() {
         assertEquals("Sun Distribuzione", Orders.name("SUN DISTRIBUZIONE SRL"))
         assertEquals("Aggiungi a Sunlux", Route.button(Orders.name("SUN DISTRIBUZIONE SRL")))
         assertEquals("Aggiungi a La Briantina", Route.button("La Briantina"))
-        assertEquals("Aggiungi in lista", Route.button("Marchetti Angiolo"))
+        for ((n, b) in listOf("CENTURY ITALIA" to "Century", "S.N. COMMERCIALE DI NOERNI FUSCHILLO E C. SAS" to "S.N.", "Nestlè Purina Commerciale Srl" to "Purina",
+            "CUKI confresco SRL" to "Cuki", "MARCHETTI ANGIOLO S.R.L" to "Marchetti", "BELLI E FORTI" to "Belli e Forti", "EUROMARKETING" to "Euromarketing"))
+            assertEquals("Aggiungi a $b", Route.button(Orders.name(n)))
+        assertEquals("Aggiungi in lista", Route.button("Un Nome Molto Lungo"))
     }
 
     /** Names that look alike but are different companies keep their rows. */

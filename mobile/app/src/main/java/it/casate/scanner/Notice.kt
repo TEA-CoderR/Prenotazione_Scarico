@@ -66,7 +66,8 @@ internal object Route {
     /** «Aggiungi a La Briantina»; a name that does not fit the button = «Aggiungi in lista» (the card says whose it is). */
     fun button(list: String): String = (ON_BUTTON[list] ?: list).let { if (it.length <= 13) "Aggiungi a $it" else "Aggiungi in lista" }
     /** Only on the button: short names for suppliers whose own name does not fit (RONALDO, 2027-01-01). */
-    private val ON_BUTTON = mapOf("Sun Distribuzione" to "Sunlux", "Sun Disbuzione" to "Sunlux")
+    private val ON_BUTTON = mapOf("Sun Distribuzione" to "Sunlux", "Sun Disbuzione" to "Sunlux", "Century Italia" to "Century",
+        "S.N. Commerciale" to "S.N.", "Nestlè Purina Commerciale" to "Purina", "Cuki Confresco" to "Cuki", "Marchetti Angiolo" to "Marchetti")
 }
 
 /**
