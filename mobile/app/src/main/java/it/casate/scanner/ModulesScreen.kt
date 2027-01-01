@@ -161,7 +161,7 @@ internal fun MainActivity.buyTabs(onDet: Boolean): View {
         val c = ui.row(Gravity.CENTER)
         c.minimumHeight = ui.dp(40)
         if (on) { c.background = ui.bg(C.CARD, 11); c.elevation = ui.dpf(1f) }
-        if (on && !soon) c.addView(ui.pic(if (label == "DETERSIVI") Pics.BOTTLE else Pics.CUPS, 22), ui.fixed(22, 22))
+        if (on && !soon) c.addView(ui.iconBadge(if (label == "DETERSIVI") Icons.BOTTLE else Icons.STORE, C.BLUE_SOFT, C.BLUE_INK, 22, 13, 2.2f), ui.fixed(22, 22))
         c.addView(ui.text(label, 13f, if (on) C.INK else C.MUTED, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = if (on && !soon) 6 else 0))
         if (soon) c.addView(ui.chip("PRESTO", C.BROWN, C.BROWN_SOFT, 9f), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
         c.contentDescription = label
