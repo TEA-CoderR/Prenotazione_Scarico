@@ -572,8 +572,7 @@ class MainActivity : Activity() {
     }
 
     /** Things waiting in the To-do tab (badge). */
-    internal fun todoCount(): Int = toCount.size + checks().size + backInStock().size + list.requestsToRead +
-        (list.server?.requests.orEmpty().count { it.status == "info" && !it.unseen }) + (if (update != null) 1 else 0)
+    internal fun todoCount(): Int = toCount.size + checks().size + backInStock().size + (if (update != null) 1 else 0)
 
     /** Navy bar of the inner pages: Back · store · week · what is in the list. */
     internal fun topBar(back: Boolean, onBack: () -> Unit = { onBackPressed() }): View {
