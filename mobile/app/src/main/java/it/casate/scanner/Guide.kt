@@ -70,10 +70,9 @@ object Guide {
             "In «Acquisti»: i fornitori da ordinare oggi, quelli rimasti dai giorni prima e quelli già inviati.",
             "«Cambia giorno» per gli altri giorni o per vederli tutti.")),
         Page("guide_sup_lista", "Controlla e invia", listOf(
-            "In «Lista»: gli articoli consigliati, già pronti, e quelli che aggiungi tu. − e + cambiano i colli; a 0 l'articolo è fuori dalla lista.",
-            "In alto quelli con la giacenza da verificare, a 0: guarda lo scaffale e, se serve, premi +.",
+            "In «Lista» c'è solo quello che aggiungi tu. − e + cambiano i colli; a 0 l'articolo è fuori dalla lista.",
             "Manca qualcosa? Scansiona l'articolo o cercalo.",
-            "«Invia»: parte tutto quello che non è a 0. Sotto il minimo del fornitore non si può inviare: la lista resta salvata.")),
+            "«Invia»: parte tutta la lista. Sotto il minimo del fornitore non si può inviare: la lista resta salvata.")),
         Page("guide_sup_contare", "Da contare", listOf(
             "La giacenza non torna? Metti l'articolo qui e contalo quando vuoi: non blocca l'ordine.",
             "La lista è la stessa su tutti gli scanner del negozio.")))
@@ -112,6 +111,10 @@ object Guide {
         "Tocca una settimana: si apre sui suoi giorni, con il giorno e la data (lun 30, mar 1…).",
         "«Mese»: ogni mese ha il suo nome (gen, feb, mar…)."))
 
+    private val SUGGESTED = Page("guide_sup_consigliati", "I consigliati li aggiungi tu", listOf(
+        "«Consigliati»: quello che propone il sistema. «Aggiungi» mette l'articolo in lista; il pulsante in basso li aggiunge tutti insieme.",
+        "«Da decidere»: giacenza sotto zero, fermi da più di 30 giorni o scorta per più di 2 mesi. Li aggiungi solo uno per uno.",
+        "«Lista»: solo gli articoli che hai aggiunto. Si invia da qui."))
     private val STRIP = Page("guide_altra_lista_giallo", "Articolo di un'altra lista", listOf(
         "Striscia gialla in alto: l'articolo è di un altro fornitore. C'è scritto di chi è e in quale lista lo aggiungi.",
         "Quando l'hai aggiunto torni dov'eri, anche tra un fornitore settimanale e l'altro.",
@@ -138,6 +141,7 @@ object Guide {
         "In basso i pezzi che hanno il BMS e gli altri negozi."))
 
     val RELEASES = listOf(
+        Release("2027-01-01-consigliati", "Consigliati e lista", listOf(SUGGESTED), orders = true),
         Release("2027-01-01-striscia", "Articolo di un'altra lista", listOf(STRIP), orders = true),
         Release("2027-01-01-vendite-anno", "Vendite: l'anno da gennaio", listOf(SALES_YEAR)),
         Release("2027-01-01-icone", "Icone nuove", listOf(PICS), orders = true),

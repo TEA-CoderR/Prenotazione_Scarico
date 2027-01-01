@@ -20,8 +20,8 @@ import java.util.Locale
  * «Fornitori settimanali» and «Da contare» (2026-12-29, the user's design «扫码枪新界面», boards Altri*):
  *
  *   the day      suppliers of the day, what is left from the days before on top; one button changes the day
- *   a supplier   Lista (what is suggested and what the store added) · Più venduti · Tutti; the tick = in the list (what is suggested is ticked, what may have a wrong
- *                stock is on top without tick), a tap or a scan opens the item card (ItemSheet)
+ *   a supplier   Consigliati (what the program proposes: «Aggiungi» on each, one button for all that is sure) · Lista (only what the store
+ *                put in; sent from here) · Tutti (best sellers first); a tap or a scan opens the item card (ItemSheet)
  *   sent         where the order is, step by step; it can be changed until the office has ordered
  *   Da contare   the items to count, the same list on every scanner of the store
  *
@@ -131,11 +131,23 @@ private fun MainActivity.supStep(key: String, ean: String, l: SLine?) {
     supLater?.let { main.removeCallbacks(it) }
     supLater = Runnable { supLater = null; if (!isDestroyed) syncSuppliers() }.also { main.postDelayed(it, 900) }
 }
-private fun MainActivity.supAct(key: String, action: String, then: (Throwable?) -> Unit) {
-    // what is ticked by itself is written down with it: the server sends the lines it has
-    val auto = if (action == "send") supCard(key)?.let { SupplierOrders.written(it.rows) }.orEmpty() else emptyMap()
+/** «Aggiungi i n consigliati»: all in one change, then the list to look through. */
+private fun MainActivity.supAddAll(c: SCard, l: List<SRow>) {
     val p = supChanges()
-    p[key] = SChange(p[key]?.lines.orEmpty() + auto, action, System.currentTimeMillis())
+    val now = System.currentTimeMillis()
+    var x = p[c.plan.key]
+    for (r in l) x = SupplierOrders.put(x, supLine(r, r.sugg, true, null), r.item.ean, now)
+    p[c.plan.key] = x!!
+    api.supplierChanges = SupplierOrders.save(p)
+    syncSuppliers()
+    buzz(60)
+    supJust.clear()
+    supplierSeg = 1
+    Lists.scroll.remove(Lists.TAG + "sup:${c.plan.key}:1")
+}
+private fun MainActivity.supAct(key: String, action: String, then: (Throwable?) -> Unit) {
+    val p = supChanges()
+    p[key] = SChange(p[key]?.lines.orEmpty(), action, System.currentTimeMillis())
     api.supplierChanges = SupplierOrders.save(p)
     syncSuppliers(then)
 }
@@ -222,15 +234,15 @@ private fun stateColor(s: SState) = when (s) {
 
 private fun MainActivity.supplierCard(c: SCard, withDay: Boolean): View {
     val p = c.plan
-    val look = c.toLook.size
     val sub = when {
         c.done -> c.state.label
         !c.toDo -> ""
-        else -> SupplierOrders.articles(c.inList) + if (look > 0) " · $look da guardare" else ""
+        c.inList > 0 -> SupplierOrders.articles(c.inList) + " in lista"
+        else -> if (c.proposed.size == 1) "1 consigliato" else "${c.proposed.size} consigliati"
     }
     var right: View? = null
     if (c.toDo && c.state != SState.NONE && c.state != SState.REFUSED) {
-        val rows = SupplierOrders.toSend(c.rows)
+        val rows = SupplierOrders.shown(c.rows)
         val t = ui.col()
         t.gravity = Gravity.END
         t.addView(ui.text(SupplierOrders.euro(SupplierOrders.total(rows)), 17f, C.INK, ui.bold).oneLine(), ui.lp(w = WRAP))
@@ -242,7 +254,7 @@ private fun MainActivity.supplierCard(c: SCard, withDay: Boolean): View {
     } else if (!c.done) right = ui.icon(Icons.NEXT, C.MUTED, 20, 2f)
     return orderRow(p.name, listOf(if (withDay) SupplierOrders.DAYS[p.day - 1] else "", sub).filter { it.isNotEmpty() }.joinToString(" · "),
         if (c.done) stateColor(c.state) else C.MUTED, right) {
-        leaveFields(); slide = 1; supplierSeg = 0
+        leaveFields(); slide = 1; supplierSeg = if (c.inList > 0 && c.proposed.isEmpty()) 1 else 0; supJust.clear()
         openSupplier(p.key)
     }
 }
@@ -258,6 +270,8 @@ internal fun MainActivity.openSupplier(key: String) {
 // ---------------------------------------------------------------- one supplier
 /** Approved by the office and put in the list meanwhile: said when the supplier's page opens. */
 internal val supNews = HashMap<String, Said>()
+/** Added on «Consigliati» since it was opened: the rows stay in their place, with − n +, until the store goes to another tab. */
+internal val supJust = HashSet<String>()
 
 internal fun MainActivity.showSupplier(key: String) {
     val c = supCard(key) ?: return supHome()
@@ -275,11 +289,11 @@ internal fun MainActivity.showSupplier(key: String) {
         foot.removeAllViews()
         foot.addView(supplierFoot(x, again))
     }
-    // «Lista n» = what is really in the order, like the line over the button (the store's own additions are in it too)
+    // «Consigliati n» = still to add · «Lista n» = what is in the order
     val tabs = FrameLayout(this)
     val tabsOf = { x: SCard ->
         tabs.removeAllViews()
-        tabs.addView(lineTabs(listOf("Lista ${x.inList}", "Più venduti", "Tutti"), supplierSeg) { leaveFields(); supplierSeg = it; again() })
+        tabs.addView(lineTabs(listOf("Consigliati ${x.proposed.size}", "Lista ${x.inList}", "Tutti"), supplierSeg) { leaveFields(); supplierSeg = it; supJust.clear(); again() })
     }
     tabsOf(c)
     // − / + changes its own row, the total and the button; the rest of the page stays where it is
@@ -288,24 +302,27 @@ internal fun MainActivity.showSupplier(key: String) {
     above += top
     val open = { i: SItem -> leaveFields(); openSupplierItem(key, i.ean, i.ean) { showSupplier(key) } }
     val find = FindPage(this, "Cerca articolo o codice", page0, above, listOf(tabs), 24) { q ->
-        fun card(l: List<SItem>, note: (SRow) -> Pair<String, Boolean> = SupplierOrders::stockNote): List<PageRow> =
-            l.mapIndexed { i, x -> PageRow(if (i == 0) 8 else 0) { piece(i, l.size) { supplierRow(key, supRow(key, x.ean)!!, note, changed) { open(x) } } } }
+        fun card(l: List<SItem>, add: Boolean = false, note: (SRow) -> Pair<String, Boolean> = SupplierOrders::stockNote): List<PageRow> =
+            l.mapIndexed { i, x -> PageRow(if (i == 0) 8 else 0) { piece(i, l.size) { supplierRow(key, supRow(key, x.ean)!!, note, add, changed) { open(x) } } } }
         when {
             q.isNotBlank() -> SupplierOrders.items(p, q).let { l -> if (l.isEmpty()) listOf(supNote("Nessun articolo trovato")) else listOf(PageRow(16) { secTitle("Trovati", "${l.size}") }) + card(l) }
-            supplierSeg == 1 -> p.items.filter { it.sold90 > 0 }.sortedByDescending { it.sold90 }.take(30).let { l ->
-                if (l.isEmpty()) listOf(supNote("Nessuna vendita negli ultimi 90 giorni")) else listOf(PageRow(16) { secTitle("Ultimi 90 giorni", "${l.size}") }) + card(l)
-            }
             supplierSeg == 2 -> {
                 // the new items are proposed here only: nothing sold yet, so the store decides (RONALDO, 2026-12-30)
                 val fresh = SupplierOrders.news(p)
-                val l = (p.items - fresh.toSet()).sortedBy { it.name }
-                (if (fresh.isEmpty()) emptyList() else group("Novità", "${fresh.size}", false, "Non hanno ancora vendite: scegli tu se provarle") +
+                val l = (p.items - fresh.toSet()).sortedWith(compareByDescending<SItem> { it.sold90 }.thenBy { it.name })
+                (if (fresh.isEmpty()) emptyList() else group("Novità", "${fresh.size}", "Non hanno ancora vendite: scegli tu se provarle") +
                     card(fresh) { SupplierOrders.since(it.item) to false }) +
-                    (if (l.isEmpty()) emptyList() else listOf(PageRow(if (fresh.isEmpty()) 16 else 20) { secTitle("Tutti gli articoli", "${l.size}") }) + card(l))
+                    (if (l.isEmpty()) emptyList() else group("Tutti gli articoli", "${l.size}", "I più venduti per primi") + card(l))
             }
-            rows.isEmpty() -> listOf(supNote("Per ora il sistema non consiglia niente. Se ti manca qualcosa scansiona l'articolo o cercalo in «Tutti»."))
-            else -> SupplierOrders.groups(rows).flatMap { g ->
-                group(g.title, "${g.rows.size}", g.red, g.hint) + card(g.rows.map { it.item }) { SupplierOrders.note(it, supToday()) }
+            supplierSeg == 1 -> SupplierOrders.toSend(rows).sortedByDescending { it.item.sold90 }.let { l ->
+                if (l.isEmpty()) listOf(supNote("La lista è vuota. Aggiungi gli articoli da «Consigliati», da «Tutti» o scansionandoli."))
+                else group("In lista", "${l.size}", "") + card(l.map { it.item })
+            }
+            else -> {
+                val (ready, ask) = SupplierOrders.proposals(rows, supJust, supToday())
+                if (ready.isEmpty() && ask.isEmpty()) listOf(supNote(if (c.inList > 0) "Hai aggiunto tutti i consigliati: li trovi in «Lista»." else "Per ora il sistema non consiglia niente. Se ti manca qualcosa scansiona l'articolo o cercalo in «Tutti»."))
+                else (if (ready.isEmpty()) emptyList() else group("Pronti da aggiungere", "", "") + card(ready.map { it.item }, true)) +
+                    (if (ask.isEmpty()) emptyList() else group("Da decidere", "", "Guarda lo scaffale prima di aggiungerli") + card(ask.map { it.item }, true))
             }
         }
     }
@@ -323,9 +340,9 @@ internal fun MainActivity.showSupplier(key: String) {
     freshSuppliers()
 }
 
-private fun MainActivity.group(title: String, n: String, red: Boolean, hint: String): List<PageRow> = listOf(PageRow(20) {
+private fun MainActivity.group(title: String, n: String, hint: String): List<PageRow> = listOf(PageRow(20) {
     ui.col().apply {
-        addView(secTitle(title, n, red))
+        addView(secTitle(title, n))
         if (hint.isNotEmpty()) addView(ui.text(hint, 14f, C.MUTED).lines(2).apply { setPadding(ui.dp(2), 0, ui.dp(2), 0) }, ui.lp(top = 2))
     }
 })
@@ -344,8 +361,11 @@ private fun MainActivity.piece(i: Int, n: Int, make: () -> View): View {
     return c
 }
 
-/** Photo · name, barcode, the note · − n + always there (0 = not in the list), under it the box size and what is suggested. */
-private fun MainActivity.supplierRow(key: String, first: SRow, note: (SRow) -> Pair<String, Boolean>, changed: () -> Unit, onTap: () -> Unit): View {
+/**
+ * Photo · name, barcode, the note · − n + always there (0 = not in the list), under it the box size and what is suggested.
+ * add = on «Consigliati»: «+2 colli» and «Aggiungi» until the item is in the list, and why it is not sure.
+ */
+private fun MainActivity.supplierRow(key: String, first: SRow, note: (SRow) -> Pair<String, Boolean>, add: Boolean, changed: () -> Unit, onTap: () -> Unit): View {
     var r = first
     val i = r.item
     var n = if (r.inList) r.boxes else 0
@@ -358,15 +378,23 @@ private fun MainActivity.supplierRow(key: String, first: SRow, note: (SRow) -> P
     c.addView(name)
     c.addView(ui.text(i.ean, 12f, C.MUTED).oneLine(), ui.lp(top = 3))
     c.addView(said, ui.lp(top = 1))
+    val chip = ui.text("", 12f, C.INK, ui.medium).oneLine()
+    chip.setPadding(ui.dp(7), ui.dp(1), ui.dp(7), ui.dp(1))
+    chip.visibility = View.GONE
+    c.addView(chip, ui.lp(w = WRAP, top = 3))
     v.addView(c, ui.lp(w = 0, weight = 1f, start = 11))
     val right = ui.col()
     val pcs = ui.text("", 12f, C.MUTED).apply { gravity = Gravity.CENTER }.lines(2)
     val adv = ui.text("", 12f, C.BLUE_INK, ui.bold).apply { gravity = Gravity.CENTER }.oneLine()
     lateinit var st: Stepper
+    val plus = ui.col()
     fun small() {
         // «12 × 144 = 1.728 pz» does not fit on one line: it breaks before the =
         pcs.text = SupplierOrders.under(i, n).let { if (it.length > 17) it.replace(" = ", "\n= ") else it }
-        adv.text = if (n == 0 && r.sugg > 0) "consigliato ${r.sugg}" else ""
+        val press = add && n == 0 && r.sugg > 0
+        plus.visibility = if (press) View.VISIBLE else View.GONE
+        st.view.visibility = if (press) View.GONE else View.VISIBLE
+        adv.text = if (!press && n == 0 && r.sugg > 0) "consigliato ${r.sugg}" else ""
         adv.visibility = if (adv.text.isEmpty()) View.GONE else View.VISIBLE
         st.view.contentDescription = (if (n > 0) "In lista: " else "Non in lista: ") + i.name
     }
@@ -381,20 +409,35 @@ private fun MainActivity.supplierRow(key: String, first: SRow, note: (SRow) -> P
             }
         }
         said.setTextColor(if (red && marks.isEmpty()) C.RED_INK else if (s.startsWith("Novità")) C.BLUE_INK else C.MUTED)
-        name.setTextColor(if (r.removed) C.MUTED else C.INK)
+        val w = if (add && !r.inList) SupplierOrders.why(r, supToday()) else null
+        said.visibility = if (w == null) View.VISIBLE else View.GONE
+        chip.visibility = if (w == null) View.GONE else View.VISIBLE
+        if (w != null) {
+            chip.text = w.text
+            chip.setTextColor(when (w.kind) { 0 -> C.RED_INK; 1 -> C.AMBER_INK; else -> C.SLATE })
+            chip.background = ui.bg(when (w.kind) { 0 -> C.RED_SOFT; 1 -> C.AMBER_SOFT; else -> C.SLATE_SOFT }, 6)
+        }
         small()
     }
-    st = Stepper(ui, { n }, { n = it.coerceAtMost(SupplierOrders.MAX) }, 0, 38, 17f, i.name.ifEmpty { i.ean }, onChange = { supStepped = System.currentTimeMillis(); small() }, onDone = {
+    val decided = {
         val was = if (r.inList) r.boxes else 0
-        if (n == was) return@Stepper
-        val keep = {
-            supStep(key, i.ean, SupplierOrders.set(r, n)?.let { l -> supLine(r, l.boxes, l.ok, l.reason) })
-            supRow(key, i.ean)?.let { r = it }
-            paint(); changed()
+        if (n != was) {
+            val keep = {
+                if (add) supJust += i.ean
+                supStep(key, i.ean, SupplierOrders.set(r, n)?.let { l -> supLine(r, l.boxes, l.ok, l.reason) })
+                supRow(key, i.ean)?.let { r = it }
+                paint(); changed()
+            }
+            if (SupplierOrders.askBig(i, was, n)) bigLineCheck(i, n, { n = was; st.refresh(); small() }, keep) else keep()
         }
-        if (SupplierOrders.askBig(i, was, n)) bigLineCheck(i, n, { n = was; st.refresh(); small() }, keep) else keep()
-    }, keyWide = 34, greyMin = true)
+    }
+    st = Stepper(ui, { n }, { n = it.coerceAtMost(SupplierOrders.MAX) }, 0, 38, 17f, i.name.ifEmpty { i.ean }, onChange = { supStepped = System.currentTimeMillis(); small() }, onDone = { decided() }, keyWide = 34, greyMin = true)
     st.stepBy = { now, d -> SupplierOrders.step(r, now, d) }
+    plus.addView(ui.text("+${r.sugg} ${colli(r.sugg)}", 14f, C.BLUE_INK, ui.bold).apply { gravity = Gravity.CENTER }.oneLine())
+    val press = ui.text("Aggiungi", 15f, Color.WHITE, ui.bold).apply { gravity = Gravity.CENTER; background = ui.bg(C.BLUE, 12); contentDescription = "Aggiungi: " + i.name }
+    ui.tap(press, 12, true) { n = r.sugg; st.refresh(); buzz(30); decided() }
+    plus.addView(press, ui.lp(h = ui.dp(38), top = 3))
+    right.addView(plus)
     right.addView(st.view, ui.lp(h = ui.dp(38)))
     right.addView(pcs, ui.lp(top = 3))
     right.addView(adv, ui.lp(top = 1))
@@ -444,10 +487,13 @@ private fun MainActivity.supplierFoot(c: SCard, again: () -> Unit): View {
     f.addView(hair())
     val miss = if (send.isEmpty()) null else SupplierOrders.missing(p, send)
     val same = send.isNotEmpty() && sentBefore && c.state != SState.REFUSED && !SupplierOrders.changed(c.rows, c.list?.sent.orEmpty())
+    // «Consigliati»: one button for everything that is sure; the list is sent from «Lista»
+    val bulk = if (supplierSeg == 0 && suppliers?.let { SupplierOrders.ordered(p, it, supToday()) } == false) SupplierOrders.ready(c.rows, supToday()) else emptyList()
     val (txt, warn) = when {
-        same -> "Già inviato · puoi ancora cambiare" to false
-        c.state == SState.NONE -> "Hai detto che non serve niente" to false
+        bulk.isEmpty() && same -> "Già inviato · puoi ancora cambiare" to false
+        bulk.isEmpty() && c.state == SState.NONE -> "Hai detto che non serve niente" to false
         c.rows.isEmpty() -> "Scansiona gli articoli che ti servono" to false
+        bulk.isNotEmpty() -> c.proposed.size.minus(bulk.size).let { if (it > 0) "$it da decidere uno per uno" else "" } to false
         else -> SupplierOrders.foot(p, c.rows)
     }
     f.addView(ui.text(txt, 13f, if (warn) C.AMBER_INK else C.MUTED, ui.bold).oneLine(), ui.lp(top = 10).apply { marginStart = ui.dp(16); marginEnd = ui.dp(16) })
@@ -460,11 +506,11 @@ private fun MainActivity.supplierFoot(c: SCard, again: () -> Unit): View {
     ui.tap(scan, 16) { leaveFields(); DataWedge.softScan(this); toast("Punta lo scanner sul codice a barre") }
     r.addView(scan, ui.fixed(56, 54))
     val main = when {
+        bulk.isNotEmpty() -> bulk.sumOf { it.sugg }.let { n -> actButton((if (bulk.size == 1) "Aggiungi 1 consigliato" else "Aggiungi i ${bulk.size} consigliati") + " · $n ${colli(n)}") { leaveFields(); supAddAll(c, bulk); again() } }
         same -> actButton("Già inviato", Icons.CHECK, line = true) { slide = 1; showSupplierState(p.key) }
         miss != null -> actButton("Invia · $boxes ${colli(boxes)}", Icons.SEND, enabled = false) { leaveFields(); belowMinimum(c, miss) }
         send.isNotEmpty() -> actButton((if (sentBefore) "Invia modifiche · " else "Invia · ") + "$boxes ${colli(boxes)}", Icons.SEND) { leaveFields(); confirmSupplier(c) }
         c.state == SState.NONE -> actButton("Fatto") { supHome() }
-        c.rows.isNotEmpty() -> actButton("Invia: non serve niente", Icons.SEND) { leaveFields(); confirmNothing(c, again) }
         else -> actButton("Non serve niente", line = true) { leaveFields(); confirmNothing(c, again) }
     }
     r.addView(main, LinearLayout.LayoutParams(0, ui.dp(54), 1f).apply { marginStart = ui.dp(10) })
@@ -492,15 +538,16 @@ private fun MainActivity.numbersOf(l: List<Pair<SItem?, Int>>): View {
 /** Why «Invia» does nothing yet. The list stays as it is. */
 private fun MainActivity.belowMinimum(c: SCard, miss: String) {
     val p = c.plan
-    val look = c.toLook
+    val more = c.proposed
     val s = Sheet(ui, "Mancano $miss al minimo")
     s.body.addView(ui.text("Il minimo di ${Orders.name(p.name)} è ${SupplierOrders.minText(p.min!!)}: sotto non si può inviare.", 16f, C.INK))
-    s.body.addView(if (look.isEmpty()) ui.text("La lista resta salvata.", 15f, C.MUTED)
-        else ui.text("Hai ancora ${SupplierOrders.articles(look.size)} da guardare, in tutto ${SupplierOrders.euro(SupplierOrders.total(look))}.", 15f, C.AMBER_INK, ui.medium), ui.lp(top = 8))
-    // what is still to look at is on top of «Lista»; with nothing left, what sells most
-    s.buttons(if (look.isEmpty()) "Aggiungi articoli" else if (look.size == 1) "Guarda l'articolo" else "Guarda i ${look.size} articoli", C.BLUE, cancel = "Chiudi") {
+    s.body.addView(if (more.isEmpty()) ui.text("La lista resta salvata.", 15f, C.MUTED)
+        else ui.text("Ci sono ancora ${SupplierOrders.articles(more.size)} tra i consigliati, in tutto ${SupplierOrders.euro(SupplierOrders.total(more))}.", 15f, C.AMBER_INK, ui.medium), ui.lp(top = 8))
+    // first what is suggested; with nothing left, what sells most
+    s.buttons(if (more.isEmpty()) "Aggiungi articoli" else "Guarda i consigliati", C.BLUE, cancel = "Chiudi") {
         s.close()
-        supplierSeg = if (look.isEmpty()) 1 else 0
+        supplierSeg = if (more.isEmpty()) 2 else 0
+        supJust.clear()
         val page = "sup:${p.key}:$supplierSeg"
         Lists.query.remove(page); Lists.scroll.remove(Lists.TAG + page)
         showSupplier(p.key)
@@ -511,8 +558,7 @@ private fun MainActivity.belowMinimum(c: SCard, miss: String) {
 internal fun MainActivity.confirmSupplier(c: SCard) {
     val send = SupplierOrders.toSend(c.rows)
     SupplierOrders.missing(c.plan, send)?.let { return belowMinimum(c, it) }
-    val look = c.toLook.size
-    val out = c.rows.count { !it.inList && it.line != null }
+    val left = c.proposed.size
     val again = (c.list?.sentAt ?: 0) > 0 && c.list?.status in setOf("sent", "waiting")
     val s = Sheet(ui, if (again) "Inviare le modifiche?" else "Inviare all'ufficio acquisti?")
     val box = block(18)
@@ -520,8 +566,7 @@ internal fun MainActivity.confirmSupplier(c: SCard) {
     s.body.addView(box)
     fun say(t: String, fg: Int) = s.body.addView(ui.text(t, 15f, fg, ui.medium), ui.lp(top = 8))
     if (c.plan.min != null) say("Minimo raggiunto", C.GREEN_INK)
-    if (look > 0) say(if (look == 1) "1 articolo da guardare non è in lista." else "$look articoli da guardare non sono in lista.", C.AMBER_INK)
-    if (out > 0) say("Hai tolto ${SupplierOrders.articles(out)}.", C.MUTED)
+    if (left > 0) say(if (left == 1) "1 consigliato non è in lista." else "$left consigliati non sono in lista.", C.MUTED)
     s.buttons("Invia", C.BLUE, Icons.SEND) {
         s.close()
         val wait = ui.busy("Invio…")
@@ -750,7 +795,7 @@ internal fun MainActivity.supRow(key: String, ean: String): SRow? {
     val v = suppliers ?: return null
     val p = v.plans.firstOrNull { it.key == key } ?: return null
     val c = supChanges()[key]
-    return SupplierOrders.row(p, ean, SupplierOrders.lines(v.lists.firstOrNull { it.supplier == key && it.status != "ordered" }, c), ::countedOf, SupplierOrders.auto(p, v, c, supToday()))
+    return SupplierOrders.row(p, ean, SupplierOrders.lines(v.lists.firstOrNull { it.supplier == key && it.status != "ordered" }, c), ::countedOf)
 }
 
 /** This store's numbers of a supplier's item for the card: the plan's, with the catalog's history when it has it. */
@@ -776,8 +821,8 @@ internal fun MainActivity.supCommit(p: Pending, ean: String, why: String?): Said
     val key = p.supplier ?: return null
     val r = supRow(key, ean) ?: return null
     val list = Orders.name(suppliers?.plans?.firstOrNull { it.key == key }?.name.orEmpty())
-    if (p.boxes == 0 && r.sugg <= 0) { if (r.line != null) { supPut(key, ean, null); return Said.put(list, r.item.name, 0, 1) }; return null }
-    supPut(key, ean, supLine(r, p.boxes, p.boxes > 0, why))
+    if (p.boxes == 0) { if (r.inList) { supPut(key, ean, null); return Said.put(list, r.item.name, 0, 1) }; return null }
+    supPut(key, ean, supLine(r, p.boxes, true, why))
     return Said.put(list, r.item.name, p.boxes, if (r.inList) r.boxes else 0)
 }
 

@@ -45,27 +45,17 @@ data class SView(val planAt: String, val date: String, val plans: List<SPlan>, v
 /** Changes of one supplier not on the server yet (no Wi-Fi): lines (null = taken out) and what to do with them. */
 data class SChange(val lines: Map<String, SLine?> = emptyMap(), val action: String? = null, val at: Long = 0)
 
-/** A row of the supplier's page. */
-data class SRow(val item: SItem, val boxes: Int, val sugg: Int, val line: SLine?, val counted: Int?,
-                /** this list ticks what is suggested by itself (not once it was sent) */
-                val auto: Boolean = true) {
-    /** The stock may be wrong and nobody counted it: the store looks at the shelf and ticks it itself (RONALDO, 2026-12-30). */
-    val doubt get() = sugg > 0 && counted == null && (item.stock < 0 || SupplierOrders.still(item))
-    /** Ticked before the store touches it. */
-    val preset get() = auto && sugg > 0 && !doubt
-    val ok get() = line?.ok ?: preset
+/** A row of the supplier's page. Nothing is in the list by itself: what the program suggests is only proposed (RONALDO, 2027-01-01). */
+data class SRow(val item: SItem, val boxes: Int, val sugg: Int, val line: SLine?, val counted: Int?) {
     /** Goes in the order. */
-    val inList get() = ok && boxes > 0
-    /** Still to look at: neither ticked nor taken out. */
-    val toLook get() = doubt && line == null
-    /** Suggested, taken out by the store. */
-    val removed get() = sugg > 0 && line != null && !inList
-    /** put in by the store, not suggested */
-    val added get() = sugg <= 0 && line != null && line.boxes > 0
+    val inList get() = line != null && line.ok && boxes > 0
+    /** Suggested and not in the list: on «Consigliati». */
+    val proposed get() = sugg > 0 && !inList
     val stock get() = counted?.toDouble() ?: item.stock
     val value get() = boxes * item.price
 }
-data class SGroup(val title: String, val red: Boolean, val rows: List<SRow>, val hint: String = "")
+/** Why «Aggiungi i consigliati» leaves a suggested item out: the store looks at the shelf and decides. kind = the order of the page. */
+data class SWhy(val kind: Int, val text: String)
 
 enum class SState(val label: String) { NEW(""), DRAFT(""), OFFLINE("In attesa di rete"), SENT("Inviato"), NONE("Non serve niente"), WAITING("In attesa del minimo"), REFUSED("Non ordinato"), ORDERED("Ordinato") }
 
@@ -73,7 +63,7 @@ enum class SState(val label: String) { NEW(""), DRAFT(""), OFFLINE("In attesa di
 data class SCard(val plan: SPlan, val state: SState, val list: SList?, val rows: List<SRow>) {
     val done get() = state != SState.NEW && state != SState.DRAFT
     val inList get() = rows.count { it.inList }
-    val toLook get() = rows.filter { it.toLook }
+    val proposed get() = rows.filter { it.proposed }
     val toDo get() = rows.isNotEmpty()
 }
 data class SSection(val title: String, val cards: List<SCard>)
@@ -86,6 +76,9 @@ object SupplierOrders {
     const val CALL = 400
     private val ROME: ZoneId = ZoneId.of("Europe/Rome")
     val DAYS = listOf("Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì")
+    /** What one tap adds must have sold in the last [SOLD_DAYS] days and be sold out within [COVER_DAYS] (two months: RONALDO, 2027-01-01). */
+    const val SOLD_DAYS = 30
+    const val COVER_DAYS = 60
     const val WHY_MIN = "Per arrivare al minimo"
 
     // ------------------------------------------------------------ reading
@@ -175,35 +168,23 @@ object SupplierOrders {
     fun suggest(i: SItem, counted: Int?): Int =
         if (counted == null) i.sugg else ceil((i.target - counted - i.transit) / i.pack - 1e-9).toInt().coerceIn(0, MAX)
 
-    fun rows(p: SPlan, lines: Map<String, SLine>, counted: (String) -> Int?, auto: Boolean = true): List<SRow> = p.items.mapNotNull { i ->
+    fun rows(p: SPlan, lines: Map<String, SLine>, counted: (String) -> Int?): List<SRow> = p.items.mapNotNull { i ->
         val c = counted(i.ean)
         val s = suggest(i, c)
         val l = lines[i.ean]
-        if (s <= 0 && l == null) null else SRow(i, l?.boxes ?: s, s, l, c, auto)
-    }.filter { it.sugg > 0 || it.line!!.boxes > 0 || it.line.ok }
+        if (s <= 0 && l == null) null else SRow(i, if (l != null && l.ok && l.boxes > 0) l.boxes else s, s, l, c)
+    }.filter { it.sugg > 0 || it.inList }
 
-    fun row(p: SPlan, ean: String, lines: Map<String, SLine>, counted: (String) -> Int?, auto: Boolean = true): SRow? = p.item(ean)?.let { i ->
+    fun row(p: SPlan, ean: String, lines: Map<String, SLine>, counted: (String) -> Int?): SRow? = p.item(ean)?.let { i ->
         val c = counted(ean); val s = suggest(i, c); val l = lines[ean]
-        SRow(i, l?.boxes ?: s, s, l, c, auto)
+        SRow(i, if (l != null && l.ok && l.boxes > 0) l.boxes else s, s, l, c)
     }
 
-    /**
-     * The suggested items are ticked by themselves until the list is sent. Afterwards what was not in it (new suggestions of the
-     * next morning) waits for the store; also after «Non serve niente», and while this week's order is made: nothing is ordered twice.
-     */
-    fun auto(p: SPlan, v: SView, c: SChange?, today: LocalDate): Boolean {
-        if (c?.action != null) return false
-        val open = v.lists.firstOrNull { it.supplier == p.key && it.status != "ordered" }
-        if (open != null && open.status != "draft") return open.status in setOf("none", "refused") && !fresh(open.sentAt, p.day, today)
-        return v.lists.none { it.supplier == p.key && it.status == "ordered" && fresh(it.sentAt, p.day, today) }
-    }
+    /** This week's order is already made: what is still suggested may be in it, so it is added one by one, never all at once. */
+    fun ordered(p: SPlan, v: SView, today: LocalDate): Boolean = v.lists.any { it.supplier == p.key && it.status == "ordered" && fresh(it.sentAt, p.day, today) }
 
-    /** The line to keep once the store sets [n] boxes on a row; null = as the program says (or taken out of what it never suggested). */
-    fun set(r: SRow, n: Int): SLine? = when {
-        n <= 0 -> if (r.sugg > 0 && r.preset) SLine(r.item.ean, r.item.name, r.sugg, false, r.line?.reason) else null
-        r.preset && n == r.sugg && r.line?.reason == null -> null
-        else -> SLine(r.item.ean, r.item.name, minOf(n, MAX), true, r.line?.reason)
-    }
+    /** The line to keep once the store sets [n] boxes on a row; null = not in the list. */
+    fun set(r: SRow, n: Int): SLine? = if (n <= 0) null else SLine(r.item.ean, r.item.name, minOf(n, MAX), true, r.line?.reason)
     /** − / + of a row: the first + puts in what is suggested (at least one box), then one box at a time. */
     fun step(r: SRow, now: Int, d: Int): Int = if (now <= 0 && d > 0) maxOf(1, r.sugg) else (now + d).coerceIn(0, MAX)
     /** A line of [BIG_LINE] or more is asked about when it gets there, and again when it doubles. */
@@ -215,27 +196,34 @@ object SupplierOrders {
         else -> Arrivals.packText(i.pack)
     }
 
-    /** Before sending: the items ticked by themselves are written down, the server sends only what is written. */
-    fun written(rows: List<SRow>): Map<String, SLine> =
-        rows.filter { it.line == null && it.inList }.associate { it.item.ean to SLine(it.item.ean, it.item.name, it.boxes, true) }
+    /** How long the stock, what is on its way and the suggested boxes last; null = nothing sold in 90 days. */
+    fun cover(r: SRow): Double? = r.item.sold90.takeIf { it > 0 }?.let { (r.stock.coerceAtLeast(0.0) + r.item.transit + r.sugg * r.item.pack) / (it / 90) }
+
+    /** null = can be added with one tap. Otherwise what is not sure: wrong stock, not selling, too much for too long, a lot of money. */
+    fun why(r: SRow, today: LocalDate): SWhy? {
+        val i = r.item
+        val c = cover(r)
+        return when {
+            r.stock < 0 -> SWhy(0, "Sotto zero: ${num(r.stock)}")
+            i.lastDays == null || c == null && i.lastDays <= SOLD_DAYS -> SWhy(1, "Nessuna vendita")
+            i.lastDays > SOLD_DAYS -> SWhy(1, since(today.minusDays(i.lastDays.toLong()), today))
+            c!! > COVER_DAYS -> SWhy(2, "Basta per " + if (c < 120) "${ceil(c).toInt()} giorni" else "${(c / 30).roundToInt()} mesi")
+            r.sugg * i.price >= BIG_LINE -> SWhy(3, "Sono ${euro(r.sugg * i.price)}")
+            else -> null
+        }
+    }
+    private fun since(d: LocalDate, today: LocalDate) = "Fermo dal %02d/%02d".format(d.dayOfMonth, d.monthValue) + if (d.year == today.year || d.isAfter(today.minusMonths(10))) "" else "/%02d".format(d.year % 100)
+
+    /** «Consigliati»: what one tap adds, then what the store decides item by item; the best sellers first. [keep] = just added here, stays in its place. */
+    fun proposals(rows: List<SRow>, keep: Set<String>, today: LocalDate): Pair<List<SRow>, List<SRow>> {
+        val (ready, ask) = rows.filter { it.sugg > 0 && (!it.inList || it.item.ean in keep) }.sortedByDescending { it.item.sold90 }.partition { why(it, today) == null }
+        return ready to ask.sortedBy { why(it, today)!!.kind }
+    }
+    /** What the button at the bottom of «Consigliati» adds. */
+    fun ready(rows: List<SRow>, today: LocalDate): List<SRow> = rows.filter { it.proposed && why(it, today) == null }
 
     /** In stock on paper, but nothing sold for a long time although it used to sell: maybe it is not on the shelf. */
     fun still(i: SItem): Boolean = i.stock > 0 && i.lastDays != null && i.sold90 > 0 && i.lastDays >= maxOf(14.0, ceil(3 / (i.sold90 / 90)))
-
-    /** What may be wrong on top (the store ticks it itself), then what the store added, what is finished, what is about to finish; the best sellers first. */
-    fun groups(rows: List<SRow>): List<SGroup> {
-        fun kind(r: SRow) = when {
-            r.added -> 2
-            r.item.stock < 0 -> 0
-            still(r.item) -> 1
-            r.item.stock <= 0 -> 3
-            else -> 4
-        }
-        val by = rows.sortedByDescending { it.item.sold90 }.groupBy { kind(it) }
-        val first = by.keys.minOrNull()
-        return listOf("Giacenza sotto zero", "Non si vende da tempo", "Aggiunti dal negozio", "Finiti", "Quasi finiti")
-            .mapIndexedNotNull { k, t -> by[k]?.let { l -> SGroup(t, k == 0, l, if (k == first && l.any { it.doubt }) "Guarda lo scaffale: se serve, premi +" else "") } }
-    }
 
     /** «Tutti»: the new items the store never sold on top, then the rest by name. */
     fun news(p: SPlan): List<SItem> = p.items.filter { it.newSince != null && it.sold90 <= 0 && it.lastDays == null }.sortedWith(compareByDescending<SItem> { it.newSince }.thenBy { it.name })
@@ -243,17 +231,16 @@ object SupplierOrders {
     /** The band of a scanned new item: whose it is and since when it is in the Griglia. */
     fun newBand(s: SPlan, i: SItem): String = Orders.name(s.name) + " · novità" + (i.newSince?.takeIf { it.length == 10 }?.let { " dal ${it.substring(8, 10)}/${it.substring(5, 7)}" } ?: "")
 
-    /** The line under a row's barcode and whether it is red. */
-    fun note(r: SRow, today: LocalDate): Pair<String, Boolean> {
-        val i = r.item
-        val month = (i.daily * 30).let { if (it > 0 && it < 1) "<1" else "${it.roundToInt()}" }
-        return if (r.removed) "Tolto" to false else noteOf(r, today, month)
-    }
-    /** The same line in «Più venduti», «Tutti» and the search: what the store has and sells. */
+    /** The line under a row's barcode: what the store has and sells; true = red. */
     fun stockNote(r: SRow): Pair<String, Boolean> {
         val i = r.item
         val month = (i.daily * 30).let { if (it > 0 && it < 1) "<1" else "${it.roundToInt()}" }
-        return if (r.removed) "Tolto" to false else (if (i.stock < 0) "A sistema ${num(i.stock)} · vendi $month/mese" else "Hai ${num(i.stock)} · vendi $month/mese") to (i.stock < 0)
+        return when {
+            r.counted != null -> "Contati ${r.counted}, sistema ${num(i.stock)}" to (i.stock < 0)
+            i.stock < 0 -> "A sistema ${num(i.stock)} · vendi $month/mese" to true
+            i.transit > 0 -> "Hai ${num(i.stock)} · in arrivo ${num(i.transit)} pz" to false
+            else -> "Hai ${num(i.stock)} · vendi $month/mese" to false
+        }
     }
     /** The numbers of such a line that stand out: from, to, true = red (the stock is 0 or below). The words stay grey. */
     fun marks(s: String): List<Triple<Int, Int, Boolean>> = if (" · " !in s) emptyList() else
@@ -261,17 +248,6 @@ object SupplierOrders {
             val g = m.groups[2]!!.range
             Triple(g.first, g.last + 1, m.groupValues[1] == "A sistema" || m.groupValues[1] == "Hai" && m.groupValues[2] == "0")
         }.toList()
-    private fun noteOf(r: SRow, today: LocalDate, month: String): Pair<String, Boolean> {
-        val i = r.item
-        return when {
-            r.counted != null -> "Contati ${r.counted}, sistema ${num(i.stock)}" to (i.stock < 0)
-            i.stock < 0 -> "A sistema ${num(i.stock)}" to true
-            still(i) -> today.minusDays(i.lastDays!!.toLong()).let { "Fermo dal %02d/%02d".format(it.dayOfMonth, it.monthValue) } to false
-            i.transit > 0 -> "Hai ${num(i.stock)} · in arrivo ${num(i.transit)} pz" to false
-            else -> "Hai ${num(i.stock)} · vendi $month/mese" to false
-        }
-    }
-
     fun num(v: Double): String = if (v == Math.floor(v)) v.toLong().toString() else String.format(java.util.Locale.ITALY, "%.1f", v)
     /** «€1.234» */
     fun euro(v: Double): String = "€" + String.format(java.util.Locale.ITALY, "%,d", v.roundToInt())
@@ -286,12 +262,17 @@ object SupplierOrders {
     }
     fun minText(m: SMin): String = if (m.eur) euro(m.value) else num(m.value) + if (m.value == 1.0) " collo" else " colli"
 
-    /** «In lista €591 · minimo €650» / «In lista €652 · minimo ok» and whether it is reached. */
+    /** What the amounts are about: the list, or what is suggested while the list is empty. */
+    fun shown(rows: List<SRow>): List<SRow> = toSend(rows).ifEmpty { rows.filter { it.proposed } }
+
+    /** «Consigliati €459 · min €650» / «In lista €591 · minimo €650» / «In lista €652 · minimo ok» and whether it is reached. */
     fun head(p: SPlan, rows: List<SRow>): Pair<String, Boolean> {
-        val now = toSend(rows)
+        val now = shown(rows)
+        val mine = now.any { it.inList }
         val v = if (p.min != null && !p.min.eur) boxes(total(now, false).roundToInt()) else euro(total(now))
-        val good = p.min != null && now.isNotEmpty() && reached(p, now)
-        return "In lista $v" + (if (p.min == null) "" else if (good) " · minimo ok" else " · minimo ${minText(p.min)}") to good
+        val good = p.min != null && mine && reached(p, now)
+        val sugg = !mine && now.isNotEmpty()
+        return (if (sugg) "Consigliati " else "In lista ") + v + (if (p.min == null) "" else if (good) " · minimo ok" else (if (sugg) " · min " else " · minimo ") + minText(p.min)) to good
     }
     private fun boxes(n: Int) = "$n " + if (n == 1) "collo" else "colli"
     fun articles(n: Int) = if (n == 1) "1 articolo" else "$n articoli"
@@ -299,16 +280,9 @@ object SupplierOrders {
     /** The line over the buttons; true = something is missing to the minimum. */
     fun foot(p: SPlan, rows: List<SRow>): Pair<String, Boolean> {
         val send = toSend(rows)
-        val look = rows.count { it.toLook }
-        val out = rows.count { !it.inList && !it.toLook }
-        if (send.isEmpty()) return (if (look > 0) "$look da guardare" else "Hai tolto tutto") to false
+        if (send.isEmpty()) return "La lista è vuota" to false
         val miss = missing(p, send)
-        return articles(send.size) + (when {
-            miss != null -> " · mancano $miss al minimo"
-            look > 0 -> " · $look da guardare"
-            out > 0 -> " · $out " + if (out == 1) "tolto" else "tolti"
-            else -> ""
-        }) to (miss != null)
+        return articles(send.size) + (if (miss != null) " · mancano $miss al minimo" else "") to (miss != null)
     }
 
     // ------------------------------------------------------------ the days
@@ -327,7 +301,7 @@ object SupplierOrders {
         val open = v.lists.firstOrNull { it.supplier == p.key && it.status != "ordered" }
         val c = pending[p.key]
         val lines = lines(open, c)
-        val rows = rows(p, lines, counted, auto(p, v, c, today))
+        val rows = rows(p, lines, counted)
         val last = v.lists.filter { it.supplier == p.key && it.status == "ordered" }.maxByOrNull { it.sentAt }
         return when {
             c?.action != null -> SCard(p, if (c.action == "none") SState.NONE else SState.OFFLINE, open, rows)
@@ -348,7 +322,7 @@ object SupplierOrders {
         val now = dayOf(today)
         val mine = all.filter { day == 0 || it.plan.day == day }
         val left = if (day == now) all.filter { it.plan.day < now && !it.done && it.toDo } else emptyList()
-        val money = compareByDescending<SCard> { total(toSend(it.rows)) }
+        val money = compareByDescending<SCard> { total(shown(it.rows)) }
         fun by(l: List<SCard>) = if (day == 0) l.sortedWith(compareBy<SCard> { it.plan.day }.then(money)) else l.sortedWith(money)
         return (left.groupBy { it.plan.day }.toSortedMap().map { (d, l) -> SSection("Rimasti da ${DAYS[d - 1].lowercase()}", by(l)) } +
             SSection("Da ordinare", by(mine.filter { !it.done && it.toDo })) + SSection("Inviati", by(mine.filter { it.done })) +

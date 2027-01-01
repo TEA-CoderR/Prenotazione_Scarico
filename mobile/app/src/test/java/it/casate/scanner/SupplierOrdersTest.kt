@@ -32,22 +32,52 @@ class SupplierOrdersTest {
         assertEquals(0, SupplierOrders.parse(JSONObject("""{"planAt":"other","lists":[]}"""), v).plans.size)
     }
 
-    @Test fun rowsGroupsAndTotals() {
+    private val put = mapOf("2" to SLine("2", "SCATOLA", 4, true))
+
+    @Test fun rowsAndTotals() {
+        // nothing is in the list until the store puts it there; the amount says what is suggested
         val r = SupplierOrders.rows(alfa, emptyMap(), none)
-        assertEquals(listOf("Giacenza sotto zero", "Non si vende da tempo", "Finiti"), SupplierOrders.groups(r).map { it.title })
-        assertEquals("In lista €80 · minimo €650" to false, SupplierOrders.head(alfa, r))
-        val l = mapOf("2" to SLine("2", "SCATOLA", 40, true), "4" to SLine("4", "SECCHIO", 1, true))
-        val r2 = SupplierOrders.rows(alfa, l, none)
+        assertEquals(listOf(false, false, false), r.map { it.inList })
+        assertEquals("Consigliati €124 · min €650" to false, SupplierOrders.head(alfa, r))
+        assertEquals("In lista €80 · minimo €650" to false, SupplierOrders.head(alfa, SupplierOrders.rows(alfa, put, none)))
+        val r2 = SupplierOrders.rows(alfa, mapOf("2" to SLine("2", "SCATOLA", 40, true), "4" to SLine("4", "SECCHIO", 1, true)), none)
         assertEquals("In lista €815 · minimo ok" to true, SupplierOrders.head(alfa, r2))
         // below the minimum nothing can be sent (2026-12-30)
-        assertEquals("€526", SupplierOrders.missing(alfa, r))
+        assertEquals("€570", SupplierOrders.missing(alfa, SupplierOrders.toSend(SupplierOrders.rows(alfa, put, none))))
         assertEquals(null, SupplierOrders.missing(alfa, SupplierOrders.toSend(r2)))
         assertEquals("8 colli", SupplierOrders.missing(v.plans[1], SupplierOrders.rows(v.plans[1], emptyMap(), none)))
         assertEquals(null, SupplierOrders.missing(alfa.copy(min = null), r))
-        assertEquals(listOf("Giacenza sotto zero", "Non si vende da tempo", "Aggiunti dal negozio", "Finiti"), SupplierOrders.groups(r2).map { it.title })
-        assertEquals("A sistema -31" to true, SupplierOrders.note(r[0], tue))
-        assertEquals("Fermo dal 15/09", SupplierOrders.note(r[2], tue).first)
-        assertEquals("In lista 2 colli · minimo 10 colli", SupplierOrders.head(v.plans[1], SupplierOrders.rows(v.plans[1], emptyMap(), none)).first)
+        assertEquals("Consigliati 2 colli · min 10 colli", SupplierOrders.head(v.plans[1], SupplierOrders.rows(v.plans[1], emptyMap(), none)).first)
+        assertEquals("In lista €0", SupplierOrders.head(v.plans[2], emptyList()).first)
+    }
+
+    @Test fun oneTapAddsOnlyWhatIsSure() {
+        val i = alfa.items[1]                                            // 0 in stock, 4 × 15 suggested, 2 a day
+        fun why(x: SItem, counted: Int? = null) = SupplierOrders.why(SRow(x, x.sugg, x.sugg, null, counted), tue)?.text
+        assertNull(why(i))
+        assertEquals("Sotto zero: -31", why(alfa.items[0]))
+        assertNull(why(i.copy(stock = -3.0), counted = 0))               // counted: the stock is known
+        assertEquals("Fermo dal 15/09", why(alfa.items[2]))
+        assertNull(why(i.copy(lastDays = 30)))
+        assertEquals("Fermo dal 28/11", why(i.copy(lastDays = 31)))
+        assertEquals("Fermo dal 29/12/25", why(i.copy(lastDays = 365, sold90 = 0.0)))
+        assertEquals("Nessuna vendita", why(i.copy(lastDays = null, sold90 = 0.0)))
+        assertEquals("Nessuna vendita", why(i.copy(sold90 = 0.0)))
+        // two months, with what is in stock and on its way
+        assertNull(why(i.copy(stock = 60.0)))
+        assertEquals("Basta per 61 giorni", why(i.copy(stock = 61.0)))
+        assertEquals("Basta per 61 giorni", why(i.copy(transit = 61.0)))
+        assertEquals("Basta per 6 mesi", why(i.copy(sold90 = 30.0)))
+        assertEquals("Sono €1.200", why(i.copy(price = 300.0)))
+        val r = SupplierOrders.rows(alfa, emptyMap(), none)
+        assertEquals(listOf("2"), SupplierOrders.ready(r, tue).map { it.item.ean })
+        val (a, b) = SupplierOrders.proposals(r, emptySet(), tue)
+        assertEquals(listOf("2") to listOf("1", "3"), a.map { it.item.ean } to b.map { it.item.ean })
+        // in the list: gone from here, unless it was added just now
+        val r2 = SupplierOrders.rows(alfa, put, none)
+        assertEquals(0, SupplierOrders.proposals(r2, emptySet(), tue).first.size)
+        assertEquals(1, SupplierOrders.proposals(r2, setOf("2"), tue).first.size)
+        assertEquals(0, SupplierOrders.ready(r2, tue).size)
     }
 
     @Test fun countedPiecesChangeTheSuggestion() {
@@ -56,40 +86,26 @@ class SupplierOrdersTest {
         assertEquals(4, SupplierOrders.suggest(alfa.items[1], 12))         // 60 − 12 = 48 pieces, 15 a box
         // counted enough: the item leaves the suggestions, unless the store already put it in
         assertEquals(2, SupplierOrders.rows(alfa, emptyMap(), counted = { if (it == "1") 24 else null }).size)
-        assertEquals("Contati 24, sistema -31", SupplierOrders.note(SupplierOrders.row(alfa, "1", emptyMap(), counted = { 24 })!!, tue).first)
+        assertEquals("Contati 24, sistema -31", SupplierOrders.stockNote(SupplierOrders.row(alfa, "1", emptyMap(), counted = { 24 })!!).first)
     }
 
-    @Test fun suggestedIsTickedExceptADoubtfulStock() {
+    @Test fun addingAndTakingOut() {
         val r = SupplierOrders.rows(alfa, emptyMap(), none)
-        assertEquals(listOf(false, true, false), r.map { it.inList })
-        assertEquals(listOf(true, false, true), r.map { it.toLook })
-        assertEquals("Guarda lo scaffale: se serve, premi +", SupplierOrders.groups(r)[0].hint)
-        assertEquals("", SupplierOrders.groups(r)[1].hint)
-        // counted: nothing to doubt any more
-        assertTrue(SupplierOrders.row(alfa, "1", emptyMap(), counted = { 0 })!!.inList)
-        // + / −; back to what the program says = nothing kept
         val on = SupplierOrders.set(r[0], SupplierOrders.step(r[0], 0, 1))!!
         assertEquals(1 to true, on.boxes to on.ok)
         val r2 = SupplierOrders.rows(alfa, mapOf("1" to on), none)
         assertNull(SupplierOrders.set(r2[0], 0))
-        val off = SupplierOrders.set(r[1], 0)!!
-        assertEquals(4 to false, off.boxes to off.ok)
-        val r3 = SupplierOrders.rows(alfa, mapOf("2" to off), none)
-        assertEquals(0, SupplierOrders.toSend(r3).size)
-        assertEquals("Tolto", SupplierOrders.note(r3[1], tue).first)
-        assertEquals("Tolto", SupplierOrders.stockNote(r3[1]).first)
-        assertNull(SupplierOrders.set(r3[1], SupplierOrders.step(r3[1], 0, 1)))
-        assertEquals("2 da guardare" to false, SupplierOrders.foot(alfa, r3))
-        // not suggested: one box
-        assertEquals(1, SupplierOrders.step(SupplierOrders.row(alfa, "4", emptyMap(), none)!!, 0, 1))
-        assertEquals("1 articolo · mancano €570 al minimo" to true, SupplierOrders.foot(alfa, r))
-        assertEquals("1 articolo · 2 da guardare" to false, SupplierOrders.foot(alfa.copy(min = null), r))
-        assertEquals("Hai tolto tutto" to false, SupplierOrders.foot(alfa, r3.filter { it.item.ean == "2" }))
+        assertEquals(1, SupplierOrders.step(SupplierOrders.row(alfa, "4", emptyMap(), none)!!, 0, 1))      // not suggested: one box
+        assertEquals("La lista è vuota" to false, SupplierOrders.foot(alfa, r))
+        val one = SupplierOrders.rows(alfa, put, none)
+        assertEquals("1 articolo · mancano €570 al minimo" to true, SupplierOrders.foot(alfa, one))
+        assertEquals("1 articolo" to false, SupplierOrders.foot(alfa.copy(min = null), one))
+        // taken out with an older version of the app: suggested again
+        val old = SupplierOrders.rows(alfa, mapOf("2" to SLine("2", "SCATOLA", 0, false)), none).first { it.item.ean == "2" }
+        assertEquals(Triple(true, false, 4), Triple(old.proposed, old.inList, old.boxes))
     }
 
-    @Test fun whatIsTickedByItselfIsWrittenBeforeSending() {
-        val r = SupplierOrders.rows(alfa, emptyMap(), none)
-        assertEquals(mapOf("2" to SLine("2", "SCATOLA", 4, true)), SupplierOrders.written(r))
+    @Test fun aLongListGoesInParts() {
         val c = SChange((1..900).associate { "$it" to SLine("$it", "", 1, true) }, "send", 3)
         val k = SupplierOrders.calls(c)
         assertEquals(listOf(400, 400, 100), k.map { it.lines.size })
@@ -97,20 +113,12 @@ class SupplierOrdersTest {
         assertEquals(1, SupplierOrders.calls(SChange(emptyMap(), "none", 1)).size)
     }
 
-    @Test fun afterSendingNothingIsTickedByItself() {
-        fun on(x: SView, c: SChange? = null, day: LocalDate = tue) = SupplierOrders.auto(alfa, x, c, day)
-        assertTrue(on(v))
-        assertFalse(on(v, SChange(emptyMap(), "send", 1)))
+    @Test fun alreadyOrderedThisWeek() {
+        fun on(x: SView) = SupplierOrders.ordered(alfa, x, tue)
+        assertFalse(on(v))
         assertFalse(on(sent("sent", "2026-12-29T15:00:00.000Z")))
-        assertFalse(on(sent("waiting", "2026-12-20T15:00:00.000Z")))
-        assertFalse(on(sent("ordered", "2026-12-29T15:00:00.000Z")))
-        assertTrue(on(sent("ordered", "2026-12-22T15:00:00.000Z")))
-        assertFalse(on(sent("none", "2026-12-29T15:00:00.000Z")))
-        assertTrue(on(sent("none", "2026-12-22T15:00:00.000Z")))
-        assertTrue(on(sent("draft", "")))
-        // ordered: what is still suggested is not put in a list again
-        val x = sent("ordered", "2026-12-29T15:00:00.000Z")
-        assertEquals(0, SupplierOrders.card(alfa, x, emptyMap(), none, tue).inList)
+        assertTrue(on(sent("ordered", "2026-12-29T15:00:00.000Z")))
+        assertFalse(on(sent("ordered", "2026-12-22T15:00:00.000Z")))
     }
 
     @Test fun newItemsAreOnlyInTutti() {
@@ -133,10 +141,6 @@ class SupplierOrdersTest {
         assertEquals(SupplierOrders.MAX, SupplierOrders.set(r[1], 5000)!!.boxes)
         // never suggested: at 0 nothing is kept
         assertNull(SupplierOrders.set(SupplierOrders.row(alfa, "4", emptyMap(), none)!!, 0))
-        // sent already: nothing is in the list by itself, the + puts it in, 0 takes it out again
-        val s = SupplierOrders.row(alfa, "2", emptyMap(), none, auto = false)!!
-        assertEquals(4 to true, SupplierOrders.set(s, 4)!!.let { it.boxes to it.ok })
-        assertNull(SupplierOrders.set(s, 0))
         val i = r[1].item.copy(pack = 36.0, price = 400.0)
         assertEquals("36 pz/collo", SupplierOrders.under(i, 0))
         assertEquals("36 pz/collo", SupplierOrders.under(i, 1))
@@ -188,7 +192,7 @@ class SupplierOrdersTest {
 
     @Test fun changedAfterSending() {
         val x = sent("sent", "2026-12-29T15:00:00.000Z", """{"ean":"2","name":"SCATOLA","boxes":4,"ok":true,"reason":null}""")
-        fun ch(p: SChange?) = SupplierOrders.changed(SupplierOrders.rows(alfa, SupplierOrders.lines(x.lists[0], p), none, false), x.lists[0].sent)
+        fun ch(p: SChange?) = SupplierOrders.changed(SupplierOrders.rows(alfa, SupplierOrders.lines(x.lists[0], p), none), x.lists[0].sent)
         assertFalse(ch(null))
         assertTrue(ch(SupplierOrders.put(null, SLine("2", "", 5, true), "2", 1)))
         assertTrue(ch(SupplierOrders.put(null, null, "2", 1)))
