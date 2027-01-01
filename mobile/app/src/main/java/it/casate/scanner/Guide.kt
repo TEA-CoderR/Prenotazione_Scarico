@@ -108,9 +108,13 @@ object Guide {
 
     // 2026-12-31: no week numbers under the bars
     private val SALES_DATES = Page("guide_sales_dates", "Vendite: le date si leggono", listOf(
-        "«Sett.»: in alto trovi le date della settimana in blu e quanti pezzi hai venduto. Sotto il grafico ci sono solo i mesi.",
+        "«Sett.»: in alto trovi le date della settimana in blu e quanti pezzi hai venduto.",
         "Tocca una settimana: si apre sui suoi giorni, con il giorno e la data (lun 30, mar 1…).",
         "«Mese»: ogni mese ha il suo nome (gen, feb, mar…)."))
+
+    private val SALES_YEAR = Page("guide_vendite_anno", "Vendite: l'anno da gennaio", listOf(
+        "«Mese»: blu quest'anno, da gennaio a dicembre; grigio lo stesso mese dell'anno scorso.",
+        "«Sett.»: sotto ogni colonna ci sono i giorni e il mese della settimana, per esempio 14–20 dic."))
 
     // 2027-01-01: «Arrivi e vendite» redone
     private val PICS = Page("guide_icone", "Icone nuove", listOf(
@@ -130,6 +134,7 @@ object Guide {
         "In basso i pezzi che hanno il BMS e gli altri negozi."))
 
     val RELEASES = listOf(
+        Release("2027-01-01-vendite-anno", "Vendite: l'anno da gennaio", listOf(SALES_YEAR)),
         Release("2027-01-01-icone", "Icone nuove", listOf(PICS), orders = true),
         Release("2027-01-01-liste", "Scansiona e aggiungi", listOf(OTHER_LIST, WORDS), orders = true),
         Release("2027-01-01-arrivi", "Arrivi e vendite", listOf(ARRIVI)),

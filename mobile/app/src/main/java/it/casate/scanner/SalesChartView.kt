@@ -17,9 +17,7 @@ import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import java.time.LocalDate
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -47,7 +45,6 @@ internal class SalesChartView(ctx: Context, private val s: Series, val st: Chart
     private val top = DoubleArray(3) { 1.0 }
     /** first day of the week the header talks about = the blue bar */
     private var head = Long.MIN_VALUE
-    private val grid = Paint().apply { color = 0xFFDCE1EA.toInt(); strokeWidth = dp(1f) }
 
     private class Anim(val from: Int, val to: Int, val a0: Double, val b0: Double, val a1: Double, val b1: Double, val t0: Long, val dur: Long)
     private var anim: Anim? = null
@@ -70,7 +67,7 @@ internal class SalesChartView(ctx: Context, private val s: Series, val st: Chart
 
     private fun visMax(l: Int, a: Double, b: Double): Double {
         var m = 0.0
-        for (it in s.bars(l)) if (it.e > a && it.s < b && !it.noData) m = max(m, max(it.v, it.pv ?: 0.0))
+        for (it in s.bars(l)) if (it.e > a && it.s < b) m = max(m, max(if (it.noData) 0.0 else it.v, it.pv ?: 0.0))
         return max(m, if (l == 2) 3.0 else 1.0)
     }
 
@@ -105,7 +102,9 @@ internal class SalesChartView(ctx: Context, private val s: Series, val st: Chart
     private var winA = st.a
     private var winB = st.b
     private fun x(t: Double) = ((t - winA) / (winB - winA) * width).toFloat()
-    private val labelH get() = dp(16f)
+    /** room for the second line under the weeks (0 … 1, follows the animation) */
+    private var two = if (st.level == 1) 1f else 0f
+    private val labelH get() = dp(16f + 12f * two)
     private val numH get() = dp(16f)
     private fun bh() = height - labelH - numH
     private fun hOf(l: Int, v: Double) = (v / top[l] * bh()).toFloat()
@@ -139,7 +138,6 @@ internal class SalesChartView(ctx: Context, private val s: Series, val st: Chart
     private fun drawLevel(c: Canvas, l: Int, alpha: Float, morph: Float, pl: Int?) {
         if (alpha <= 0.01f) return
         val base = height - labelH
-        if (l == 1) drawMonths(c, alpha)
         for (it in s.bars(l)) {
             val on = if (l == 1) it.s == head else it.cur
             val x0 = x(it.s.toDouble()); val x1 = x(it.e.toDouble())
@@ -154,10 +152,10 @@ internal class SalesChartView(ctx: Context, private val s: Series, val st: Chart
                     val hp = hOf(0, it.pv ?: 0.0)
                     if (it.pv != null) drawBar(c, cx - bw - g / 2, bw, hp, if (press) 0xFFBCC3D0.toInt() else PREV_GREY, alpha)
                     val bx = if (it.pv != null) cx + g / 2 else cx - bw / 2
-                    drawBar(c, bx, bw, if (it.v > 0) max(h, dp(2f)) else h, if (it.cur) C.BLUE else if (press) BAR_PRESSED else BAR_SOFT, alpha)
+                    if (!it.noData) drawBar(c, bx, bw, if (it.v > 0) max(h, dp(2f)) else h, if (it.cur) C.BLUE else if (press) BAR_PRESSED else BAR_SOFT, alpha)
                     if (sw >= dp(22f)) {
                         if (it.pv != null) drawNum(c, it.pv, cx - bw / 2 - g / 2, base - max(hp, 1f) - dp(4f), 9f, C.MUTED, false, alpha)
-                        drawNum(c, it.v, bx + bw / 2, base - max(h, 1f) - dp(4f), if (it.pv != null) 9f else 11f,
+                        if (!it.noData) drawNum(c, it.v, bx + bw / 2, base - max(h, 1f) - dp(4f), if (it.pv != null) 9f else 11f,
                             if (it.cur) C.BLUE else if (it.v > 0) C.INK else C.FAINT, true, alpha)
                     }
                 }
@@ -172,31 +170,15 @@ internal class SalesChartView(ctx: Context, private val s: Series, val st: Chart
                     if (sw >= dp(14f)) drawNum(c, it.v, cx, base - max(h, 1f) - dp(4f), 11f, if (on) C.BLUE else if (it.v > 0) C.INK else C.FAINT, true, alpha)
                 }
             }
-            if (it.label.isNotEmpty() && sw >= dp(if (l == 2) 34f else 20f)) {
+            if (it.label.isNotEmpty() && sw >= dp(if (l == 2) 34f else if (l == 1) 30f else 20f)) {
                 txt.textSize = sp(11f); txt.typeface = plain
-                txt.color = if (it.cur) C.BLUE else if (it.noData) C.FAINT else C.MUTED; txt.alpha = (alpha * 255).toInt()
+                txt.color = if (on) C.BLUE else if (it.noData && l == 2) C.FAINT else C.MUTED; txt.alpha = (alpha * 255).toInt()
                 c.drawText(it.label, cx, base + dp(13f), txt)
+                if (it.label2.isNotEmpty()) {
+                    txt.textSize = sp(10f)
+                    c.drawText(it.label2, cx, base + dp(25f), txt)
+                }
             }
-        }
-    }
-
-    /** Weeks: a thin line on the 1st of each month, its name at the right of it (January with the year). */
-    private fun drawMonths(c: Canvas, alpha: Float) {
-        val base = height - labelH
-        grid.alpha = (alpha * 255).toInt()
-        var m = LocalDate.ofEpochDay(ceil(winA).toLong()).let { if (it.dayOfMonth == 1) it else it.withDayOfMonth(1).plusMonths(1) }
-        while (m.toEpochDay() < winB) {
-            val px = x(m.toEpochDay().toDouble())
-            val next = x(m.plusMonths(1).toEpochDay().toDouble())
-            txt.textSize = sp(11f); txt.typeface = plain; txt.color = C.MUTED; txt.alpha = (alpha * 255).toInt()
-            val name = SalesChart.MONTHS_SHORT[m.monthValue - 1] + if (m.monthValue == 1) " ${m.year}" else ""
-            val w = txt.measureText(name)
-            // no room for the name (the last days on the right): no line either
-            if (px + dp(4f) + w <= min(next, width.toFloat())) {
-                c.drawLine(px, 0f, px, height.toFloat(), grid)
-                c.drawText(name, px + dp(4f) + w / 2, base + dp(13f), txt)
-            }
-            m = m.plusMonths(1)
         }
     }
 
@@ -229,6 +211,7 @@ internal class SalesChartView(ctx: Context, private val s: Series, val st: Chart
             val l = st.level; val t = visMax(l, winA, winB)
             if (abs(t - top[l]) > .01) { top[l] += (t - top[l]) * .25; more = true }
         }
+        two = show.firstOrNull { it.first.first == 1 }?.first?.second ?: 0f
         st.focus?.let { f -> show.firstOrNull { it.first.first == 1 }?.let { band(c, f.first, f.second, it.first.second) } }
         flash?.let { (m, t0) ->
             val a = 1f - ((now - t0).toFloat() / 1400f).coerceIn(0f, 1f)
@@ -257,7 +240,7 @@ internal class SalesChartView(ctx: Context, private val s: Series, val st: Chart
                 if (anim != null) { anim = null; flash = null }       // a touch stops the animation where it is going
                 downX = e.x; downY = e.y; dragging = false; dragA = st.a
                 vt?.recycle(); vt = VelocityTracker.obtain().also { it.addMovement(e) }
-                pressed = hit(e.x)?.takeIf { st.level < 2 && !it.noData }
+                pressed = hit(e.x)?.takeIf { st.level == 0 || st.level == 1 && !it.noData }
                 invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
@@ -417,11 +400,10 @@ internal fun MainActivity.salesChart(info: StoreInfo, state: ChartState?, chartH
                 subL.addView(ui.text(label, 11f, C.MUTED).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 0))
             }
             // last year first, like the bars (grey on the left, blue on the right)
-            if (s.hasPrev) {
-                key(SalesChartView.PREV_GREY, "Un anno prima" + (InStore.monthAvg(s.months.map { it.pv ?: 0.0 })?.let { " · ${Math.round(it)}" } ?: ""))
-                subL.addView(View(this), ui.fixed(10, 1))
-            }
-            key(SalesChartView.BAR_SOFT, "Ultimi 12 mesi")
+            val (before, now) = SalesChart.years(s)
+            key(SalesChartView.PREV_GREY, before)
+            subL.addView(View(this), ui.fixed(10, 1))
+            key(SalesChartView.BAR_SOFT, now)
         } else subL.addView(ui.text("", 11.5f, C.MUTED).oneLine().apply { text = headline(h.strong, h.note, C.INK) }, ui.lp(w = 0, weight = 1f))
         subR.text = headline(h.value, h.tail, C.BLUE)
     }

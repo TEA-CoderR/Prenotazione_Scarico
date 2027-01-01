@@ -31,7 +31,7 @@ class SalesChartTest {
         assertEquals("dic", s.months.last().label)
         assertEquals(53, s.weeks.size)
         assertEquals(d(2026, 12, 7), s.weeks.last().s)
-        assertEquals("", s.weeks.last().label)                          // no week number, no lone date
+        assertEquals("7–13" to "dic", s.weeks.last().label to s.weeks.last().label2)   // from – to, never a lone date
         assertEquals(d(2026, 9, 14), s.days.first().s)
         assertEquals(d(2026, 12, 14), s.days.last().e)                   // up to Sunday of this week
         val sun = s.days.last()
@@ -46,7 +46,7 @@ class SalesChartTest {
         val det = SalesChart.start(SalesChart.series(info(weekly = true), today))!!
         assertEquals(1, det.level)
         assertEquals(d(2026, 12, 14).toDouble(), det.b, 0.0)
-        assertEquals(70.0, det.b - det.a, 0.0)
+        assertEquals(56.0, det.b - det.a, 0.0)
         val other = SalesChart.start(SalesChart.series(info(), today))!!
         assertEquals(0, other.level)
         // older office program: DETERSIVO still has its 26 weeks, no days; the others only months
@@ -107,7 +107,8 @@ class SalesChartTest {
         val s = SalesChart.series(info(), today)
         val m = SalesChart.texts(s, 0, 0.0, 0.0)
         assertEquals("Vendite al mese", m.title)
-        assertEquals("media 6 pz", m.tail)                               // 1…11 (this month not finished)
+        assertEquals("", m.tail)
+        assertEquals("2025 · media 13 pz" to "2026 · media 6 pz", SalesChart.years(s))   // 1…11 (this month not finished)
         val w = SalesChart.texts(s, 1, d(2026, 10, 5).toDouble(), d(2026, 12, 14).toDouble())
         assertEquals("7 – 13 dic", w.strong)
         assertEquals("questa settimana", w.note)
@@ -122,5 +123,36 @@ class SalesChartTest {
         assertEquals(listOf("9 – 15 nov", "4 settimane fa", "7 pz", "totale"), listOf(g.strong, g.note, g.value, g.tail))
         assertEquals("6 pz", SalesChart.texts(s, 2, d(2026, 12, 7).toDouble(), d(2026, 12, 14).toDouble()).value)   // Sunday not yet
         assertEquals("28 dic – 3 gen", SalesChart.range(d(2026, 12, 28)))
+    }
+
+    /** 2027-01-01: gen … dic of this year, grey = last year; the months still to come have only the grey bar. */
+    @Test
+    fun theNewYearStartsWithJanuary() {
+        val ny = LocalDate.of(2027, 1, 1)                                // a Friday; its Monday = 28 Dec
+        // published on the 1st: the last month sent is January
+        val i = info().copy(salesFrom = "2026-12-28", salesDays = List(84 + 5) { 1.0 })
+        val s = SalesChart.series(i, ny)
+        assertEquals(2027, s.year)
+        assertEquals(listOf("gen", "dic"), listOf(s.months.first().label, s.months.last().label))
+        assertEquals(12.0, s.months[0].v, 0.0)
+        assertEquals(24.0, s.months[0].pv!!, 0.0)                        // January 2026
+        assertEquals((1..11).map { it.toDouble() }, s.months.drop(1).map { it.pv })   // February … December 2026
+        assertTrue(s.months[0].cur && s.months.drop(1).all { it.noData })
+        assertEquals("2026 · media 8 pz" to "2027", SalesChart.years(s))
+        assertEquals("28–3" to "dic–gen", s.weeks.last().label to s.weeks.last().label2)
+        val st = SalesChart.start(s)!!
+        // January has no week of its own yet: the week it is in; February: last year's weeks
+        assertEquals(d(2026, 12, 28).toDouble(), SalesChart.drill(s, st, s.months[0]).first!!.focus!!.first, 0.0)
+        assertEquals(d(2026, 2, 2).toDouble(), SalesChart.drill(s, st, s.months[1]).first!!.focus!!.first, 0.0)
+        assertEquals(d(2026, 12, 28).toDouble(), SalesChart.jump(s, st, 1)!!.focus!!.first, 0.0)
+
+        // still yesterday's numbers: the last month sent is December, January 0
+        val y = SalesChart.series(i.copy(salesDays = List(84 + 4) { 1.0 }), ny)
+        assertEquals(0.0, y.months[0].v, 0.0)
+        assertEquals((1..12).map { it.toDouble() }, y.months.map { it.pv })
+
+        // nothing sold in the last 12 months: not sent, the chart still shows last year
+        assertEquals(24.0, SalesChart.series(i.copy(months = null), ny).months[0].pv!!, 0.0)
+        assertEquals(emptyList<Bar>(), SalesChart.series(StoreInfo(), ny).months)
     }
 }
