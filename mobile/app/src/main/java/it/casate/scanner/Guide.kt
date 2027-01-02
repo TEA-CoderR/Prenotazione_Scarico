@@ -89,7 +89,7 @@ object Guide {
     // 2026-12-31 (test app only, with the order pages): the paper week planner of the stores
     private val WEEK = Page("guide_ord_settimana", "La settimana", listOf(
         "In «Merce arrivata», il calendario accanto alla ricerca: chi arriva ogni giorno, chi è già arrivato. Lo scanner ricorda la vista che usi.",
-        "«Prenotato»: il giorno è fissato, con i bancali. In grigio «Previsto»: è solo una stima, prenota lo scarico.",
+        "«Prenotato»: il giorno è fissato, con i bancali. Chi non ha ancora un giorno è in fondo, in «Da prenotare».",
         "In rosso in alto quelli in ritardo. Tocca un fornitore per registrare l'arrivo."))
 
     private val LOGO = Page("guide_sup_logo", "Di quale fornitore è", listOf(

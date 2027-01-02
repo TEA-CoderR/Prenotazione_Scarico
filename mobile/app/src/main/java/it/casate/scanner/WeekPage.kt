@@ -52,7 +52,7 @@ internal fun MainActivity.weekArrows(w: Orders.Week, onMove: (Int) -> Unit): Vie
     return r
 }
 
-/** «In ritardo, non arrivati 6 ›» · «Senza data 1 ›»: what is on no day to come; opens the list. */
+/** «In ritardo, non arrivati 6 ›» · «Da prenotare 12 ›»: what is on no day to come; opens the list. */
 internal fun MainActivity.weekRest(label: String, n: Int, late: Boolean, onTap: () -> Unit): View {
     val r = ui.row()
     val fg = if (late) C.RED_INK else C.INK
@@ -69,13 +69,12 @@ private const val WRAP_W = LinearLayout.LayoutParams.WRAP_CONTENT
 private const val FULL = LinearLayout.LayoutParams.MATCH_PARENT
 
 private fun MainActivity.weekEntry(e: Orders.WeekEntry, onTap: () -> Unit): View {
-    val est = e.state == Orders.Due.EXPECTED
     val r = ui.row()
     r.minimumHeight = ui.dp(48)
     r.setPadding(0, ui.dp(2), ui.dp(10), ui.dp(2))
-    r.addView(logo(e.order.supplier, 48, 36).apply { if (est) background = ui.dashed(0xFFAEB6C6.toInt(), C.CARD, 10) })
+    r.addView(logo(e.order.supplier, 48, 36))
     val c = ui.col()
-    c.addView(ui.text(Orders.name(e.order.supplier), 16f, if (est) C.MUTED else C.INK, if (est) ui.medium else ui.bold).oneLine())
+    c.addView(ui.text(Orders.name(e.order.supplier), 16f, C.INK, ui.bold).oneLine())
     val fg = when (e.state) { Orders.Due.LATE, Orders.Due.REFUSED -> C.RED_INK; Orders.Due.SHORT -> C.AMBER_INK; Orders.Due.ARRIVED -> C.GREEN_INK; else -> C.MUTED }
     c.addView(ui.text(e.sub, 13f, fg, if (fg == C.MUTED) null else ui.medium).oneLine(), ui.lp(top = 1))
     r.addView(c, ui.lp(w = 0, weight = 1f, start = 10))

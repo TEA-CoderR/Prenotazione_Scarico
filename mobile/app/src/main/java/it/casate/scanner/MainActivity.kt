@@ -76,7 +76,9 @@ class MainActivity : Activity() {
     /** «Merce arrivata» as a week: which one (0 = this week) · go to today when drawn · the list opened from «In ritardo». */
     internal var weekAt = 0
     internal var weekToday = false
+    /** The list of «Merce arrivata» opened from the week: «In ritardo» ([weekLate]) or only what is «Da prenotare» ([weekToBook] too). */
     internal var weekLate = false
+    internal var weekToBook = false
     /** «Prenota scarico» as a week: weeks from this one, the day booked last (its row is blue). */
     internal var bookAt = 1
     internal var bookMark: String? = null

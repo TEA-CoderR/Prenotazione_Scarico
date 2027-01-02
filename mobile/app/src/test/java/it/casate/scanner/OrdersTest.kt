@@ -130,22 +130,22 @@ class OrdersTest {
 
     @Test fun weekPutsEveryOrderOnItsDay() {
         val open = listOf(o(1, "VILEDA", exp = "2026-12-20", b = bk(today).copy(pallets = 2)), o(2, "HENKEL", exp = "2026-12-30"), o(3, "GEKO", b = bk("2026-12-30").copy(parcels = 12)),
-            o(4, "FACCO", exp = "2026-12-28"), o(5, "LATEX", exp = "2026-12-10"), o(6, "SAPI"), o(7, "SAIS", exp = "2027-01-07"))
+            o(4, "FACCO", exp = "2026-12-28", b = bk("2026-12-28").copy(pallets = 3)), o(5, "LATEX", exp = "2026-12-10"), o(6, "SAPI"), o(7, "SAIS", exp = "2027-01-07"))
         val recent = listOf(gone(o(8, "GICOS", exp = "2026-12-20", b = bk("2026-12-28").copy(pallets = 1)), "2026-12-28"), gone(o(9, "DOPLA"), today, "refused"), gone(o(10, "METALTEX"), "2026-12-23"))
         val w = Orders.week(open, recent, today, 0)
         assertEquals(listOf("LUN", "MAR", "MER", "GIO", "VEN", "SAB", "DOM"), w.days.map { it.name })
         assertEquals(listOf(28, 29, 30, 31, 1, 2, 3), w.days.map { it.day })
         assertEquals("Questa settimana" to "28 dic – 3 gen", w.title to w.range)
-        assertEquals("to come first, then what came", listOf("Facco" to "Non arrivato", "Gicos" to "Arrivato · 1 bancale"), w.at(28))
+        assertEquals("to come first, then what came", listOf("Facco" to "Non arrivato · 3 bancali", "Gicos" to "Arrivato · 1 bancale"), w.at(28))
         assertEquals(listOf("Vileda" to "Prenotato · 2 bancali", "Dopla" to "Merce respinta"), w.at(29))
-        assertEquals("booked before only expected", listOf("Geko" to "Prenotato · 12 colli", "Henkel" to "Previsto, da prenotare"), w.at(30))
-        assertEquals("late on any week, and the one with no day", 2 to 1, w.late to w.noDay)
+        assertEquals("what is only expected is on no day", listOf("Geko" to "Prenotato · 12 colli"), w.at(30))
+        assertEquals("late, and still to book, on any week", 2 to 3, w.late to w.toBook)
         assertTrue(w.days[1].today); assertTrue(w.days[0].past)
         assertTrue(w.before); assertTrue(w.after)
     }
 
     @Test fun weeksBeforeAndAfter() {
-        val open = listOf(o(5, "LATEX", exp = "2026-12-10"), o(7, "SAIS", exp = "2027-01-14"))
+        val open = listOf(o(5, "LATEX", exp = "2026-12-10"), o(7, "SAIS", b = bk("2027-01-14")))
         val recent = listOf(gone(o(10, "METALTEX"), "2026-12-23"))
         val last = Orders.week(open, recent, today, -1)
         assertEquals("Settimana scorsa" to "21 – 27 dic", last.title to last.range)
@@ -202,10 +202,14 @@ class OrdersTest {
     }
 
     @Test fun twoOrdersOfOneSupplierOnADay() {
-        val w = Orders.week(listOf(o(1, "GICOS", on = "2026-12-09", exp = "2026-12-30"), o(2, "GICOS", on = "2026-12-11", exp = "2026-12-30")), emptyList(), today, 0)
-        assertEquals(listOf("Previsto · ordine 9 dic", "Previsto · ordine 11 dic"), w.at(30).map { it.second })
+        val w = Orders.week(listOf(o(1, "GICOS", on = "2026-12-09", b = bk("2026-12-30", 1)), o(2, "GICOS", on = "2026-12-11", b = bk("2026-12-30", 2))), emptyList(), today, 0)
+        assertEquals(listOf("Prenotato · ordine 9 dic", "Prenotato · ordine 11 dic"), w.at(30).map { it.second })
         // registered but still open («manca qualcosa»): once, among those to come
-        val x = o(3, "SAPI", exp = "2026-12-30", res = "partial")
+        val x = o(3, "SAPI", b = bk("2026-12-30"), res = "partial")
         assertEquals(1, Orders.week(listOf(x), listOf(x), today, 0).days.sumOf { it.entries.size })
+        // the rest not booked: what came stays on the day it came
+        val y = o(4, "SAPI", res = "partial").copy(lastAt = java.time.Instant.parse("2026-12-28T09:00:00Z").toEpochMilli())
+        val z = Orders.week(listOf(y), listOf(y), today, 0)
+        assertEquals(listOf("Sapi" to "Manca qualcosa") to 1, z.at(28) to z.toBook)
     }
 }

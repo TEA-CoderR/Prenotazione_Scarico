@@ -190,38 +190,40 @@ internal object Orders {
     fun who(o: AOrder): String? = o.lastBy?.substringBefore(" (")?.trim()?.ifEmpty { null }
 
     // ------------------------------------------------------------ the week («Merce arrivata», 2026-12-31)
-    /** Of an order on its day: late · booked · only expected (the office's guess, nobody booked it) · arrived (short, refused). */
-    enum class Due(val done: Boolean) { LATE(false), BOOKED(false), EXPECTED(false), SHORT(true), REFUSED(true), ARRIVED(true) }
+    /** Of an order on its day: late (booked, did not come) · booked · arrived (short, refused). */
+    enum class Due(val done: Boolean) { LATE(false), BOOKED(false), SHORT(true), REFUSED(true), ARRIVED(true) }
     data class WeekEntry(val order: AOrder, val state: Due, val sub: String)
     data class WeekDay(val iso: String, val name: String, val day: Int, val today: Boolean, val past: Boolean, val entries: List<WeekEntry>)
-    /** [before] / [after]: whether there is a week to go to. [late] · [noDay] = open orders, on whatever week. */
-    data class Week(val title: String, val range: String, val days: List<WeekDay>, val late: Int, val noDay: Int, val before: Boolean, val after: Boolean)
+    /** [before] / [after]: whether there is a week to go to. [late] · [toBook] = open orders, on whatever week. */
+    data class Week(val title: String, val range: String, val days: List<WeekDay>, val late: Int, val toBook: Int, val before: Boolean, val after: Boolean)
     /** The arrived ones the platform still sends (RECENT_DAYS of src/lib/store/arrivals.ts). */
     private const val BACK_DAYS = 14L
 
     fun pallets(n: Int) = if (n == 1) "1 bancale" else "$n bancali"
 
-    /** The week [at] weeks from this one, of the orders of one store: open ones on the day they come, arrived ones on the day they came. */
+    /** The week [at] weeks from this one, of the orders of one store: booked ones on their day, arrived ones on the day they came.
+     * What is only expected is on no day (2027-01-02, the user: the office's guess filled the week): it is counted in [Week.toBook]. */
     fun week(open: List<AOrder>, recent: List<AOrder>, today: String, at: Int): Week {
         val t = date(today) ?: LocalDate.now(ROME)
         val monday = t.minusDays(t.dayOfWeek.value - 1L)
         val from = monday.plusWeeks(at.toLong())
         val live = open.filter { it.isOpen }
-        val ids = live.map { it.id }.toSet()
-        // registered but still open (the rest is to come): only once, as an open order
+        val booked = live.filter { it.booking != null }
+        val ids = booked.map { it.id }.toSet()
+        // registered but still open and the rest is booked: only once, on the day it is booked
         val done = recent.filter { it.id !in ids }
         val days = (0L..6L).map { k ->
             val d = from.plusDays(k); val iso = d.toString()
-            val here = live.filter { dayOf(it)?.take(10) == iso } + done.filter { arrivedOn(it) == iso }
-            val l = here.map { o -> o to dueOf(o, today) }
+            val l = booked.filter { it.booking!!.date.take(10) == iso }.map { it to if (isLate(it, today)) Due.LATE else Due.BOOKED } +
+                done.filter { arrivedOn(it) == iso }.map { it to cameAs(it) }
             WeekDay(iso, DAYS[k.toInt()].uppercase(), d.dayOfMonth, d == t, d < t, l.map { (o, s) ->
                 WeekEntry(o, s, weekSub(o, s, l.any { (x, z) -> x.id != o.id && z == s && Dock.norm(x.supplier) == Dock.norm(o.supplier) }))
             }.sortedWith(compareBy({ it.state.done }, { it.state }, { name(it.order.supplier) }, { it.order.id })))
         }
-        val last = live.mapNotNull { date(dayOf(it)) }.maxOrNull()
+        val last = booked.mapNotNull { date(dayOf(it)) }.maxOrNull()
         val to = from.plusDays(6)
         val (title, range) = weekTitle(from, at)
-        return Week(title, range, days, live.count { isLate(it, today) }, live.count { dayOf(it) == null && !isLate(it, today) },
+        return Week(title, range, days, live.count { isLate(it, today) }, onlyToBook(live, today).size,
             before = from > t.minusDays(BACK_DAYS), after = at < 1 || (last != null && last > to))
     }
 
@@ -288,11 +290,13 @@ internal object Orders {
         if (n == 0) d else d.copy(slots = d.slots.map { it.copy(free = (it.free + n).coerceIn(0, it.capacity)) })
     }
 
-    private fun dueOf(o: AOrder, today: String): Due = when {
-        !o.isOpen -> when { o.lastResult == "refused" -> Due.REFUSED; o.missing.isNotEmpty() || o.lastResult == "partial" -> Due.SHORT; else -> Due.ARRIVED }
-        isLate(o, today) -> Due.LATE
-        isBooked(o, today) -> Due.BOOKED
-        else -> Due.EXPECTED
+    /** Not booked and not late: «Da prenotare» under the week. */
+    fun onlyToBook(orders: List<AOrder>, today: String) = orders.filter { it.isOpen && it.booking == null && !isLate(it, today) }
+
+    private fun cameAs(o: AOrder): Due = when {
+        o.lastResult == "refused" -> Due.REFUSED
+        o.missing.isNotEmpty() || o.lastResult == "partial" -> Due.SHORT
+        else -> Due.ARRIVED
     }
 
     /** «Prenotato · 2 bancali»; two of the same supplier on one day also say the day of the order. */
@@ -302,7 +306,6 @@ internal object Orders {
         return when (s) {
             Due.LATE -> listOfNotNull("Non arrivato", order, load)
             Due.BOOKED -> listOfNotNull("Prenotato", order, load)
-            Due.EXPECTED -> if (order != null) listOf("Previsto", order) else listOf("Previsto, da prenotare")
             Due.ARRIVED -> listOfNotNull("Arrivato", order, load)
             else -> listOfNotNull(arrivedSub(o).first, order)
         }.joinToString(" · ")
