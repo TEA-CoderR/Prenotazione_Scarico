@@ -326,6 +326,9 @@ private fun MainActivity.cancelBooking(o: AOrder, then: () -> Unit) {
                 toast("Prenotazione annullata")
                 putOrder(o.copy(booking = null))
                 also.forEach { putOrder(it.copy(booking = null)) }
+                // its place is free again (2027-01-02, real scanner: the old places read as «Altri 2 prenotazioni»)
+                lastCalendar = lastCalendar?.let { (s, d) -> s to Orders.booked(d, null, b.date) }
+                calendarAt = 0
                 then()
                 loadArrivals(force = true)
             }

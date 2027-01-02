@@ -282,8 +282,8 @@ internal object Orders {
     fun toPick(orders: List<AOrder>, today: String, q: String): List<Section> =
         toBookList(find(orders, q), today).filter { q.isNotBlank() || it.title != "Già prenotati" }
 
-    /** The calendar after a booking, until the server sends the new one. */
-    fun booked(cal: List<CalDay>, day: String, was: String?): List<CalDay> = if (day == was) cal else cal.map { d ->
+    /** The calendar after a booking ([day] null = cancelled), until the server sends the new one. */
+    fun booked(cal: List<CalDay>, day: String?, was: String?): List<CalDay> = if (day == was) cal else cal.map { d ->
         val n = when (d.date) { day -> -1; was -> 1; else -> 0 }
         if (n == 0) d else d.copy(slots = d.slots.map { it.copy(free = (it.free + n).coerceIn(0, it.capacity)) })
     }

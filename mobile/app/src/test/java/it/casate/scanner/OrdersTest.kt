@@ -197,6 +197,7 @@ class OrdersTest {
         fun free(x: List<CalDay>) = x.map { Dock.places(it)!!.first }
         assertEquals("moved: the old day has its place back", listOf(3, 3), free(Orders.booked(c, "2027-01-05", "2027-01-04")))
         assertEquals(listOf(2, 4), free(Orders.booked(c, "2027-01-05", "2027-01-05")))
+        assertEquals("cancelled: only the place back", listOf(3, 4), free(Orders.booked(c, null, "2027-01-04")))
         assertEquals("Saturday is never proposed", "2027-01-04", Orders.firstFree(cal("2027-01-02" to 5, "2027-01-04" to 2), today))
     }
 

@@ -68,7 +68,8 @@ internal fun MainActivity.showBookWeek(move: Int = 0) {
     if (jump) mark?.let { jump = false; showToday(page, it) }
     weekHook = arrivalsHook
     // the places: what was last seen at once, the new ones a moment later
-    if (System.currentTimeMillis() - calendarAt > CAL_FRESH || lastCalendar?.first != api.store && calendarErr == null) {
+    // (orders newer than the places: asked again too, or the two would not add up)
+    if (System.currentTimeMillis() - calendarAt > CAL_FRESH || arrivalsAt > calendarAt || lastCalendar?.first != api.store && calendarErr == null) {
         val draw = { weekHook?.takeIf { it === arrivalsHook }?.invoke() }
         loadCalendar(onFail = { e -> if (cal.isEmpty()) { calendarErr = orderFail(e); draw() } }) { calendarErr = null; draw() }
     }

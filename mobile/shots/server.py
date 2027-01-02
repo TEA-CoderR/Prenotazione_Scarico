@@ -476,6 +476,9 @@ class H(BaseHTTPRequestHandler):
 
     def route(self):
         p = self.path.split("?")[0]
+        if self.command == "DELETE" and p.startswith("/api/scanner/arrivals/"):
+            BOOKED.pop(int(p.split("/")[-2]), None)
+            return self.send({"ok": True})
         if self.command == "POST" and p.startswith("/api/scanner/arrivals/"):
             if p.endswith("/booking"):
                 b = json.loads(getattr(self, "body", b"") or b"{}")
