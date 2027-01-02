@@ -63,7 +63,8 @@ internal object SearchResults {
         return Found(of(Group.ORDER), of(Group.ASK), of(Group.NO))
     }
 
-    private fun nice(s: String) = s.trim().lowercase().replaceFirstChar { it.uppercase() }
+    private val SHORT = Regex("\\b(wc|tv|pc|led)\\b")
+    private fun nice(s: String) = s.trim().lowercase().replace(SHORT) { it.value.uppercase() }.replaceFirstChar { it.uppercase() }
 
     /**
      * «Shampoo 21» · «Shampoo secco 8»: the smallest category; too many of them = the one above. Without a category: last. When the office

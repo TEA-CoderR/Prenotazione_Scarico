@@ -51,6 +51,7 @@ class SearchResultsTest {
         assertEquals(listOf("Shampoo" to 2, "Balsamo" to 1, "Altri articoli" to 1), sec("CAPELLI|BALSAMO", "", "CAPELLI|SHAMPOO", "CAPELLI|SHAMPOO"))
         assertEquals(listOf("Casa · Altro" to 1, "Viso · Altro" to 1), sec("CASA|ALTRO", "VISO|ALTRO"))
         assertEquals(listOf("Capelli" to 13), sec(*Array(13) { "CAPELLI|T$it" }))                 // too many small ones
+        assertEquals(listOf("WC e disgorganti" to 1), sec("SGRASSATORI E DETERGENTE|WC E DISGORGANTI"))
         assertEquals(listOf("La Briantina" to 2), sec("", ""))                               // not published yet: by list
         assertEquals(listOf("Fornitori settimanali" to 1), sec("CAPELLI|SHAMPOO", weekly = true))
     }
