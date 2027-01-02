@@ -8,7 +8,7 @@ import type { SessionUser } from "@/lib/auth/site-access";
 import { BookingError } from "@/lib/booking/errors";
 import { addReceipt, publishOrders, receiptPhoto, receiptsAfter, scannerArrivals, storeArrivals } from "@/lib/store/arrivals";
 import { createBooking } from "@/lib/booking/service";
-import { addManualOrder, arrivalCalendar, bookArrival, cancelArrivalBooking, vehicleFor } from "@/lib/store/store-bookings";
+import { addManualOrder, arrivalCalendar, bookArrival, cancelArrivalBooking, cancelManualOrder, vehicleFor } from "@/lib/store/store-bookings";
 import { zonedToUtc } from "@/lib/time";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -150,6 +150,39 @@ describe.skipIf(!url)("store bookings, manual orders, delivery notes (PostgreSQL
     expect((await storeArrivals(db, staff, 3, NOW)).receivers).toEqual(["Lucas"]);
   });
 
+  it("cancelling a booking takes away the order added only for it; one with a number, and the program's, stay", async () => {
+    const isOpen = async (id: number) => (await storeArrivals(db, staff, 3, NOW)).open.some((o) => o.id === id);
+    for (const note of [undefined, "Prenotato dal calendario", "Prenotato al telefono"]) {
+      const m = await addManualOrder(db, scanner, 3, { supplier: "AREXONS SPA", note }, NOW);
+      await bookArrival(db, staff, 3, m.id, { date: "2026-12-03" }, NOW);
+      await bookArrival(db, staff, 3, m.id, { date: "2026-12-04" }, NOW); // moved: still there
+      expect(await isOpen(m.id)).toBe(true);
+      expect(await cancelArrivalBooking(db, staff, 3, m.id, NOW)).toEqual({ ok: true, removed: true });
+      expect(await isOpen(m.id)).toBe(false);
+    }
+    const keep = await addManualOrder(db, staff, 3, { supplier: "BAMA", orderNo: "77" }, NOW);
+    await bookArrival(db, staff, 3, keep.id, { date: "2026-12-03" }, NOW);
+    expect(await cancelArrivalBooking(db, staff, 3, keep.id, NOW)).toEqual({ ok: true, removed: false });
+    expect(await isOpen(keep.id)).toBe(true);
+    await cancelManualOrder(db, staff, 3, keep.id, NOW);
+  });
+
+  it("«Annulla ordine»: only the store's own orders without receipts; a shared truck keeps its booking", async () => {
+    const live = async (id: number) => (await db.select({ s: booking.status }).from(booking).where(eq(booking.id, id)))[0].s;
+    const a = await addManualOrder(db, staff, 3, { supplier: "SAIS", orderNo: "1" }, NOW);
+    const b = await addManualOrder(db, staff, 3, { supplier: "SAIS", orderNo: "2" }, NOW);
+    const bk = await bookArrival(db, staff, 3, a.id, { date: "2026-12-03", also: [b.id] }, NOW);
+    await expectCode(cancelManualOrder(db, otherScanner, 3, a.id, NOW), "FORBIDDEN");
+    await cancelManualOrder(db, staff, 3, a.id, NOW);
+    expect(await live(bk.id)).toBe("confirmed");
+    await cancelManualOrder(db, staff, 3, b.id, NOW);
+    expect(await live(bk.id)).toBe("cancelled");
+    await expectCode(cancelManualOrder(db, staff, 3, b.id, NOW), "CONFLICT"); // already closed
+    await publishOrders(db, { seen: 999, orders: [order("C", 2), order("P", 3, { supplier: "GICOS" })] }, NOW);
+    const p = (await storeArrivals(db, staff, 3, NOW)).open.find((o) => o.supplier === "GICOS")!;
+    await expectCode(cancelManualOrder(db, staff, 3, p.id, NOW), "FORBIDDEN"); // the program's
+  });
+
   it("the store adds an order the program does not know; a snapshot does not close it; the program reads it with its receipt", async () => {
     const m = await addManualOrder(db, scanner, 3, { supplier: "NEW GREEN", orderNo: "13391", colli: 3, note: "Ordinato al telefono" }, NOW);
     expect(m.extId).toMatch(/^NEG-3-261202-/);
@@ -164,6 +197,7 @@ describe.skipIf(!url)("store bookings, manual orders, delivery notes (PostgreSQL
     // No lines: «partial» stays partial (the note says what is missing).
     const rc = await addReceipt(db, staff, 3, m.id, { key: "k-green-0001", result: "partial", receiver: "Barbara", colli: 2, photo: JPEG, note: "Manca un collo" }, NOW);
     expect(rc.result).toBe("partial");
+    await expectCode(cancelManualOrder(db, staff, 3, m.id, NOW), "CONFLICT"); // it has a receipt
     v = await storeArrivals(db, staff, 3, NOW);
     expect([...v.receivers].sort()).toEqual(["Barbara", "Lucas"]);
     const page = await receiptsAfter(db, 0);

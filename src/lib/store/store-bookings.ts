@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { and, asc, eq, gte, inArray, lt, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
-import { auditLog, booking, entity, productInfo, storeOrder } from "@/db/schema";
+import { auditLog, booking, entity, productInfo, storeOrder, storeReceipt } from "@/db/schema";
 import { BookingError } from "@/lib/booking/errors";
 import { createBooking, FREED_STATUSES, getCalendar, loadSiteContext, transitionBooking } from "@/lib/booking/service";
 import { addDays, localDate, localTime, zonedToUtc } from "@/lib/time";
@@ -215,19 +215,67 @@ export async function bookArrival(db: Db, who: ArrivalActor, code: number, order
   return { id: created.id, code: created.code, date: v.date, slot: created.slot, moved, orders: all.map((x) => x.id) };
 }
 
-/** Cancels the store's booking of an order (the order stays). */
+/** The notes the app writes by itself when it adds an order only to book its unloading (calendar, scanner). */
+const AUTO_NOTES = ["Prenotato dal calendario", "Prenotato al telefono"];
+
+/**
+ * An order added by the store that holds nothing but the supplier's name (no number, boxes, amount, own note or
+ * receipt): it was only there to carry the booking, so it goes away with it (user 2027-01-02: the test orders
+ * stayed in «Ordini» after their booking was cancelled, and nothing ever closed them).
+ */
+const isBookingOnly = (o: { manual: boolean; orderNo: string | null; amount: number | null; boxes: number; note: string | null }) =>
+  o.manual && !o.orderNo && o.amount == null && !o.boxes && (!o.note || AUTO_NOTES.includes(o.note));
+
+/** Of these orders, the ones without any receipt. */
+async function withoutReceipts(db: Db, ids: number[]) {
+  if (!ids.length) return [];
+  const got = new Set((await db.select({ id: storeReceipt.orderId }).from(storeReceipt).where(inArray(storeReceipt.orderId, ids))).map((r) => r.id));
+  return ids.filter((id) => !got.has(id));
+}
+
+/**
+ * Cancels the store's booking of an order. The order stays, except the ones that were added only to carry the
+ * booking (isBookingOnly): those are closed too. → removed = is this order gone from the list
+ */
 export async function cancelArrivalBooking(db: Db, who: ArrivalActor, code: number, orderId: number, now = new Date()) {
   const actor = await actorOf(db, who, code);
   const o = await openOrder(db, code, orderId);
   if (!o.bookingId) throw new BookingError("NOT_FOUND", "Questo ordine non ha una prenotazione");
+  const shared = await db.select().from(storeOrder).where(and(eq(storeOrder.bookingId, o.bookingId), eq(storeOrder.isOpen, true)));
   await cancelLive(db, o.bookingId, `Annullato dal negozio · ${actor.label}`, now);
   // a booking that was already over: the orders that shared it let go of it too
   await db.update(storeOrder).set({ bookingId: null, updatedAt: now }).where(eq(storeOrder.bookingId, o.bookingId));
+  const removed = await withoutReceipts(db, shared.filter(isBookingOnly).map((x) => x.id));
+  if (removed.length) await db.update(storeOrder).set({ isOpen: false, status: "closed", updatedAt: now }).where(inArray(storeOrder.id, removed));
   await db.insert(auditLog).values({
     userId: actor.userId,
     action: "store.booking_cancelled",
     target: `store_order:${o.id}`,
-    details: { store: code, booking: o.bookingId, supplier: o.supplier, by: actor.label },
+    details: { store: code, booking: o.bookingId, supplier: o.supplier, by: actor.label, removed },
+  });
+  return { ok: true, removed: removed.includes(o.id) };
+}
+
+/**
+ * «Annulla ordine»: takes an order the store added itself off the list (added by mistake, a test). Never an order
+ * of the purchasing program, nor one with a receipt. Its booking is cancelled too, unless other orders come on the
+ * same truck. The row stays in the database, closed.
+ */
+export async function cancelManualOrder(db: Db, who: ArrivalActor, code: number, orderId: number, now = new Date()) {
+  const actor = await actorOf(db, who, code);
+  const o = await openOrder(db, code, orderId);
+  if (!o.manual) throw new BookingError("FORBIDDEN", "Questo ordine è dell'ufficio acquisti: si annulla solo dal programma");
+  if (!(await withoutReceipts(db, [o.id])).length) throw new BookingError("CONFLICT", "Questo ordine ha già un arrivo registrato");
+  if (o.bookingId) {
+    const shared = await db.select({ id: storeOrder.id }).from(storeOrder).where(eq(storeOrder.bookingId, o.bookingId));
+    if (shared.length === 1) await cancelLive(db, o.bookingId, `Ordine annullato dal negozio · ${actor.label}`, now);
+  }
+  await db.update(storeOrder).set({ isOpen: false, status: "closed", bookingId: null, updatedAt: now }).where(eq(storeOrder.id, o.id));
+  await db.insert(auditLog).values({
+    userId: actor.userId,
+    action: "store.manual_order_cancelled",
+    target: `store_order:${o.id}`,
+    details: { store: code, extId: o.extId, supplier: o.supplier, orderNo: o.orderNo, booking: o.bookingId, by: actor.label },
   });
   return { ok: true };
 }
