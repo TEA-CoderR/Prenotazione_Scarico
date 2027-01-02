@@ -794,6 +794,7 @@ class MainActivity : Activity() {
 
     internal fun unpaired() {
         api.forget()
+        resetToCount()                        // the next pairing may be another store: nothing of this one goes there
         catalog = null
         list = StoreList()
         sheet.close(false)
@@ -832,7 +833,8 @@ class MainActivity : Activity() {
             Opt("Stato scanner", "Se il lettore non legge i codici", Icons.SCAN, C.SLATE, C.SLATE_SOFT) { scannerStatus() },
             Opt("Scollega scanner", "Servirà un nuovo codice dall'ufficio", Icons.CLOSE, danger = true) {
                 ui.ask("Scollegare lo scanner?", "Servirà un nuovo codice dall'ufficio acquisti." +
-                    (if (list.pending.isNotEmpty()) "\n${list.pending.size} modifiche non ancora inviate andranno perse." else ""),
+                    (if (list.pending.isNotEmpty()) "\n${list.pending.size} modifiche non ancora inviate andranno perse." else "") +
+                    (if (supChanges().isNotEmpty()) "\nLe ultime modifiche ai fornitori settimanali non sono ancora inviate e andranno perse." else ""),
                     "Scollega", C.RED, Icons.CLOSE) { unpaired() }
             },
         ))

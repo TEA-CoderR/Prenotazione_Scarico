@@ -203,6 +203,7 @@ internal fun MainActivity.showPairing(message: String?) {
                     if (e == null) {
                         hideKeyboard(code)
                         list = api.loadList()
+                        resetToCount()
                         tab = MainActivity.Tab.SCAN
                         render()
                         refreshCatalog(true)

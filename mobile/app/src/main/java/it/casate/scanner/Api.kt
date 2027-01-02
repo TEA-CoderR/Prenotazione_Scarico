@@ -86,6 +86,7 @@ class Api(private val ctx: Context) {
     fun forget() {
         val e = prefs.edit().remove("token").remove("device").remove("store").remove("list_view").remove("pending").remove("etag")
             .remove("kind").remove("stores").remove("store_at").remove("sup_pending").remove("sup_direct").remove("count_base")
+        if (!isManager && store >= 0) e.putInt("to_count_of", store)
         for (k in prefs.all.keys) if (k.contains('@')) e.remove(k)
         e.apply()
         catalogFile.delete()
@@ -141,6 +142,9 @@ class Api(private val ctx: Context) {
         kind = d.optString("kind", "store").ifEmpty { "store" }
         stores = d.optJSONArray("stores")?.let { a -> (0 until a.length()).map { a.getInt(it) } }.orEmpty()
         store = if (d.isNull("entityCode")) -1 else d.optInt("entityCode", -1)
+        // «Da contare» is shared by the scanners of a store now: what was noted in another store does not go there
+        val of = prefs.getInt("to_count_of", store)
+        prefs.edit().remove("to_count_of").apply { if (of != store) remove("to_count") }.apply()
     }
 
     /** Manager scanner: one line per store it may switch to (GET /api/scanner/stores); also refreshes the stores. */
