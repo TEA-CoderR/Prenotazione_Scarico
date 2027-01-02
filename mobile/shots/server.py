@@ -236,13 +236,36 @@ def bms():
                            {"c3001": ["2", "4"]}, ["2", "4"], ready=["2", "4"], ddt=["2", "4"]) | {"state": "closed"}]}
 
 
+def week_day(k):
+    """Day k (0 = Monday) of next week: «Prenota scarico» opens there."""
+    return TODAY - timedelta(days=TODAY.weekday()) + timedelta(days=7 + k)
+
+
+# next week as it is booked: store, supplier, pallets, day, booking id (two orders on one truck = the same id)
+NEXT = [(21, 3, "VILEDA", 1, 0, 61), (22, 3, "HENKEL", 4, 0, 62), (23, 0, "FACCO", 2, 0, 63), (24, 3, "MORANDO", 2, 1, 64), (25, 0, "GEKO", 1, 1, 65),
+        (26, 3, "CUKI", 2, 4, 66), (27, 3, "CUKI", 2, 4, 66), (28, 0, "IDEA PIOGGIA", 1, 4, 67), (29, 0, "CENTURY", 3, 4, 68), (30, 0, "PEDRINI", 1, 3, 69)]
+
+
+def free(d, i):
+    k = (d - week_day(0)).days
+    if not 0 <= k < 7:
+        return 0 if i == 2 else 5 - (i * 3) % 6 % 5
+    # Monday: one more booking that no order is linked to (a carrier on the site); Friday full
+    return 0 if k == 4 else max(0, 5 - len({b[5] for b in NEXT if b[4] == k}) - (k == 0) - sum(b["date"] == d.isoformat() for b in BOOKED.values()))
+
+
+# what the scanner booked since it was paired: order id to booking
+BOOKED = {}
+
+
 def calendar():
     days = []
     for i in range(61):
         d = TODAY + timedelta(days=i)
-        closed = d.weekday() >= 5 or (d.month == 12 and d.day in (25, 26)) or (d.month == 1 and d.day in (1, 6))
+        # since 2027-01-02 the stores may book Saturday and Sunday too; only the holidays are closed
+        closed = (d.month == 12 and d.day in (25, 26)) or (d.month == 1 and d.day in (1, 6))
         # one booking holds the whole day, 5 a day (2026-12-26)
-        slots = [] if closed else [{"slot": "day", "time": "09:00", "endTime": "18:00", "capacity": 5, "free": 0 if i == 2 else 5 - (i * 3) % 6 % 5}]
+        slots = [] if closed else [{"slot": "day", "time": "09:00", "endTime": "18:00", "capacity": 5, "free": free(d, i)}]
         days.append({"date": d.isoformat(), "slots": slots})
     return {"today": TODAY.isoformat(), "last": days[-1]["date"], "days": days}
 
@@ -280,7 +303,7 @@ def arrivals():
     def o(i, sup, exp, status, late=False, boxes=12, n=8, is_open=True, rec=None, booking=None, manual=False, no=None, gi=None, ent=3, on=-5, note=None):
         return {"id": i, "supplier": sup, "orderedOn": day(on), "expected": exp, "status": status, "isOpen": is_open, "late": late, "boxes": boxes,
                 # order 1 also brings an item of the catalog (its page «Arrivi e vendite» shows this booking)
-                "lines": order_lines(n, boxes)[:-1] + [dict(x, ean="8000000000079" if i == 1 else x["ean"]) for x in order_lines(n, boxes)[-1:]], "note": note, "receipts": [rec] if rec else [], "booking": booking, "manual": manual, "orderNo": no,
+                "lines": order_lines(n, boxes)[:-1] + [dict(x, ean="8000000000079" if i == 1 else x["ean"]) for x in order_lines(n, boxes)[-1:]], "note": note, "receipts": [rec] if rec else [], "booking": BOOKED.get(i, booking), "manual": manual, "orderNo": no,
                 "goodsIn": gi, "entityCode": ent, "store": "BMS" if ent == 0 else "SAN FILIPPO"}
 
     def missing(oid, sup, no, gi):
@@ -300,7 +323,9 @@ def arrivals():
                      # enough rows to scroll: the search box stays, the rest goes (2026-12-29)
                      o(12, "ZAMBETTI", day(-6), "ordered", late=True, boxes=33, n=14, on=-20), o(13, "LATEX", day(3), "confirmed", boxes=18, n=9, on=-4),
                      o(14, "FACCO", day(4), "ordered", boxes=24, n=11, on=-3), o(15, "DOPLA", day(-1), "confirmed", late=True, boxes=40, n=16, ent=0, on=-11),
-                     o(16, "GLOBO GIOCATTOLI", day(5), "ordered", boxes=15, n=7, on=-2), o(17, "SAIS", day(6), "ordered", boxes=8, n=5, ent=0, on=-2)],
+                     o(16, "GLOBO GIOCATTOLI", day(5), "ordered", boxes=15, n=7, on=-2), o(17, "SAIS", day(6), "ordered", boxes=8, n=5, ent=0, on=-2)]
+                    + [o(i, sup, None, "confirmed", boxes=20, n=6, ent=e, on=-9, booking={"date": week_day(k).isoformat(), "slot": "day", "time": "09:00", "endTime": "18:00",
+                         "status": "confirmed", "id": b, "code": "P-5%03d" % b, "pallets": p}) for i, e, sup, p, k, b in NEXT],
             "recent": [o(5, "MELONI", day(-6), "delivered", is_open=False, rec={"result": "full", "byName": "Giulia", "ddt": "812", "colli": 12, "at": iso(NOW - timedelta(days=6))},
                          no="SF-0412-8C21", gi=GI_MELONI),
                        o(6, "BMS", day(-4), "partial", is_open=False, rec={"result": "partial", "byName": "Marco", "ddt": "4471", "colli": 27, "note": "3 colli di candele", "at": iso(NOW - timedelta(days=4))},
@@ -453,11 +478,16 @@ class H(BaseHTTPRequestHandler):
         p = self.path.split("?")[0]
         if self.command == "POST" and p.startswith("/api/scanner/arrivals/"):
             if p.endswith("/booking"):
+                b = json.loads(getattr(self, "body", b"") or b"{}")
+                if b.get("date"):
+                    BOOKED[int(p.split("/")[-2])] = {"date": b["date"], "slot": "day", "time": "09:00", "endTime": "18:00", "status": "confirmed",
+                                                     "id": 77, "code": "P-4821", "pallets": b.get("pallets", 0), "parcels": b.get("colli", 0)}
                 return self.send({"id": 77, "code": "P-4821", "date": day(1), "slot": "day", "moved": False, "orders": [9, 10]})
             if p.endswith("/manual"):
                 return self.send({"id": 99, "extId": "NEG-3-TEST"})
             return self.send({"id": 501, "result": "full", "repeated": False})
         if p == "/api/scanner/pair":
+            BOOKED.clear()
             if getattr(self, "body", b"").find(b'"GESTIONE"') >= 0:
                 # a manager scanner: switches between the stores and BMS, no store chosen yet
                 STORE[0] = 3

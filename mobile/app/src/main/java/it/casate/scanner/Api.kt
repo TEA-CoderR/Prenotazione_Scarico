@@ -21,6 +21,10 @@ class Api(private val ctx: Context) {
     var receiveWeek: Boolean
         get() = prefs.getBoolean("receiveWeek", false)
         set(v) = prefs.edit().putBoolean("receiveWeek", v).apply()
+    /** The same for «Prenota scarico» (2027-01-02). */
+    var bookWeek: Boolean
+        get() = prefs.getBoolean("bookWeek", false)
+        set(v) = prefs.edit().putBoolean("bookWeek", v).apply()
 
     /** DataWedge confirmed our scanner profile for this app version (else it is written again). */
     var dwOk: Boolean
@@ -330,7 +334,7 @@ class Api(private val ctx: Context) {
             ProductHit(it.optString("ean"), it.optString("code"), it.optString("name"), it.optString("dept"))
         }
     }
-    fun fetchCalendar(): List<CalDay> = Arrivals.parseCalendar(JSONObject(request("GET", "/api/scanner/arrivals/calendar").second))
+    fun fetchCalendar(): List<CalDay> = Arrivals.parseCalendar(JSONObject(request("GET", "/api/scanner/arrivals/calendar?weekend=1").second))
     /** Books the unloading; `also` = other orders on the same truck (one booking). → the booking's code. */
     fun bookArrival(id: Int, date: String, slot: String, pallets: Int, also: List<Int> = emptyList(), colli: Int = 0): String {
         val b = JSONObject().put("date", date).put("slot", slot).put("pallets", pallets)

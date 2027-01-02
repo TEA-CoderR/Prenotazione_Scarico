@@ -77,6 +77,9 @@ class MainActivity : Activity() {
     internal var weekAt = 0
     internal var weekToday = false
     internal var weekLate = false
+    /** «Prenota scarico» as a week: weeks from this one, the day booked last (its row is blue). */
+    internal var bookAt = 1
+    internal var bookMark: String? = null
     internal var arrivalsHook: (() -> Unit)? = null
     internal var pageField: android.widget.EditText? = null
     internal var pageFieldNext: android.widget.EditText? = null

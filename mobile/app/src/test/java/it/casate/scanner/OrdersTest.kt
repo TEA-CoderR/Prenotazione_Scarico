@@ -161,6 +161,45 @@ class OrdersTest {
         assertTrue("next week can always be seen", Orders.week(emptyList(), emptyList(), today, 0).after)
     }
 
+    // ---- the week of «Prenota scarico» (2027-01-02)
+    private fun cal(vararg free: Pair<String, Int?>) = free.map { (d, n) -> CalDay(d, if (n == null) emptyList() else listOf(CalSlot("day", "09:00", "18:00", 5, n))) }
+
+    @Test fun bookingWeekAddsUp() {
+        val open = listOf(o(1, "VILEDA", b = bk("2027-01-04", 61).copy(pallets = 1)), o(2, "FACCO", b = bk("2027-01-04", 62), store = 0), o(3, "HENKEL", exp = "2027-01-05"),
+            o(4, "CUKI", b = bk("2027-01-05", 63).copy(pallets = 2)), o(5, "CUKI", b = bk("2027-01-05", 63).copy(pallets = 2)), o(6, "GICOS", b = bk("2026-12-28", 64).copy(parcels = 3)))
+        val v = view(open)
+        val c = cal("2026-12-29" to 5, "2027-01-04" to 2, "2027-01-05" to 4, "2027-01-06" to null, "2027-01-08" to 0, "2027-01-09" to 5, "2027-01-10" to null, "2027-01-12" to 5)
+        val w = Orders.bookWeek(v, 3, c, 1)
+        fun at(d: Int) = w.days.first { it.day == d }
+        assertEquals("Prossima settimana" to "4 – 10 gen", w.head.title to w.head.range)
+        assertEquals(listOf("Vileda" to "1 bancale"), at(4).entries.map { Orders.name(it.order.supplier) to it.sub })
+        assertEquals("5 places: 2 free, ours, the BMS one, one nobody here knows", listOf("BMS" to "Facco", "Altri" to "1 prenotazione"), at(4).others)
+        assertEquals("one truck = one row; what is only expected is not here", listOf("Cuki" to "2 bancali · 2 ordini"), at(5).entries.map { Orders.name(it.order.supplier) to it.sub })
+        assertTrue(at(5).others.isEmpty())
+        assertTrue("a closed weekday is a holiday", at(6).holiday)
+        assertEquals("a day the calendar does not say", null to false, at(7).free to at(7).holiday)
+        assertEquals(listOf(0, 5), listOf(at(8).free, at(9).free))
+        assertEquals("a closed Sunday is not a holiday", null to false, at(10).free to at(10).holiday)
+        assertTrue(w.head.before); assertTrue(w.head.after)
+        val b = Orders.bookWeek(v, 0, c, 1).days[0]
+        assertEquals(listOf("S. Filippo" to "Vileda", "Altri" to "1 prenotazione"), b.others)
+        val now = Orders.bookWeek(v, 3, c, 0)
+        assertFalse("nothing to book in the past", now.head.before)
+        assertEquals("Non arrivato · 3 colli", now.days[0].entries.single().sub); assertNull(now.days[0].free)
+        assertFalse("the calendar ends there", Orders.bookWeek(v, 3, c, 2).head.after)
+    }
+
+    @Test fun choosingForADay() {
+        val l = listOf(o(1, exp = "2026-12-27"), o(2, "VILEDA", b = bk("2026-12-30")), o(3, "SAPI"))
+        assertEquals(listOf("In ritardo", "Da prenotare"), Orders.toPick(l, today, "").map { it.title })
+        assertEquals("a booked one only when it is looked for", listOf("Già prenotati" to listOf(2)), Orders.toPick(l, today, "vil").map { s -> s.title to s.orders.map { it.id } })
+        val c = cal("2027-01-04" to 2, "2027-01-05" to 4)
+        fun free(x: List<CalDay>) = x.map { Dock.places(it)!!.first }
+        assertEquals("moved: the old day has its place back", listOf(3, 3), free(Orders.booked(c, "2027-01-05", "2027-01-04")))
+        assertEquals(listOf(2, 4), free(Orders.booked(c, "2027-01-05", "2027-01-05")))
+        assertEquals("Saturday is never proposed", "2027-01-04", Orders.firstFree(cal("2027-01-02" to 5, "2027-01-04" to 2), today))
+    }
+
     @Test fun twoOrdersOfOneSupplierOnADay() {
         val w = Orders.week(listOf(o(1, "GICOS", on = "2026-12-09", exp = "2026-12-30"), o(2, "GICOS", on = "2026-12-11", exp = "2026-12-30")), emptyList(), today, 0)
         assertEquals(listOf("Previsto · ordine 9 dic", "Previsto · ordine 11 dic"), w.at(30).map { it.second })

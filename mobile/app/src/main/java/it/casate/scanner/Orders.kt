@@ -220,10 +220,72 @@ internal object Orders {
         }
         val last = live.mapNotNull { date(dayOf(it)) }.maxOrNull()
         val to = from.plusDays(6)
-        val range = "${dayMonth(from.toString())} – ${dayMonth(to.toString())}".let { if (from.month == to.month) "${from.dayOfMonth} – ${dayMonth(to.toString())}" else it }
-        return Week(when (at) { 0 -> "Questa settimana"; 1 -> "Prossima settimana"; -1 -> "Settimana scorsa"; else -> range }, if (at in -1..1) range else "",
-            days, live.count { isLate(it, today) }, live.count { dayOf(it) == null && !isLate(it, today) },
+        val (title, range) = weekTitle(from, at)
+        return Week(title, range, days, live.count { isLate(it, today) }, live.count { dayOf(it) == null && !isLate(it, today) },
             before = from > t.minusDays(BACK_DAYS), after = at < 1 || (last != null && last > to))
+    }
+
+    /** «Prossima settimana» and «4 – 10 gen»; further away only the days. */
+    private fun weekTitle(from: LocalDate, at: Int): Pair<String, String> {
+        val to = from.plusDays(6)
+        val range = (if (from.month == to.month) "${from.dayOfMonth}" else dayMonth(from.toString())) + " – " + dayMonth(to.toString())
+        return when (at) { 0 -> "Questa settimana"; 1 -> "Prossima settimana"; -1 -> "Settimana scorsa"; else -> range } to if (at in -1..1) range else ""
+    }
+
+    // ------------------------------------------------------------ the week of «Prenota scarico» (2027-01-02)
+    /** One supplier on its day; orders of the same supplier on one truck are one row ([n] orders, the first is opened). */
+    data class BookEntry(val order: AOrder, val n: Int, val sub: String, val late: Boolean)
+    /**
+     * [free] = places left (null = not to be booked: past, closed, not known yet). [others] = who else comes to this dock that day:
+     * the other store's suppliers («BMS» to «Facco, Geko») and the bookings no order is linked to, or the places would not add up.
+     */
+    data class BookDay(val iso: String, val name: String, val day: Int, val today: Boolean, val past: Boolean, val free: Int?, val holiday: Boolean,
+                       val entries: List<BookEntry>, val others: List<Pair<String, String>>)
+    data class BookWeek(val head: Week, val days: List<BookDay>)
+
+    fun places(n: Int) = when (n) { 0 -> "pieno"; 1 -> "1 libero"; else -> "$n liberi" }
+    fun placesLong(n: Int) = when (n) { 0 -> "nessun posto libero"; 1 -> "1 posto libero"; else -> "$n posti liberi" }
+
+    fun bookWeek(av: ArrivalsView, store: Int, cal: List<CalDay>, at: Int): BookWeek {
+        val t = date(av.today) ?: LocalDate.now(ROME)
+        val from = t.minusDays(t.dayOfWeek.value - 1L).plusWeeks(at.toLong())
+        val by = cal.associateBy { it.date }
+        val ids = av.open.map { it.id }.toSet()
+        // what came today still holds its place
+        val all = (av.open + av.recent.filter { it.id !in ids }).filter { it.booking != null }
+        val days = (0L..6L).map { k ->
+            val d = from.plusDays(k); val iso = d.toString()
+            val here = all.filter { it.booking!!.date == iso }
+            val places = Dock.places(by[iso])
+            val entries = of(here, av, store).groupBy { o -> o.booking!!.id.takeIf { it > 0 }?.let { "$it " + Dock.norm(o.supplier) } ?: "o${o.id}" }.values.map { l ->
+                val o = l.first(); val b = o.booking!!
+                val load = if (b.pallets > 0) pallets(b.pallets) else if (b.parcels > 0) boxes(b.parcels) else null
+                val late = d < t && o.isOpen
+                BookEntry(o, l.size, listOfNotNull(if (!o.isOpen) "Arrivato" else if (late) "Non arrivato" else null, load, if (l.size > 1) "${l.size} ordini" else null)
+                    .ifEmpty { listOf(line(o, null)) }.joinToString(" · "), late)
+            }.sortedWith(compareBy({ name(it.order.supplier) }, { it.order.id }))
+            val others = stores(av).filter { it.first != store }.mapNotNull { (code, n) ->
+                of(here, av, code).map { name(it.supplier) }.distinct().sorted().takeIf { it.isNotEmpty() }?.let { n to it.joinToString(", ") }
+            }
+            val seen = here.map { o -> o.booking!!.id.takeIf { it > 0 } ?: -o.id }.distinct().size
+            val rest = if (places == null || d < t) 0 else places.second - places.first - seen
+            BookDay(iso, DAYS[k.toInt()].uppercase(), d.dayOfMonth, d == t, d < t, if (d < t) null else places?.first,
+                holiday = d > t && k < 5 && by[iso]?.slots?.isEmpty() == true, entries = entries,
+                others = if (rest > 0) others + ("Altri" to if (rest == 1) "1 prenotazione" else "$rest prenotazioni") else others)
+        }
+        val (title, range) = weekTitle(from, at)
+        val last = cal.mapNotNull { date(it.date) }.maxOrNull()
+        return BookWeek(Week(title, range, emptyList(), 0, 0, before = at > 0, after = if (last == null) at < 1 else last > from.plusDays(6)), days)
+    }
+
+    /** The suppliers to choose for a day: late · still to book; the booked ones only when they are searched (to move them). */
+    fun toPick(orders: List<AOrder>, today: String, q: String): List<Section> =
+        toBookList(find(orders, q), today).filter { q.isNotBlank() || it.title != "Già prenotati" }
+
+    /** The calendar after a booking, until the server sends the new one. */
+    fun booked(cal: List<CalDay>, day: String, was: String?): List<CalDay> = if (day == was) cal else cal.map { d ->
+        val n = when (d.date) { day -> -1; was -> 1; else -> 0 }
+        if (n == 0) d else d.copy(slots = d.slots.map { it.copy(free = (it.free + n).coerceIn(0, it.capacity)) })
     }
 
     private fun dueOf(o: AOrder, today: String): Due = when {
@@ -277,7 +339,9 @@ internal object Orders {
         return out
     }
 
-    fun firstFree(days: List<CalDay>, today: String): String? = days.filter { it.date >= today && (Dock.places(it)?.first ?: 0) > 0 }.minOfOrNull { it.date }
+    /** The day proposed: Saturday and Sunday can be chosen (2027-01-02) but are never proposed. */
+    fun firstFree(days: List<CalDay>, today: String): String? =
+        days.filter { d -> d.date >= today && (Dock.places(d)?.first ?: 0) > 0 && date(d.date)?.let { it.dayOfWeek.value < 6 } == true }.minOfOrNull { it.date }
 
     /** «dalle 9 alle 18» */
     fun hours(d: CalDay?): String = d?.slots?.takeIf { it.isNotEmpty() }?.let { Dock.sayHours(it.first().time, it.last().endTime).replace(":00", "") } ?: "dalle 9 alle 18"

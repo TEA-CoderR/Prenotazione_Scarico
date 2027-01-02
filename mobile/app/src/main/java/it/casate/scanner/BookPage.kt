@@ -17,7 +17,7 @@ import java.util.Locale
 
 private const val WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
 /** The calendar as it was last seen (store to days): on the page at once, the new one comes a moment later. */
-private var lastCalendar: Pair<Int, List<CalDay>>? = null
+internal var lastCalendar: Pair<Int, List<CalDay>>? = null
 
 private class DayCell(val cell: Orders.Cell, val view: View, val num: android.widget.TextView, val sub: android.widget.TextView)
 
@@ -144,7 +144,32 @@ internal class MonthView(private val a: MainActivity, private val today: String,
     }
 }
 
-internal fun MainActivity.showBook(o: AOrder, back: () -> Unit) {
+/** Books the day for [o] and the other orders of its truck, then «Prenotato». [done] = where «Fatto» goes. */
+internal fun MainActivity.bookDay(o: AOrder, truck: List<AOrder>, date: String, day: CalDay?, colli: Int, pallets: Int, done: (String) -> Unit, ok: () -> Unit = {}, onFail: () -> Unit) {
+    val wait = ui.busy("Prenotazione…")
+    io.execute {
+        val r = runCatching { api.bookArrival(o.id, date, "day", pallets, truck.map { it.id }, colli) }
+        main.post {
+            wait.close()
+            val e = r.exceptionOrNull()
+            if (e is ApiError && e.status == 401) return@post unpaired()
+            val code = r.getOrNull()
+            if (code == null) { ui.notice("Non prenotato", orderFail(e)); return@post onFail() }
+            val b = ABooking(date, "day", day?.slots?.firstOrNull()?.time ?: "09:00", day?.slots?.lastOrNull()?.endTime ?: "18:00", "confirmed", o.booking?.id ?: 0, code, pallets, colli)
+            val new = o.copy(booking = b)
+            putOrder(new)
+            truck.forEach { putOrder(it.copy(booking = b)) }
+            lastCalendar = lastCalendar?.let { (s, d) -> s to Orders.booked(d, date, o.booking?.date) }
+            calendarAt = 0
+            ok()
+            slide = 1
+            showBooked(new, day, done)
+            loadArrivals(force = true)
+        }
+    }
+}
+
+internal fun MainActivity.showBook(o: AOrder, back: () -> Unit, done: (String) -> Unit = { home() }) {
     val av = arrivals
     val today = av?.today ?: LocalDate.now(rome).toString()
     val was = o.booking?.takeIf { it.date >= today }
@@ -173,26 +198,8 @@ internal fun MainActivity.showBook(o: AOrder, back: () -> Unit) {
 
     fun book() {
         val date = cal.pick ?: return
-        val wait = ui.busy("Prenotazione…")
-        val n = colli.value; val p = pallets.value
-        io.execute {
-            val r = runCatching { api.bookArrival(o.id, date, "day", p, truck.map { it.id }, n) }
-            main.post {
-                wait.close()
-                val e = r.exceptionOrNull()
-                if (e is ApiError && e.status == 401) return@post unpaired()
-                val code = r.getOrNull()
-                if (code == null) { ui.notice("Non prenotato", orderFail(e)); loadCalendar { d -> days = d; cal.set(d, null); paintFoot() }; return@post }
-                val day = days.firstOrNull { it.date == date }
-                val b = ABooking(date, "day", day?.slots?.firstOrNull()?.time ?: "09:00", day?.slots?.lastOrNull()?.endTime ?: "18:00", "confirmed", o.booking?.id ?: 0, code, p, n)
-                val new = o.copy(booking = b)
-                putOrder(new)
-                truck.forEach { putOrder(it.copy(booking = b)) }
-                lastCalendar = null
-                slide = 1
-                showBooked(new, day)
-                loadArrivals(force = true)
-            }
+        bookDay(o, truck, date, days.firstOrNull { it.date == date }, colli.value, pallets.value, done) {
+            loadCalendar { d -> days = d; cal.set(d, null); paintFoot() }
         }
     }
     paintFoot = {
@@ -218,8 +225,12 @@ internal fun MainActivity.showBook(o: AOrder, back: () -> Unit) {
     load()
 }
 
-private fun MainActivity.loadCalendar(onFail: (Throwable?) -> Unit = {}, then: (List<CalDay>) -> Unit) {
+/** When the calendar was last asked for (the week asks again after a minute). */
+internal var calendarAt = 0L
+
+internal fun MainActivity.loadCalendar(onFail: (Throwable?) -> Unit = {}, then: (List<CalDay>) -> Unit) {
     val at = api.store
+    calendarAt = System.currentTimeMillis()
     io.execute {
         val r = runCatching { api.fetchCalendar() }
         main.post {
@@ -232,12 +243,12 @@ private fun MainActivity.loadCalendar(onFail: (Throwable?) -> Unit = {}, then: (
 }
 
 // ---------------------------------------------------------------- Prenotato
-internal fun MainActivity.showBooked(o: AOrder, day: CalDay?) {
+internal fun MainActivity.showBooked(o: AOrder, day: CalDay?, then: (String) -> Unit = { home() }) {
     val b = o.booking ?: return home()
     val d = runCatching { LocalDate.parse(b.date) }.getOrNull() ?: return home()
     val hours = Orders.hours(day)
     fun word(p: String) = d.format(DateTimeFormatter.ofPattern(p, Locale.ITALIAN))
-    val done = { home() }
+    val done = { then(b.date) }
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
     val body = ui.col()
@@ -279,7 +290,7 @@ internal fun MainActivity.showBooked(o: AOrder, day: CalDay?) {
         // the order as the server has it now (the booking's id, the other orders of the truck)
         val now = arrivals?.open?.firstOrNull { it.id == o.id } ?: o
         slide = 1
-        showBook(now) { slide = -1; showBooked(now, day) }
+        showBook(now, { slide = -1; showBooked(now, day, then) }, then)
     } to 1f, actButton("Fatto") { done() } to 1.6f))
     showFull(root, dark = false, back = done)
     buzz(30)

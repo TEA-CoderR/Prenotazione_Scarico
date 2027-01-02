@@ -140,7 +140,14 @@ object Guide {
         "«Arrivi»: ogni quanto arriva e quanti pezzi hai venduto dopo ogni arrivo.",
         "In basso i pezzi che hanno il BMS e gli altri negozi."))
 
+    // 2027-01-02 (test app only): the same week where the store books
+    private val BOOK_WEEK = Page("guide_ord_prenota_settimana", "Prenota scarico: la settimana", listOf(
+        "Il calendario accanto alla ricerca: chi è già prenotato ogni giorno e, sotto la data, i posti liberi. Lo scanner ricorda la vista che usi.",
+        "«+» sul giorno: scegli il fornitore, scrivi colli e bancali, «Prenota». Non c'è? «+ Nuovo».",
+        "In grigio chi viene per l'altro negozio: i posti sono gli stessi."))
+
     val RELEASES = listOf(
+        Release("2027-01-02-prenota-settimana", "Prenota scarico: la settimana", listOf(BOOK_WEEK), orders = true),
         Release("2027-01-01-consigliati", "Consigliati e lista", listOf(SUGGESTED), orders = true),
         Release("2027-01-01-striscia", "Articolo di un'altra lista", listOf(STRIP), orders = true),
         Release("2027-01-01-vendite-anno", "Vendite: l'anno da gennaio", listOf(SALES_YEAR)),

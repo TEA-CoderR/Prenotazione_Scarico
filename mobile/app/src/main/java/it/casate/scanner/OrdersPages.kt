@@ -37,7 +37,7 @@ internal fun MainActivity.putOrder(o: AOrder) {
 
 internal fun MainActivity.home() { slide = -1; if (tab == MainActivity.Tab.HOME) render() else go(MainActivity.Tab.HOME) }
 
-private fun MainActivity.switchFor(av: ArrivalsView, again: () -> Unit): View? {
+internal fun MainActivity.switchFor(av: ArrivalsView, again: () -> Unit): View? {
     val st = Orders.stores(av)
     if (st.isEmpty()) return null
     return storeSwitch(st, dockStore(av), { s -> Orders.of(av.open, av, s).count { Orders.isLate(it, av.today) } }) { ordersStore = it; again() }
@@ -54,7 +54,7 @@ private fun MainActivity.sectionItems(secs: List<Orders.Section>, empty: String,
     return out
 }
 private fun MainActivity.note(s: String, top: Int = 24) = PageRow(top) { ui.text(s, 15f, C.MUTED, ui.medium).apply { setPadding(ui.dp(4), 0, ui.dp(4), 0) } }
-private fun MainActivity.waiting(): List<PageRow> = listOfNotNull(note(arrivalsErr ?: "Caricamento…"),
+internal fun MainActivity.waiting(): List<PageRow> = listOfNotNull(note(arrivalsErr ?: "Caricamento…"),
     arrivalsErr?.let { PageRow(12) { actButton("Riprova", Icons.REFRESH, line = true) { loadArrivals(force = true) }.apply { minimumHeight = ui.dp(48) } } })
 
 /** The page is drawn again when new data comes, never under someone who is typing or while it still slides in. */
@@ -70,7 +70,7 @@ private fun MainActivity.redrawWhenNew(again: () -> Unit) {
     arrivalsHook = hook
 }
 
-private fun MainActivity.showList(page: FindPage, key: String, back: () -> Unit, again: () -> Unit) {
+internal fun MainActivity.showList(page: FindPage, key: String, back: () -> Unit, again: () -> Unit) {
     showFull(page.view, dark = false, back = back)
     restoreScrolls(page.view)
     pageField = page.field
@@ -78,17 +78,18 @@ private fun MainActivity.showList(page: FindPage, key: String, back: () -> Unit,
     freshArrivals()
 }
 
-private fun forget(key: String) { Lists.query.remove(key); Lists.scroll.remove(Lists.TAG + key) }
+internal fun forget(key: String) { Lists.query.remove(key); Lists.scroll.remove(Lists.TAG + key) }
 
 // ---------------------------------------------------------------- Prenota scarico: who is calling
-internal fun MainActivity.openBook() { forget("book"); slide = 1; showBookList() }
+internal fun MainActivity.openBook() { forget("book"); forget("bookweek"); bookAt = 1; bookMark = null; slide = 1; if (api.bookWeek) showBookWeek() else showBookList() }
 
 internal fun MainActivity.showBookList() {
     val back = { leaveFields(); home() }
     val again = { showBookList() }
     val av = arrivals
     val head = pageHead("Prenota scarico", back, newPill { slide = 1; showNewOrder(Next.BOOK) { slide = -1; showBookList() } })
-    val page = FindPage(this, "Chi sta chiamando?", "book", listOfNotNull(head, av?.let { switchFor(it, again) }), emptyList(), 24) { q ->
+    val page = FindPage(this, "Chi sta chiamando?", "book", listOfNotNull(head, av?.let { switchFor(it, again) }), emptyList(), 24,
+        beside = viewSwitch(false) { api.bookWeek = true; leaveFields(); forget("bookweek"); showBookWeek() }) { q ->
         if (av == null) return@FindPage waiting()
         val mine = Orders.of(av.open, av, dockStore(av))
         sectionItems(Orders.toBookList(Orders.find(mine, q), av.today), if (q.isBlank()) "Nessun ordine da prenotare" else "Nessun ordine trovato") { o, _ ->
@@ -263,7 +264,7 @@ internal fun MainActivity.showOrder(o0: AOrder, back: () -> Unit) {
         c.addView(hair())
         val r = ui.row()
         r.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
-        r.addView(actButton("Sposta", line = true, radius = 13, size = 15f) { slide = 1; showBook(o) { slide = -1; showOrder(o, back) } }, LinearLayout.LayoutParams(0, ui.dp(46), 1f))
+        r.addView(actButton("Sposta", line = true, radius = 13, size = 15f) { slide = 1; showBook(o, { slide = -1; showOrder(o, back) }) }, LinearLayout.LayoutParams(0, ui.dp(46), 1f))
         r.addView(actButton("Annulla", color = C.RED_INK, line = true, radius = 13, size = 15f) { cancelBooking(o, again) }.apply { contentDescription = "Annulla prenotazione" },
             LinearLayout.LayoutParams(0, ui.dp(46), 1f).apply { marginStart = ui.dp(10) })
         c.addView(r)
@@ -294,7 +295,7 @@ internal fun MainActivity.showOrder(o0: AOrder, back: () -> Unit) {
         val recv = { slide = 1; showReceive(o) { slide = -1; showOrder(o, back) } }
         root.addView(if (booked) footBar(actButton("Merce arrivata", Icons.CAMERA) { recv() } to 1f)
         else footBar(actButton("Merce arrivata", line = true) { recv() } to 1f,
-            actButton("Prenota", Icons.CALENDAR) { slide = 1; showBook(o) { slide = -1; showOrder(o, back) } } to 1f))
+            actButton("Prenota", Icons.CALENDAR) { slide = 1; showBook(o, { slide = -1; showOrder(o, back) }) } to 1f))
     }
     showFull(root, dark = false, back = back)
 }
@@ -336,7 +337,8 @@ private fun MainActivity.cancelBooking(o: AOrder, then: () -> Unit) {
 /** What comes after the order is added. */
 internal enum class Next(val label: String) { BOOK("Aggiungi e prenota"), RECEIVE("Aggiungi e registra arrivo") }
 
-internal fun MainActivity.showNewOrder(next: Next, pick: Boolean = false, back: () -> Unit) {
+/** [then] = what comes after the order is added, in place of the page of [next]. */
+internal fun MainActivity.showNewOrder(next: Next, pick: Boolean = false, then: ((AOrder) -> Unit)? = null, back: () -> Unit) {
     val av = arrivals
     val stores = av?.let { Orders.stores(it) }.orEmpty()
     var store = av?.let { dockStore(it) } ?: -1
@@ -387,7 +389,7 @@ internal fun MainActivity.showNewOrder(next: Next, pick: Boolean = false, back: 
                 putOrder(o)
                 arrivalsAt = 0
                 slide = 1
-                if (next == Next.BOOK) showBook(o, back) else showReceive(o, back = back)
+                if (then != null) then(o) else if (next == Next.BOOK) showBook(o, back) else showReceive(o, back = back)
             }
         }
     }
