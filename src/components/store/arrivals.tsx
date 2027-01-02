@@ -594,17 +594,17 @@ function BookPanel({ o, onDone, onCancel }: { o: Order; onDone: (text: string) =
   }
   async function cancel() {
     setBusy(true);
-    const r = await del(`arrivals/${o.id}/booking`);
+    const r = await del<{ removed?: boolean }>(`arrivals/${o.id}/booking`);
     setBusy(false);
     if (!r.ok) return (setAsking(false), setError(errorText(r)));
-    onDone(`${o.supplier}: prenotazione annullata.`);
+    onDone(`${o.supplier}: prenotazione annullata${r.data.removed ? " e ordine tolto dall'elenco" : ""}.`);
   }
 
   const footer = asking ? (
     <div className="flex w-full flex-wrap items-center gap-3">
       <p className="min-w-0 flex-1 text-sm">
         <b>Annullare la prenotazione di {longDay(o.booking!.date)}?</b>
-        <span className="block text-slate-500">Il posto torna libero; l&apos;ordine resta in elenco.</span>
+        <span className="block text-slate-500">{bookingOnly(o) ? "Il posto torna libero e l'ordine, aggiunto solo per prenotare, sparisce dall'elenco." : "Il posto torna libero; l'ordine resta in elenco."}</span>
       </p>
       <Button variant="secondary" onClick={() => setAsking(false)} disabled={busy}>
         Indietro
@@ -669,6 +669,49 @@ function BookPanel({ o, onDone, onCancel }: { o: Order; onDone: (text: string) =
   );
 }
 
+/** Added by the store with only the supplier's name: cancelling its booking takes it off the list (same rule as the server). */
+const bookingOnly = (o: Order) =>
+  o.manual && !o.orderNo && o.amount == null && !o.boxes && !o.receipts.length && (!o.note || ["Prenotato dal calendario", "Prenotato al telefono"].includes(o.note));
+
+/** «Annulla ordine» for an order the store added itself: asks first, then it leaves the list. */
+function CancelOrder({ o, onDone, onCancel }: { o: Order; onDone: (text: string) => void; onCancel: () => void }) {
+  const { del } = useStore();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function cancel() {
+    setBusy(true);
+    setError(null);
+    const r = await del(`arrivals/${o.id}`);
+    setBusy(false);
+    if (!r.ok) return setError(errorText(r));
+    onDone(`${o.supplier}: ordine annullato.`);
+  }
+  return (
+    <Dialog
+      title="Annullare l'ordine?"
+      sub={[o.supplier, o.orderNo ? `ordine ${o.orderNo}` : null, `aggiunto il ${day(o.orderedOn)}`].filter(Boolean).join(" · ")}
+      onClose={onCancel}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onCancel} disabled={busy}>
+            Indietro
+          </Button>
+          <Button variant="danger" onClick={cancel} disabled={busy}>
+            {busy ? "Annullamento…" : "Annulla ordine"}
+          </Button>
+        </>
+      }
+    >
+      <p className="text-sm">L&apos;ordine sparisce dall&apos;elenco{o.booking ? " e lo scarico prenotato viene annullato" : ""}. Il fornitore non riceve nessun avviso.</p>
+      {error && (
+        <div className="mt-4">
+          <ErrorNote>{error}</ErrorNote>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
 function BookingLine({ o }: { o: Order }) {
   if (!o.isOpen) return null;
   if (!o.booking)
@@ -706,7 +749,7 @@ export function OrderCard({
 }) {
   const { store } = useStore();
   // "hidden" = closed by hand (stays closed even when the search found its articles)
-  const [mode, setMode] = useState<"closed" | "hidden" | "lines" | "register" | "book">("closed");
+  const [mode, setMode] = useState<"closed" | "hidden" | "lines" | "register" | "book" | "cancel">("closed");
   const items = o.lines.length;
   const found = q.trim() ? findInOrder(o, q) : null;
   // found only by its articles: the article list opens by itself, showing those articles
@@ -766,6 +809,11 @@ export function OrderCard({
                 Registra arrivo
               </Button>
             )}
+            {canRegister && o.isOpen && o.manual && !o.receipts.length && (
+              <button type="button" onClick={() => setMode("cancel")} className="min-h-11 rounded-xl px-3 text-sm font-semibold text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40">
+                Annulla ordine
+              </button>
+            )}
           </div>
         }
       </div>
@@ -775,6 +823,7 @@ export function OrderCard({
         </div>
       )}
       {mode === "book" && <BookPanel o={o} onCancel={() => setMode("closed")} onDone={(t) => (setMode("closed"), onDone(t))} />}
+      {mode === "cancel" && <CancelOrder o={o} onCancel={() => setMode("closed")} onDone={(t) => (setMode("closed"), onDone(t))} />}
       {mode === "register" && <Register o={o} receivers={receivers} onCancel={() => setMode("closed")} onDone={(t) => (setMode("closed"), onDone(t))} />}
     </Card>
   );
@@ -858,7 +907,7 @@ export function ArrivalsView() {
       return "board";
     }
   });
-  const [who, setWho] = useState<number | null>(null);
+  const [whoPicked, setWho] = useState<number | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
   if (!data) return <Loading error={error} />;
   const canRegister = me.user.role !== "buyer";
@@ -874,6 +923,8 @@ export function ArrivalsView() {
     } catch {}
   };
   const dock = data.dock ?? [];
+  // the filter belongs to the dock it was chosen on: after changing store it must not hide everything (2027-01-02)
+  const who = dock.some((d) => d.code === whoPicked) ? whoPicked : null;
   const mine = (o: Order) => who == null || o.entityCode === who;
   const all = groupArrivals(data.open.filter(mine), data.recent.filter(mine));
   const hit = (o: Order) => {
