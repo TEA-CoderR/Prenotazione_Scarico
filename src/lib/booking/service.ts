@@ -168,7 +168,7 @@ export async function loadSiteContext(db: Db, entityCode: number): Promise<SiteC
   };
 }
 
-async function openingFor(db: Db, ctx: SiteContext, date: string): Promise<OpeningRange[]> {
+async function openingFor(db: Db, ctx: SiteContext, date: string, weekend = false): Promise<OpeningRange[]> {
   const closed = await db
     .select({ id: closure.id })
     .from(closure)
@@ -179,7 +179,26 @@ async function openingFor(db: Db, ctx: SiteContext, date: string): Promise<Openi
     .select({ opens: openingHours.opens, closes: openingHours.closes })
     .from(openingHours)
     .where(and(eq(openingHours.siteId, ctx.siteId), eq(openingHours.weekday, isoWeekday(date))));
+  if (!rows.length && weekend && isoWeekday(date) > 5) {
+    const all = await db
+      .select({ weekday: openingHours.weekday, opens: openingHours.opens, closes: openingHours.closes })
+      .from(openingHours)
+      .where(eq(openingHours.siteId, ctx.siteId));
+    return weekendHours(date, all);
+  }
   return rows.map((r) => ({ opens: r.opens.slice(0, 5), closes: r.closes.slice(0, 5) }));
+}
+
+/**
+ * Saturday and Sunday for the stores only (2027-01-02, special cases: a truck that can only come then): a day without hours
+ * of its own takes those of the first weekday. Holidays stay closed, and the carriers' site keeps to the opening hours.
+ */
+function weekendHours(date: string, hours: { weekday: number; opens: string; closes: string }[]): OpeningRange[] {
+  const wd = isoWeekday(date);
+  if (wd < 6 || hours.some((h) => h.weekday === wd)) return [];
+  const first = Math.min(...hours.map((h) => h.weekday));
+  const like = hours.filter((h) => h.weekday === first).map((h) => ({ opens: h.opens.slice(0, 5), closes: h.closes.slice(0, 5) }));
+  return like.length ? like : [{ opens: "09:00", closes: "18:00" }];
 }
 
 /** Places used on a local date (every live booking of the day, whatever it holds: day, half day or an exact time). */
@@ -257,7 +276,7 @@ export interface CalendarDay {
  * The office's (or a store's) calendar: every date from `from` for `days` days with its window and free places,
  * read in four queries (not one round per date). Same rules as getAvailability with staff = true.
  */
-export async function getCalendar(db: Db, entityCode: number, from: string, days: number, now: Date = new Date()): Promise<CalendarDay[]> {
+export async function getCalendar(db: Db, entityCode: number, from: string, days: number, now: Date = new Date(), opts: { weekend?: boolean } = {}): Promise<CalendarDay[]> {
   const ctx = await loadSiteContext(db, entityCode);
   const n = Math.max(1, Math.min(days, 92));
   const last = addDays(from, n - 1);
@@ -297,7 +316,7 @@ export async function getCalendar(db: Db, entityCode: number, from: string, days
     if (staffDateOk(date, now, ctx) && !closed.has(date) && ctx.dockIds.length) {
       const wd = isoWeekday(date);
       const opening = hours.filter((h) => h.weekday === wd).map((h) => ({ opens: h.opens.slice(0, 5), closes: h.closes.slice(0, 5) }));
-      slots = dayWindows(date, ctx.tz, opening)
+      slots = dayWindows(date, ctx.tz, opening.length || !opts.weekend ? opening : weekendHours(date, hours))
         .filter((w) => w.end.getTime() > now.getTime())
         .map((w) => ({ ...w, capacity: cap, free: Math.max(0, cap - (taken.get(date) ?? 0)) }));
     }
@@ -339,7 +358,7 @@ export interface CreatedBooking {
 export async function createBooking(
   db: Db,
   rawInput: CreateBookingInput,
-  opts: { now?: Date; orderValidator?: OrderValidator; staff?: StaffEntry } = {},
+  opts: { now?: Date; orderValidator?: OrderValidator; staff?: StaffEntry; /** Saturday and Sunday too (the stores) */ weekend?: boolean } = {},
 ): Promise<CreatedBooking> {
   const parsed = (opts.staff ? staffBookingSchema : createBookingSchema).safeParse(rawInput);
   if (!parsed.success) throw new BookingError("VALIDATION", z.prettifyError(parsed.error));
@@ -353,7 +372,7 @@ export async function createBooking(
   if (!dateOk) {
     throw new BookingError("DATE_NOT_BOOKABLE", `${input.date} is outside the booking window`);
   }
-  const opening = await openingFor(db, ctx, input.date);
+  const opening = await openingFor(db, ctx, input.date, opts.weekend);
   if (!opening.length) throw new BookingError("SITE_CLOSED", `Site closed on ${input.date}`);
 
   const wanted = "day" as const;
