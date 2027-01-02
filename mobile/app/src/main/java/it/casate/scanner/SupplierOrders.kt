@@ -26,6 +26,8 @@ data class SItem(
     val newSince: String? = null,
     /** the company's category, «FESTE|CANDELE» ("" = none / not published yet) */
     val cat: String = "",
+    /** false = the office has not written how many pieces a box holds: it counts as 1, and the page says so */
+    val packKnown: Boolean = true,
 )
 data class SMin(val eur: Boolean, val value: Double)
 /** day: 1 Monday … 5 Friday. */
@@ -120,7 +122,7 @@ object SupplierOrders {
             (0 until a.length()).mapNotNull { a.optJSONArray(it) }.map { r ->
                 fun d(i: Int) = r.optDouble(i, 0.0).let { if (it.isNaN()) 0.0 else it }
                 SItem(r.optString(0), r.optString(1), d(2).let { if (it > 0) it else 1.0 }, d(3), r.optInt(4), d(5), d(6), d(7), d(8), if (r.isNull(9)) null else r.optInt(9), d(10), if (r.length() > 11 && !r.isNull(11)) r.optString(11) else null,
-                    if (r.isNull(12)) "" else r.optString(12).intern())
+                    if (r.isNull(12)) "" else r.optString(12).intern(), d(2) > 0)
             }, str(s, "how"), s.optDouble("share", 0.0).let { if (it.isNaN()) 0.0 else it }, ints(s.optJSONArray("group")))
     }
 
@@ -217,10 +219,12 @@ object SupplierOrders {
     fun askBig(i: SItem, before: Int, now: Int): Boolean = now > before && i.price * now >= BIG_LINE && (i.price * before < BIG_LINE || now >= before * 2)
     /** The small text under − n +: the box size, from two boxes on how many pieces they are. */
     fun under(i: SItem, n: Int): String = when {
-        i.pack <= 1 -> if (n == 1) "collo" else "colli"
+        !i.packKnown || i.pack <= 1 -> box(i)
         n > 1 -> "$n × ${num(i.pack)} = ${String.format(java.util.Locale.ITALY, "%,d", (n * i.pack).roundToInt())} pz"
-        else -> Arrivals.packText(i.pack)
+        else -> box(i)
     }
+    /** «6 pz/collo», «1 pz/collo»; «pz/collo?» = nobody has written it, the store checks. */
+    fun box(i: SItem): String = if (i.packKnown) "${num(i.pack)} pz/collo" else "pz/collo?"
 
     /** How long the stock, what is on its way and the suggested boxes last; null = nothing sold in 90 days. */
     fun cover(r: SRow): Double? = r.item.sold90.takeIf { it > 0 }?.let { (r.stock.coerceAtLeast(0.0) + r.item.transit + r.sugg * r.item.pack) / (it / 90) }
@@ -282,8 +286,10 @@ object SupplierOrders {
     /** What is missing to [m] («€616», «3 colli»); null = reached or no minimum. Below it nothing can be sent (RONALDO, 2026-12-30). */
     fun missing(m: SMin?, rows: List<SRow>): String? {
         if (m == null || reached(m, rows)) return null
-        val v = ceil(m.value - total(rows, m.eur) - 1e-9)
-        return if (m.eur) euro(v) else num(v) + if (v == 1.0) " collo" else " colli"
+        // euros: the two numbers on the screen and this one must add up («€174» of «€360» → «€186»)
+        if (m.eur) return euro(maxOf(1, m.value.roundToInt() - total(rows).roundToInt()).toDouble())
+        val v = ceil(m.value - total(rows, false) - 1e-9)
+        return num(v) + if (v == 1.0) " collo" else " colli"
     }
     fun minText(m: SMin): String = if (m.eur) euro(m.value) else num(m.value) + if (m.value == 1.0) " collo" else " colli"
 

@@ -521,7 +521,7 @@ private fun MainActivity.supplierItemView(i: SItem, note: String, noteFg: Int, r
     r.addView(ui.photo(i.ean, i.name, 52), ui.fixed(52, 52))
     val c = ui.col()
     c.addView(ui.text(i.name.ifEmpty { i.ean }, 14f, C.INK, ui.bold).lines(3))
-    c.addView(ui.text(listOf(i.ean, Arrivals.packText(if (i.pack > 1) i.pack else 0.0)).filter { it.isNotEmpty() }.joinToString(" · "), 12f, C.MUTED).lines(2), ui.lp(top = 3))
+    c.addView(ui.text(listOf(i.ean, SupplierOrders.box(i)).joinToString(" · "), 12f, C.MUTED).lines(2), ui.lp(top = 3))
     if (note.isNotEmpty()) c.addView(ui.text(note.replace("consigliato ", "consigliato\u00a0"), 12f, noteFg, if (noteFg == C.MUTED) null else ui.medium).lines(2), ui.lp(top = 1))
     r.addView(c, ui.lp(w = 0, weight = 1f, start = 12))
     if (right != null) {
@@ -802,7 +802,7 @@ internal fun MainActivity.showSupplierState(key: String) {
         l.changes.entries.forEachIndexed { k, (e, x) ->
             if (k > 0) b.addView(hair(78))
             val asked = l.sent.firstOrNull { it.ean == e }
-            val i = p.item(e) ?: SItem(e, asked?.name ?: e, 1.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, null, 0.0)
+            val i = p.item(e) ?: SItem(e, asked?.name ?: e, 1.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, null, 0.0, packKnown = false)
             b.addView(supplierItemView(i, x.second, C.AMBER_INK, "${x.first}" to colli(x.first), "chiesti ${asked?.boxes ?: 0}", C.INK) { showProduct(e) })
         }
         body.addView(b, ui.lp(top = 8))

@@ -142,9 +142,19 @@ class SupplierOrdersTest {
         assertEquals("36 pz/collo", SupplierOrders.under(i, 0))
         assertEquals("36 pz/collo", SupplierOrders.under(i, 1))
         assertEquals("2 × 36 = 72 pz", SupplierOrders.under(i, 2))
-        assertEquals("colli", SupplierOrders.under(i.copy(pack = 1.0), 2))
+        for (n in 0..2) assertEquals("1 pz/collo", SupplierOrders.under(i.copy(pack = 1.0), n))
+        for (n in 0..2) assertEquals("pz/collo?", SupplierOrders.under(i.copy(pack = 1.0, packKnown = false), n))
+        // 0 pieces in what the office publishes = nobody has written the box size
+        val got = SupplierOrders.parsePlans(org.json.JSONObject("""{"suppliers":[{"key":"A","name":"A","day":1,"items":[["1","X",0,2,1,0,0,0,0,null,0],["2","Y",1,2,1,0,0,0,0,null,0]]}]}"""))[0].items
+        assertEquals(listOf(1.0 to false, 1.0 to true), got.map { it.pack to it.packKnown })
         // €1.000: asked when it gets there and when it doubles, not at every +
         assertEquals(listOf(false, true, false, true, false), listOf(1 to 2, 2 to 3, 3 to 4, 3 to 6, 6 to 5).map { (a, b) -> SupplierOrders.askBig(i, a, b) })
+    }
+
+    @Test fun missingAddsUpWithWhatIsOnTheScreen() {
+        val r = SupplierOrders.rows(alfa, emptyMap(), none)[1]
+        fun miss(v: Double) = SupplierOrders.missing(SMin(true, 360.0), listOf(r.copy(item = r.item.copy(price = v), boxes = 1)))
+        assertEquals(listOf("€186", "€187", "€1", null), listOf(173.6, 173.4, 359.8, 360.0).map { miss(it) })
     }
 
     @Test fun theNumbersOfARowStandOut() {
