@@ -25,7 +25,8 @@ import java.util.Locale
  *   sent         where the order is, step by step; it can be changed until the office has ordered
  *   Da contare   the items to count, the same list on every scanner of the store
  *
- * Below the minimum order a list is kept but cannot be sent (2026-12-30). Nothing here says anything about the other stores.
+ * Below the minimum order a list is kept but cannot be sent (2026-12-30). When no order of its own is possible and several
+ * stores together reach the minimum, they order through BMS: each has its own, smaller, minimum (2027-01-02, boards Quota*).
  */
 
 private const val WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
@@ -35,8 +36,13 @@ internal fun MainActivity.supChanges(): LinkedHashMap<String, SChange> = supplie
 /** Pieces counted by the store and not corrected by the office yet: the suggestions go by them. */
 internal fun MainActivity.countedOf(ean: String): Int? = list.report(ean)?.takeIf { it.status == "open" }?.counted
 internal fun MainActivity.supToday(): LocalDate = LocalDate.now(rome)
-internal fun MainActivity.supCards(v: SView): List<SCard> = SupplierOrders.cards(v, supChanges(), ::countedOf, supToday())
-internal fun MainActivity.supCard(key: String): SCard? = suppliers?.let { v -> v.plans.firstOrNull { it.key == key }?.let { SupplierOrders.card(it, v, supChanges(), ::countedOf, supToday()) } }
+internal fun MainActivity.supCards(v: SView): List<SCard> = SupplierOrders.cards(v, supChanges(), ::countedOf, supToday(), api.supplierDirect)
+internal fun MainActivity.supCard(key: String): SCard? = suppliers?.let { v -> v.plans.firstOrNull { it.key == key }?.let { SupplierOrders.card(it, v, supChanges(), ::countedOf, supToday(), api.supplierDirect) } }
+/** «Continua per la diretta» / back to the order through BMS. */
+private fun MainActivity.supWant(p: SPlan, direct: Boolean) {
+    val k = SupplierOrders.directKey(p, supToday())
+    api.supplierDirect = api.supplierDirect.filterTo(HashSet()) { it.substringBefore('|') != p.key }.also { if (direct) it += k }
+}
 
 /** Sends what this scanner changed (lists, «Da contare»), then takes the store's lists. Quiet: the pages say when there is no Wi-Fi. */
 internal fun MainActivity.syncSuppliers(then: ((Throwable?) -> Unit)? = null) {
@@ -145,9 +151,9 @@ private fun MainActivity.supAddAll(c: SCard, l: List<SRow>) {
     supplierSeg = 1
     Lists.scroll.remove(Lists.TAG + "sup:${c.plan.key}:1")
 }
-private fun MainActivity.supAct(key: String, action: String, then: (Throwable?) -> Unit) {
+private fun MainActivity.supAct(key: String, action: String, via: String? = null, then: (Throwable?) -> Unit) {
     val p = supChanges()
-    p[key] = SChange(p[key]?.lines.orEmpty(), action, System.currentTimeMillis())
+    p[key] = SChange(p[key]?.lines.orEmpty(), action, System.currentTimeMillis(), via)
     api.supplierChanges = SupplierOrders.save(p)
     syncSuppliers(then)
 }
@@ -180,7 +186,7 @@ internal fun MainActivity.suppliersPage(): View {
         val secs = SupplierOrders.sections(all, day, today)
         if (secs.none { it.title == "Da ordinare" }) out += PageRow(16) { nothingToday(secs.any { it.title == "Inviati" }) }
         for (s in secs) {
-            out += PageRow(if (out.isEmpty()) 16 else 20) { secTitle(s.title, "${s.cards.size}") }
+            out += PageRow(if (out.isEmpty()) 16 else 20) { if (s.title == "Da ordinare") orderTitle(s) else secTitle(s.title, "${s.cards.size}") }
             for (c in s.cards) out += PageRow(8) { supplierCard(c, day == 0) }
         }
         val age = runCatching { java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(v.date), today) }.getOrDefault(0)
@@ -227,35 +233,97 @@ internal fun MainActivity.pickDay(on: Int) {
 private fun stateColor(s: SState) = when (s) {
     SState.SENT -> C.BLUE_INK
     SState.ORDERED -> C.GREEN_INK
-    SState.WAITING, SState.OFFLINE -> C.AMBER_INK
+    SState.WAITING, SState.OFFLINE, SState.LATER -> C.AMBER_INK
     SState.REFUSED -> C.RED_INK
     else -> C.MUTED
 }
 
+/** «Da ordinare 5» and, on the right, what the two amounts of the cards are. */
+private fun MainActivity.orderTitle(s: SSection): View = ui.row().apply {
+    setPadding(ui.dp(2), 0, ui.dp(2), 0)
+    addView(ui.text(s.title, 18f, C.INK, ui.bold).oneLine(), ui.lp(w = WRAP))
+    addView(ui.text("${s.cards.size}", 14f, C.MUTED, ui.bold), ui.lp(w = 0, weight = 1f, start = 6))
+    if (s.cards.any { it.plan.min != null }) addView(ui.text("in lista / minimo", 13f, C.MUTED).oneLine(), ui.lp(w = WRAP))
+}
+
+/** How the goods come: «Tramite BMS» stands out, it is the exception. */
+private fun MainActivity.supWay(c: SCard, size: Float = 13f, short: Boolean = false): View {
+    val r = ui.row()
+    val amber = c.bms
+    val fg = if (amber) C.AMBER_INK else C.MUTED
+    if (amber) { r.background = ui.bg(C.AMBER_SOFT, 7); r.setPadding(ui.dp(6), ui.dp(2), ui.dp(7), ui.dp(2)) } else r.setPadding(0, ui.dp(2), 0, ui.dp(2))
+    r.addView(ui.icon(if (amber) Icons.BOX else if (c.notNow) Icons.CLOCK else Icons.TRUCK, fg, 15, 2.1f), ui.fixed(15, 15))
+    r.addView(ui.text(if (amber) (if (short) "BMS" else "Tramite BMS") else if (c.notNow) "Sotto il minimo" else if (short) "Diretta" else "Consegna diretta", size, fg, if (amber) ui.bold else null).oneLine(), ui.lp(w = WRAP, start = 5))
+    return r
+}
+
+private fun goalColor(g: SupplierOrders.Goal) = if (g.ok) C.GREEN_INK else if (g.quiet) C.MUTED else C.AMBER_INK
+/** «mancano €62» · «✓ raggiunto» · «consigliati €407» */
+private fun MainActivity.goalNote(g: SupplierOrders.Goal, size: Float): View = ui.row().apply {
+    if (g.ok) addView(ui.icon(Icons.CHECK, C.GREEN_INK, 14, 3f), ui.fixed(14, 14))
+    addView(ui.text(g.note, size, goalColor(g), if (g.quiet && !g.ok) null else ui.bold).oneLine(), ui.lp(w = WRAP, start = if (g.ok) 3 else 0))
+}
+
 private fun MainActivity.supplierCard(c: SCard, withDay: Boolean): View {
     val p = c.plan
-    val sub = when {
-        c.done -> c.state.label
-        !c.toDo -> ""
-        c.inList > 0 -> SupplierOrders.articles(c.inList) + " in lista"
-        else -> if (c.proposed.size == 1) "1 consigliato" else "${c.proposed.size} consigliati"
-    }
-    var right: View? = null
-    if (c.toDo && c.state != SState.NONE && c.state != SState.REFUSED) {
-        val rows = SupplierOrders.shown(c.rows)
-        val t = ui.col()
-        t.gravity = Gravity.END
-        t.addView(ui.text(SupplierOrders.euro(SupplierOrders.total(rows)), 17f, C.INK, ui.bold).oneLine(), ui.lp(w = WRAP))
-        if (!c.done && p.min != null) {
-            val ok = rows.isNotEmpty() && SupplierOrders.reached(p, rows)
-            t.addView(ui.text(if (ok) "minimo ok" else "min " + SupplierOrders.minText(p.min), 13f, if (ok) C.GREEN_INK else C.MUTED).oneLine(), ui.lp(w = WRAP, top = 1))
-        }
-        right = t
-    } else if (!c.done) right = ui.icon(Icons.NEXT, C.MUTED, 20, 2f)
-    return orderRow(p.name, listOf(if (withDay) SupplierOrders.DAYS[p.day - 1] else "", sub).filter { it.isNotEmpty() }.joinToString(" · "),
-        if (c.done) stateColor(c.state) else C.MUTED, right) {
+    val open = {
         leaveFields(); slide = 1; supplierSeg = if (c.inList > 0 && c.proposed.isEmpty()) 1 else 0; supJust.clear()
         openSupplier(p.key)
+    }
+    val day = if (withDay) SupplierOrders.DAYS[p.day - 1] else ""
+    if (c.done || !c.toDo) {
+        val right = if (c.toDo && c.state != SState.NONE && c.state != SState.REFUSED) ui.text(SupplierOrders.euro(SupplierOrders.total(SupplierOrders.shown(c.rows))), 17f, C.INK, ui.bold).oneLine()
+            else if (!c.done) ui.icon(Icons.NEXT, C.MUTED, 20, 2f) else null
+        val said = if (c.until != null) "Rimandato a " + Dock.sayDay(c.until.toString()).lowercase() else if (c.done) c.state.label else ""
+        return orderRow(p.name, listOf(day, said).filter { it.isNotEmpty() }.joinToString(" · "), if (c.done) stateColor(c.state) else C.MUTED, right) { open() }
+    }
+    val g = SupplierOrders.goal(c)
+    val box = ui.col()
+    box.background = ui.bg(if (c.notNow) C.CANVAS else C.CARD, 18, C.LINE)
+    box.setPadding(ui.dp(12), ui.dp(9), ui.dp(12), ui.dp(9))
+    val r = ui.row()
+    r.addView(logo(p.name))
+    val t = ui.col()
+    val a = ui.row()
+    a.addView(ui.text(Orders.name(p.name), 16f, C.INK, ui.bold).oneLine(), ui.lp(w = 0, weight = 1f))
+    a.addView(ui.text(g.now, 16f, if (g.quiet && p.min != null) C.MUTED else C.INK, ui.bold).oneLine(), ui.lp(w = WRAP, start = 6))
+    if (g.min.isNotEmpty()) a.addView(ui.text(" / " + g.min, 14f, C.MUTED).oneLine(), ui.lp(w = WRAP))
+    t.addView(a)
+    val b = ui.row()
+    if (day.isNotEmpty()) b.addView(ui.text(day.take(3) + " ·", 13f, C.MUTED).oneLine(), ui.lp(w = WRAP).apply { marginEnd = ui.dp(5) })
+    b.addView(supWay(c, short = day.isNotEmpty()), ui.lp(w = WRAP))
+    b.addView(View(this), ui.lp(w = 0, h = 1, weight = 1f))
+    b.addView(goalNote(g, 13f), ui.lp(w = WRAP, start = 6))
+    t.addView(b, ui.lp(top = 2))
+    r.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
+    box.addView(r)
+    if (p.min != null && !c.notNow) box.addView(GoalBar(ui, g), ui.lp(h = ui.dp(4), top = 8))
+    box.contentDescription = Orders.name(p.name)
+    return ui.tap(box, 18) { box.haptic(); open() }
+}
+
+/** How much of the minimum is in the list. [bms] = where the order through BMS is enough, on the way to an order of its own. */
+private class GoalBar(private val ui: Ui, private val g: SupplierOrders.Goal, private val bms: Pair<Float, String>? = null, private val end: String = "") : View(ui.ctx()) {
+    private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+    override fun onDraw(c: android.graphics.Canvas) {
+        val h = ui.dpf(if (bms == null) height / resources.displayMetrics.density else 6f)
+        val top = if (bms == null) 0f else ui.dpf(3f)
+        val w = width.toFloat()
+        p.color = C.LINE; c.drawRoundRect(0f, top, w, top + h, h / 2, h / 2, p)
+        if (g.part > 0) { p.color = if (g.ok) C.GREEN_INK else C.BLUE; c.drawRoundRect(0f, top, maxOf(h, w * g.part), top + h, h / 2, h / 2, p) }
+        val (at, name) = bms ?: return
+        val x = w * at
+        p.color = C.GREEN_INK
+        c.drawRect(x - ui.dpf(1f), 0f, x + ui.dpf(1f), top * 2 + h, p)
+        p.textSize = 12 * resources.displayMetrics.scaledDensity
+        val y = height - p.descent()
+        p.textAlign = android.graphics.Paint.Align.RIGHT
+        p.color = C.MUTED; c.drawText(end, w, y, p)
+        val room = w - p.measureText(end) - ui.dpf(10f)
+        p.textAlign = android.graphics.Paint.Align.CENTER
+        val half = p.measureText(name) / 2
+        p.color = C.GREEN_INK; c.drawText(name, x.coerceIn(half, maxOf(half, room - half)), y, p)
     }
 }
 
@@ -283,9 +351,8 @@ internal fun MainActivity.showSupplier(key: String) {
     val top = FrameLayout(this)
     val foot = FrameLayout(this)
     val total = { x: SCard ->
-        val (sub, good) = SupplierOrders.head(p, x.rows)
         top.removeAllViews()
-        top.addView(pageHead(Orders.name(p.name), { supHome() }, logo(p.name, 72, 48), sub, if (good) C.GREEN_INK else C.MUTED))
+        top.addView(pageHead(Orders.name(p.name), { supHome() }, logo(p.name, 72, 48), under = supWay(x, 14f)))
         foot.removeAllViews()
         foot.addView(supplierFoot(x, again))
     }
@@ -485,7 +552,8 @@ private fun MainActivity.supplierFoot(c: SCard, again: () -> Unit): View {
     f.setBackgroundColor(Color.WHITE)
     f.isClickable = true
     f.addView(hair())
-    val miss = if (send.isEmpty()) null else SupplierOrders.missing(p, send)
+    // through BMS it can be sent from the store's share on, also while it goes on for an order of its own
+    val miss = if (send.isEmpty()) null else SupplierOrders.missing(p.goal(false), send)
     val same = send.isNotEmpty() && sentBefore && c.state != SState.REFUSED && !SupplierOrders.changed(c.rows, c.list?.sent.orEmpty())
     // «Consigliati»: one button for everything that is sure; the list is sent from «Lista»
     val bulk = if (supplierSeg == 0 && suppliers?.let { SupplierOrders.ordered(p, it, supToday()) } == false) SupplierOrders.ready(c.rows, supToday()) else emptyList()
@@ -494,9 +562,14 @@ private fun MainActivity.supplierFoot(c: SCard, again: () -> Unit): View {
         bulk.isEmpty() && c.state == SState.NONE -> "Hai detto che non serve niente" to false
         c.rows.isEmpty() -> "Scansiona gli articoli che ti servono" to false
         bulk.isNotEmpty() -> c.proposed.size.minus(bulk.size).let { if (it > 0) "$it da decidere uno per uno" else "" } to false
-        else -> SupplierOrders.foot(p, c.rows)
+        else -> (if (send.isEmpty()) "La lista è vuota" else SupplierOrders.articles(send.size)) to false
     }
-    f.addView(ui.text(txt, 13f, if (warn) C.AMBER_INK else C.MUTED, ui.bold).oneLine(), ui.lp(top = 10).apply { marginStart = ui.dp(16); marginEnd = ui.dp(16) })
+    val calm = bulk.isEmpty() && (same || c.state == SState.NONE) || c.rows.isEmpty()
+    if (!calm && p.min != null) {
+        f.addView(goalLine(c), ui.lp(top = 10).apply { marginStart = ui.dp(16); marginEnd = ui.dp(16) })
+        if (bulk.isNotEmpty() && txt.isNotEmpty()) f.addView(ui.text(txt, 12f, C.MUTED).oneLine(), ui.lp(top = 5).apply { marginStart = ui.dp(16); marginEnd = ui.dp(16) })
+    }
+    else f.addView(ui.text(txt, 13f, if (warn) C.AMBER_INK else C.MUTED, ui.bold).oneLine(), ui.lp(top = 10).apply { marginStart = ui.dp(16); marginEnd = ui.dp(16) })
     val r = ui.row()
     r.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(10))
     val scan = FrameLayout(this)
@@ -518,6 +591,22 @@ private fun MainActivity.supplierFoot(c: SCard, again: () -> Unit): View {
     return f
 }
 
+/** «In lista €345 · minimo BMS €407 … mancano €62» over the bar. */
+private fun MainActivity.goalLine(c: SCard): View {
+    val p = c.plan
+    val g = SupplierOrders.goal(c)
+    val v = ui.col()
+    val r = ui.row()
+    r.addView(ui.text("In lista ", 14f, C.INK).oneLine(), ui.lp(w = WRAP))
+    r.addView(ui.text(g.now, 16f, C.INK, ui.bold).oneLine(), ui.lp(w = WRAP))
+    r.addView(ui.text(" · minimo " + (if (c.bms) "BMS " else if (p.bms) "diretta " else "") + g.min, 14f, C.MUTED).oneLine(), ui.lp(w = 0, weight = 1f))
+    r.addView(goalNote(g, 14f), ui.lp(w = WRAP, start = 6))
+    v.addView(r)
+    val part = if (p.bms && c.direct) (p.share / p.min!!.value).toFloat() to "BMS " + SupplierOrders.minText(p.goal(false)!!) else null
+    v.addView(GoalBar(ui, g, part, if (part != null) "diretta " + SupplierOrders.minText(p.min!!) else ""), ui.lp(h = ui.dp(if (part == null) 6 else 30), top = if (part == null) 7 else 4))
+    return v
+}
+
 private fun MainActivity.threeNumbers(cells: List<Pair<String, String>>): View {
     val r = ui.row()
     for ((a, b) in cells) {
@@ -535,29 +624,98 @@ private fun MainActivity.numbersOf(l: List<Pair<SItem?, Int>>): View {
     return threeNumbers(listOf("${l.count { it.second > 0 }}" to if (l.count { it.second > 0 } == 1) "articolo" else "articoli", "$b" to colli(b), SupplierOrders.euro(l.sumOf { (it.first?.price ?: 0.0) * it.second }) to "valore"))
 }
 
+/** «€407 · Tramite BMS · Insieme ad altri negozi»: one of the two ways to order, to choose from. */
+private fun MainActivity.wayRow(amount: String, title: String, sub: String, on: Boolean, onTap: () -> Unit): View {
+    val r = ui.row()
+    r.background = if (on) ui.bg(0xFFF3F6FF.toInt(), 16, C.BLUE, 2) else ui.bg(C.CARD, 16, C.LINE)
+    r.setPadding(ui.dp(14), ui.dp(13), ui.dp(14), ui.dp(13))
+    r.addView(ui.text(amount, 20f, C.INK, ui.bold).oneLine().apply { minWidth = ui.dp(84) }, ui.lp(w = WRAP))
+    val t = ui.col()
+    t.addView(ui.text(title, 16f, C.INK, ui.bold).oneLine())
+    t.addView(ui.text(sub, 14f, C.MUTED).oneLine(), ui.lp(top = 1))
+    r.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
+    r.contentDescription = "$amount, $title"
+    r.isSelected = on
+    return ui.tap(r, 16) { r.haptic(); onTap() }
+}
+
+private fun MainActivity.supGo(key: String, seg: Int) {
+    supplierSeg = seg
+    supJust.clear()
+    val page = "sup:$key:$seg"
+    Lists.query.remove(page); Lists.scroll.remove(Lists.TAG + page)
+    showSupplier(key)
+}
+
 /** Why «Invia» does nothing yet. The list stays as it is. */
 private fun MainActivity.belowMinimum(c: SCard, miss: String) {
     val p = c.plan
     val more = c.proposed
-    val s = Sheet(ui, "Mancano $miss al minimo")
-    s.body.addView(ui.text("Il minimo di ${Orders.name(p.name)} è ${SupplierOrders.minText(p.min!!)}: sotto non si può inviare.", 16f, C.INK))
-    s.body.addView(if (more.isEmpty()) ui.text("La lista resta salvata.", 15f, C.MUTED)
-        else ui.text("Ci sono ancora ${SupplierOrders.articles(more.size)} tra i consigliati, in tutto ${SupplierOrders.euro(SupplierOrders.total(more))}.", 15f, C.AMBER_INK, ui.medium), ui.lp(top = 8))
+    val name = Orders.name(p.name)
+    val s = Sheet(ui, if (p.bms) "Mancano $miss per inviare" else "Mancano $miss al minimo")
+    if (p.bms) {
+        s.body.addView(ui.text("Da solo il tuo negozio non arriva ai ${SupplierOrders.minText(p.min!!)} di $name. Si ordina insieme ad altri negozi, tramite BMS.", 16f, C.INK))
+        var direct = c.direct
+        val two = ui.col()
+        fun paint() {
+            two.removeAllViews()
+            two.addView(wayRow(SupplierOrders.minText(p.goal(false)!!), "Tramite BMS", "Insieme ad altri negozi", !direct) { direct = false; supWant(p, false); paint() })
+            two.addView(wayRow(SupplierOrders.minText(p.min), "Consegna diretta", "Ordine solo tuo", direct) { direct = true; supWant(p, true); paint() }, ui.lp(top = 8))
+        }
+        paint()
+        s.body.addView(two, ui.lp(top = 14))
+        s.onCancel = { if (direct != c.direct) showSupplier(p.key) }
+    } else {
+        s.body.addView(ui.text("Il minimo di $name è ${SupplierOrders.minText(p.min!!)}: sotto non si può inviare.", 16f, C.INK))
+        s.body.addView(if (more.isEmpty()) ui.text("La lista resta salvata.", 15f, C.MUTED)
+            else ui.text("Ci sono ancora ${SupplierOrders.articles(more.size)} tra i consigliati, in tutto ${SupplierOrders.euro(SupplierOrders.total(more))}.", 15f, C.AMBER_INK, ui.medium), ui.lp(top = 8))
+    }
     // first what is suggested; with nothing left, what sells most
     s.buttons(if (more.isEmpty()) "Aggiungi articoli" else "Guarda i consigliati", C.BLUE, cancel = "Chiudi") {
         s.close()
-        supplierSeg = if (more.isEmpty()) 2 else 0
-        supJust.clear()
-        val page = "sup:${p.key}:$supplierSeg"
-        Lists.query.remove(page); Lists.scroll.remove(Lists.TAG + page)
-        showSupplier(p.key)
+        supGo(p.key, if (more.isEmpty()) 2 else 0)
     }
     s.show()
 }
 
+/** Enough for BMS, not for an order of its own: the store chooses, now or after adding more (RONALDO, 2027-01-02). */
+private fun MainActivity.chooseWay(c: SCard, send: List<SRow>) {
+    val p = c.plan
+    val eur = p.min!!.eur
+    val now = SupplierOrders.total(send, eur).let { if (eur) SupplierOrders.euro(it) else "${it.toInt()} ${colli(it.toInt())}" }
+    val s = Sheet(ui, "Come vuoi ordinare?")
+    s.body.addView(ui.text("Hai in lista $now: bastano per ordinare tramite BMS. Per la consegna diretta mancano ${SupplierOrders.missing(p.min, send)}.", 16f, C.INK))
+    var direct = false
+    val two = ui.col()
+    fun paint() {
+        two.removeAllViews()
+        two.addView(wayRow(SupplierOrders.minText(p.goal(false)!!), "Invia tramite BMS", "Insieme ad altri negozi", !direct) { direct = false; paint() })
+        two.addView(wayRow(SupplierOrders.minText(p.min), "Continua per la diretta", "Ordine solo tuo", direct) { direct = true; paint() }, ui.lp(top = 8))
+        s.foot.removeAllViews()
+        s.buttons(if (direct) "Continua la lista" else "Invia", C.BLUE, if (direct) null else Icons.SEND) {
+            s.close()
+            supWant(p, direct)
+            if (direct) supGo(p.key, if (c.proposed.isEmpty()) 1 else 0) else supSend(c, "bms")
+        }
+    }
+    paint()
+    s.body.addView(two, ui.lp(top = 14))
+    s.show()
+}
+
+private fun MainActivity.supSend(c: SCard, via: String) {
+    val wait = ui.busy("Invio…")
+    supAct(c.plan.key, "send", via) { e ->
+        wait.close()
+        if (e == null) { buzz(60); supWant(c.plan, false) } else if (e is ApiError) ui.notice("Non inviato", orderFail(e))
+        slide = 1; openSupplier(c.plan.key)
+    }
+}
+
 internal fun MainActivity.confirmSupplier(c: SCard) {
     val send = SupplierOrders.toSend(c.rows)
-    SupplierOrders.missing(c.plan, send)?.let { return belowMinimum(c, it) }
+    SupplierOrders.missing(c.plan.goal(false), send)?.let { return belowMinimum(c, it) }
+    if (!SupplierOrders.reached(c.plan.min, send)) return chooseWay(c, send)
     val left = c.proposed.size
     val again = (c.list?.sentAt ?: 0) > 0 && c.list?.status in setOf("sent", "waiting")
     val s = Sheet(ui, if (again) "Inviare le modifiche?" else "Inviare all'ufficio acquisti?")
@@ -565,13 +723,9 @@ internal fun MainActivity.confirmSupplier(c: SCard) {
     box.addView(numbersOf(send.map { it.item to it.boxes }))
     s.body.addView(box)
     fun say(t: String, fg: Int) = s.body.addView(ui.text(t, 15f, fg, ui.medium), ui.lp(top = 8))
-    if (c.plan.min != null) say("Minimo raggiunto", C.GREEN_INK)
+    if (c.plan.min != null) say("Minimo raggiunto: consegna diretta", C.GREEN_INK)
     if (left > 0) say(if (left == 1) "1 consigliato non è in lista." else "$left consigliati non sono in lista.", C.MUTED)
-    s.buttons("Invia", C.BLUE, Icons.SEND) {
-        s.close()
-        val wait = ui.busy("Invio…")
-        supAct(c.plan.key, "send") { e -> wait.close(); if (e == null) buzz(60) else if (e is ApiError) { ui.notice("Non inviato", orderFail(e)) }; slide = 1; openSupplier(c.plan.key) }
-    }
+    s.buttons("Invia", C.BLUE, Icons.SEND) { s.close(); supSend(c, "direct") }
     s.show()
 }
 
@@ -628,6 +782,7 @@ internal fun MainActivity.showSupplierState(key: String) {
     val said = when (st) {
         SState.OFFLINE -> "La lista è salvata, non la perdi"
         SState.WAITING -> "L'ufficio ordina appena si può"
+        SState.LATER -> "A " + Dock.sayDay(c.until.toString()).lowercase()
         SState.REFUSED -> l?.why.orEmpty()
         SState.ORDERED -> whenSaid(l?.officeAt ?: 0)
         else -> whenSaid(l?.sentAt ?: 0)
@@ -662,9 +817,20 @@ internal fun MainActivity.showSupplierState(key: String) {
             steps += Step("Inviato all'ufficio", "Appena torna la rete, da solo", false, true)
         } else steps += Step("Inviato all'ufficio", whenSaid(l?.sentAt ?: 0) + (l?.sentBy?.takeIf { it.isNotEmpty() && it != api.deviceName }?.let { " · $it" } ?: ""), true, false)
         if (st == SState.WAITING) steps += Step("In attesa del minimo", l?.missing?.takeIf { it.isNotEmpty() }?.let { "Mancano $it" } ?: "", false, true)
-        steps += if (st == SState.ORDERED) Step("Ordine fatto", whenSaid(l!!.officeAt), true, false) else Step("L'ufficio fa l'ordine", "", false, st == SState.SENT)
+        val together = l?.via == "bms" && (st == SState.SENT || st == SState.LATER)
+        if (st == SState.LATER) steps += Step("Rimandato a " + Dock.sayDay(c.until.toString()).lowercase(),
+            p.min?.let { "Insieme non si arriva ai ${SupplierOrders.minText(it)}. " }.orEmpty() + "La lista resta salvata, puoi ancora cambiarla.", false, true)
+        else if (together) {
+            val n = suppliers?.groupSent?.get(key).orEmpty().count { it in p.group }
+            val all = p.group.isNotEmpty() && n >= p.group.size
+            steps += Step("Aspettiamo gli altri negozi", if (all) "Hanno inviato tutti" else if (p.group.isEmpty() || n == 0) "" else (if (n == 1) "Ha inviato 1 negozio" else "Hanno inviato $n negozi") + " su ${p.group.size}", all, !all)
+            steps += Step("Ordinato al fornitore", "", false, all)
+        }
+        if (st == SState.LATER) steps += Step("Ordinato al fornitore", "", false, false)
+        if (together) steps += Step("La merce arriva da BMS", "", false, false)
+        else steps += if (st == SState.ORDERED) Step("Ordine fatto", whenSaid(l!!.officeAt), true, false) else Step("L'ufficio fa l'ordine", "", false, st == SState.SENT)
         if (bms) steps += Step("Arriva dal BMS", "Lo ricevi in «Trasferimenti»", false, true)
-        else if (st != SState.OFFLINE) {
+        else if (st != SState.OFFLINE && !together) {
             val booked = order != null && arrivals?.let { Orders.isBooked(order, it.today) } == true
             steps += Step("Prenota scarico", if (booked) "Prenotato per " + Dock.sayDay(order!!.booking!!.date).lowercase() else "", booked, st == SState.ORDERED && !booked)
             steps += Step("Merce arrivata", "", false, booked)
@@ -675,7 +841,7 @@ internal fun MainActivity.showSupplierState(key: String) {
     val left = c.rows.count { !it.inList }
     val sentNow = l?.sent.orEmpty()
     if (st == SState.REFUSED) body.addView(goCard("La tua lista resta salvata", "${SupplierOrders.articles(c.inList)} · la rimandi quando vuoi", edit), ui.lp(top = 16))
-    else if ((st == SState.SENT || st == SState.WAITING) && SupplierOrders.changed(c.rows, sentNow)) body.addView(goCard("Modifiche non inviate", "L'ufficio vede ancora la lista di prima", edit), ui.lp(top = 16))
+    else if ((st == SState.SENT || st == SState.WAITING || st == SState.LATER) && SupplierOrders.changed(c.rows, sentNow)) body.addView(goCard("Modifiche non inviate", "L'ufficio vede ancora la lista di prima", edit), ui.lp(top = 16))
     else if (st != SState.ORDERED && left > 0) body.addView(goCard(if (left == 1) "1 articolo fuori dalla lista" else "$left articoli fuori dalla lista", "Puoi ancora aggiungerli", edit), ui.lp(top = 16))
 
     val root = ui.col()
@@ -806,14 +972,13 @@ internal fun MainActivity.supInfo(r: SRow): StoreInfo {
         lastSaleDays = c.lastSaleDays ?: i.lastDays, suspect = i.stock < 0 || SupplierOrders.still(i))
 }
 
-/** «La Briantina €673 · minimo ok» with the boxes on the card counted in. */
+/** «La Briantina €345 / €407 · mancano €62» with the boxes on the card counted in. */
 internal fun MainActivity.supTotalLine(key: String, ean: String, boxes: Int): String {
     val c = supCard(key) ?: return ""
-    val m = c.plan.min
     val mine = c.plan.item(ean) ?: return ""
-    fun sum(eur: Boolean) = c.rows.filter { it.item.ean != ean && it.inList }.let { SupplierOrders.total(it, eur) } + boxes * (if (eur) mine.price else 1.0)
-    val v = if (m != null && !m.eur) sum(false).toInt().let { "$it ${colli(it)}" } else SupplierOrders.euro(sum(true))
-    return Orders.name(c.plan.name) + " " + v + (if (m == null) "" else if (sum(m.eur) >= m.value - 0.005) " · minimo ok" else " · minimo ${SupplierOrders.minText(m)}")
+    val rows = c.rows.filter { it.item.ean != ean && it.inList } + if (boxes > 0) listOf(SRow(mine, boxes, 0, SLine(ean, mine.name, boxes, true), null)) else emptyList()
+    val g = SupplierOrders.goal(c.copy(rows = rows))
+    return Orders.name(c.plan.name) + " " + g.now + if (c.goal == null) "" else " / ${g.min} · ${g.note}"
 }
 
 /** What was decided on the card goes in the supplier's list. Returns what to say. */

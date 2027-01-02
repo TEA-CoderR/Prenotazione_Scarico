@@ -318,6 +318,10 @@ class Api(private val ctx: Context) {
     var supplierChanges: String
         get() = prefs.getString(scoped("sup_pending"), "") ?: ""
         set(v) = prefs.edit().putString(scoped("sup_pending"), v).apply()
+    /** Suppliers of an order through BMS that this scanner goes on collecting for an order of the store's own (SupplierOrders.directKey). */
+    var supplierDirect: Set<String>
+        get() = prefs.getStringSet(scoped("sup_direct"), null)?.toSet() ?: emptySet()
+        set(v) = prefs.edit().putStringSet(scoped("sup_direct"), v).apply()
     /** The barcodes of «Da contare» as the server had them last. */
     var countBase: List<String>
         get() = (prefs.getString(scoped("count_base"), "") ?: "").split(',').filter { it.isNotEmpty() }

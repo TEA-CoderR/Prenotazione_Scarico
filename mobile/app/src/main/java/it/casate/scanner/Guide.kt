@@ -152,7 +152,14 @@ object Guide {
         "L'angolo blu «NOVITÀ»: il tuo negozio non l'ha mai avuto. Tocca la foto per vederla grande.",
         "«Da chiedere»: i grossisti li hanno, noi non ancora. Tocca «Chiedi» e l'ufficio ti risponde."))
 
+    // 2027-01-02 (test app only): the minimum of each supplier, ordering together through BMS
+    private val TOGETHER = Page("guide_sup_bms", "Il minimo e gli ordini tramite BMS", listOf(
+        "Ogni fornitore: quanto hai in lista / il minimo, e quanto manca. Con «raggiunto» puoi inviare.",
+        "«Tramite BMS»: da solo il tuo negozio non arriva al minimo, si ordina insieme ad altri negozi. Il tuo minimo è più basso.",
+        "Arrivato lì, «Invia» ti chiede: subito tramite BMS, o continui per la consegna diretta."))
+
     val RELEASES = listOf(
+        Release("2027-01-02-bms", "Ordinare insieme, tramite BMS", listOf(TOGETHER), orders = true),
         Release("2027-01-02-cerca", "Cerca cosa ordinare", listOf(RESULTS, BOOK_WEEK), orders = true),
         Release("2027-01-02-settimana", "La settimana", listOf(BOOK_WEEK, WEEK), orders = true),
         Release("2027-01-01-consigliati", "Consigliati e lista", listOf(SUGGESTED), orders = true),

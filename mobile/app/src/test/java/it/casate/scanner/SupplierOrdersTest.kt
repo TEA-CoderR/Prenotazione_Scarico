@@ -38,17 +38,18 @@ class SupplierOrdersTest {
         // nothing is in the list until the store puts it there; the amount says what is suggested
         val r = SupplierOrders.rows(alfa, emptyMap(), none)
         assertEquals(listOf(false, false, false), r.map { it.inList })
-        assertEquals("Consigliati €124 · min €650" to false, SupplierOrders.head(alfa, r))
-        assertEquals("In lista €80 · minimo €650" to false, SupplierOrders.head(alfa, SupplierOrders.rows(alfa, put, none)))
+        fun goal(p: SPlan, l: List<SRow>) = SupplierOrders.goal(SCard(p, SState.DRAFT, null, l)).let { listOf(it.now, it.min, it.note, it.ok) }
+        assertEquals(listOf("€0", "€650", "consigliati €124", false), goal(alfa, r))
+        assertEquals(listOf("€80", "€650", "mancano €570", false), goal(alfa, SupplierOrders.rows(alfa, put, none)))
         val r2 = SupplierOrders.rows(alfa, mapOf("2" to SLine("2", "SCATOLA", 40, true), "4" to SLine("4", "SECCHIO", 1, true)), none)
-        assertEquals("In lista €815 · minimo ok" to true, SupplierOrders.head(alfa, r2))
+        assertEquals(listOf("€815", "€650", "raggiunto", true), goal(alfa, r2))
         // below the minimum nothing can be sent (2026-12-30)
-        assertEquals("€570", SupplierOrders.missing(alfa, SupplierOrders.toSend(SupplierOrders.rows(alfa, put, none))))
-        assertEquals(null, SupplierOrders.missing(alfa, SupplierOrders.toSend(r2)))
-        assertEquals("8 colli", SupplierOrders.missing(v.plans[1], SupplierOrders.rows(v.plans[1], emptyMap(), none)))
-        assertEquals(null, SupplierOrders.missing(alfa.copy(min = null), r))
-        assertEquals("Consigliati 2 colli · min 10 colli", SupplierOrders.head(v.plans[1], SupplierOrders.rows(v.plans[1], emptyMap(), none)).first)
-        assertEquals("In lista €0", SupplierOrders.head(v.plans[2], emptyList()).first)
+        assertEquals("€570", SupplierOrders.missing(alfa.min, SupplierOrders.toSend(SupplierOrders.rows(alfa, put, none))))
+        assertEquals(null, SupplierOrders.missing(alfa.min, SupplierOrders.toSend(r2)))
+        assertEquals("8 colli", SupplierOrders.missing(v.plans[1].min, SupplierOrders.rows(v.plans[1], emptyMap(), none)))
+        assertEquals(null, SupplierOrders.missing(null, r))
+        assertEquals(listOf("0", "10 colli", "consigliati 2", false), goal(v.plans[1], SupplierOrders.rows(v.plans[1], emptyMap(), none)))
+        assertEquals(listOf("€0", "", "senza minimo", false), goal(v.plans[2], emptyList()))
     }
 
     @Test fun oneTapAddsOnlyWhatIsSure() {
@@ -96,10 +97,6 @@ class SupplierOrdersTest {
         val r2 = SupplierOrders.rows(alfa, mapOf("1" to on), none)
         assertNull(SupplierOrders.set(r2[0], 0))
         assertEquals(1, SupplierOrders.step(SupplierOrders.row(alfa, "4", emptyMap(), none)!!, 0, 1))      // not suggested: one box
-        assertEquals("La lista è vuota" to false, SupplierOrders.foot(alfa, r))
-        val one = SupplierOrders.rows(alfa, put, none)
-        assertEquals("1 articolo · mancano €570 al minimo" to true, SupplierOrders.foot(alfa, one))
-        assertEquals("1 articolo" to false, SupplierOrders.foot(alfa.copy(min = null), one))
         // taken out with an older version of the app: suggested again
         val old = SupplierOrders.rows(alfa, mapOf("2" to SLine("2", "SCATOLA", 0, false)), none).first { it.item.ean == "2" }
         assertEquals(Triple(true, false, 4), Triple(old.proposed, old.inList, old.boxes))
@@ -218,5 +215,53 @@ class SupplierOrdersTest {
         assertEquals(listOf("2"), CountSync.removed(listOf("1", "2"), listOf("1", "3")))
         // while asking: 4 was added and 1 counted here
         assertEquals(listOf("2", "4"), CountSync.merge(listOf(i("1"), i("2")), listOf("1", "3"), listOf(i("3"), i("4"))).map { it.ean })
+    }
+
+    // ---- ordering together through BMS (2027-01-02)
+    private val together = SupplierOrders.parsePlans(JSONObject(json.replace(""""day":2,"min":{"unit":"eur","value":650}""", """"day":2,"how":"bms","share":100,"group":[2,3],"min":{"unit":"eur","value":650}""")).getJSONObject("plan"))[0]
+
+    @Test fun theShareIsTheMinimumUnlessTheStoreWantsItsOwnOrder() {
+        assertEquals("", alfa.how); assertFalse(alfa.bms)
+        assertEquals(Triple(true, 100.0, listOf(2, 3)), Triple(together.bms, together.goal(false)!!.value, together.group))
+        assertEquals(650.0, together.goal(true)!!.value, 0.0)
+        assertEquals(650.0, together.copy(share = 900.0).goal(false)!!.value, 0.0)          // never more than an order of its own
+        val x = v.copy(plans = listOf(together))
+        fun c(day: LocalDate, d: Set<String>) = SupplierOrders.card(together, x, emptyMap(), none, day, d)
+        val key = SupplierOrders.directKey(together, tue)
+        assertEquals("ALFA|2026-12-29", key)
+        assertEquals(true to false, c(tue, emptySet()).bms to c(tue, setOf(key)).bms)
+        assertTrue(c(tue.plusDays(1), setOf(key)).bms)                                       // next week it starts again
+        val rows = SupplierOrders.rows(together, mapOf("2" to SLine("2", "SCATOLA", 6, true)), none)
+        assertEquals("raggiunto", SupplierOrders.goal(SCard(together, SState.DRAFT, null, rows)).note)
+        assertEquals("mancano €530", SupplierOrders.goal(SCard(together, SState.DRAFT, null, rows, direct = true)).note)
+    }
+
+    @Test fun notEnoughThisWeekStaysApart() {
+        val w = v.copy(plans = listOf(alfa.copy(how = "wait"), v.plans[2].copy(items = alfa.items)))
+        val all = SupplierOrders.cards(w, emptyMap(), none, tue)
+        assertEquals(listOf("Da ordinare", "Non questa settimana"), SupplierOrders.sections(all, 2, tue).map { it.title })
+        assertEquals(1, SupplierOrders.toDo(all, tue))
+        // it reaches the minimum after all: to send like any other
+        val big = SupplierOrders.card(w.plans[0], w, mapOf("ALFA" to SChange(mapOf("2" to SLine("2", "SCATOLA", 40, true)))), none, tue)
+        assertFalse(big.notNow)
+    }
+
+    @Test fun whatTheOfficeDidNotOrderMovesToNextWeek() {
+        val l = sent("sent", "2026-12-28T15:00:00.000Z").lists[0].copy(via = "bms")
+        fun on(d: String, x: SList = l) = SupplierOrders.movedTo(together, x, LocalDate.parse(d))?.toString()
+        assertNull(on("2026-12-28")); assertNull(on("2026-12-29"))                          // the order day itself: the office may still make it up
+        assertEquals("2027-01-05", on("2026-12-30"))
+        assertNull(on("2027-01-05"))
+        assertEquals("2027-01-12", on("2027-01-06"))
+        assertNull(on("2026-12-30", l.copy(status = "ordered"))); assertNull(on("2026-12-30", l.copy(via = "direct"))); assertNull(on("2026-12-30", l.copy(status = "waiting")))
+        assertNull(on("2027-01-04", l.copy(sentAt = java.time.Instant.parse("2026-12-30T09:00:00Z").toEpochMilli())))     // sent after the day: next week's from the start
+    }
+
+    @Test fun theWayIsSentAndKeptWithoutWiFi() {
+        val c = SChange(mapOf("2" to SLine("2", "SCATOLA", 6, true)), "send", 9, "bms")
+        assertEquals("bms", SupplierOrders.changeJson("ALFA", c).getString("via"))
+        assertEquals("bms", SupplierOrders.load(SupplierOrders.save(mapOf("ALFA" to c)))["ALFA"]!!.via)
+        assertNull(SupplierOrders.put(c, null, "2", 10).via)
+        assertEquals(listOf(null, "bms"), SupplierOrders.calls(c.copy(lines = (1..500).associate { "$it" to SLine("$it", "", 1, true) })).map { it.via })
     }
 }

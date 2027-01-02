@@ -378,10 +378,12 @@ def sup_plan():
     few = items(3, [("SPUGNA ABRASIVA 3 PZ", 24, 16.8, 2, 50, 1.9, 3, 0, 1, 170), ("GUANTI LATTICE M", 12, 10.8, 1, 16, 0.6, 5, 0, 2, 52)])
     none = items(4, [("ZERBINO COCCO 40X70", 5, 27.5, 0, 4, 0.1, 6, 0, 8, 7)])
     eur = lambda v: {"unit": "eur", "value": v}
+    # «sh…»: ordered together with other stores through BMS, this store has its own minimum
+    bms = {"how": "bms", "share": 405, "group": [1, 2, 3, 5]} if SUP_STATE[0].startswith("sh") else {"how": "direct"}
     return {"date": day(0), "suppliers": [
-        {"key": "LABRIANTINA", "name": "LA BRIANTINA", "day": SUPD, "min": eur(650), "items": main},
+        {"key": "LABRIANTINA", "name": "LA BRIANTINA", "day": SUPD, "min": eur(650), "items": main, **bms},
         {"key": "MORANDO", "name": "MORANDO", "day": SUPD, "min": {"unit": "colli", "value": 12}, "items": pet},
-        {"key": "GICOS", "name": "GICOS IMPORT EXPORT", "day": SUPD, "min": eur(400), "items": few},
+        {"key": "GICOS", "name": "GICOS IMPORT EXPORT", "day": SUPD, "min": eur(400), "items": few, "how": "wait"},
         {"key": "HARMONY", "name": "HARMONY", "day": SUPD, "min": None, "items": items(5, [("COLLA STICK 20 G", 24, 14.4, 2, 40, 1.4, 1, 0, 1, 120)])},
         {"key": "COLOMBO", "name": "COLOMBO", "day": SUPD, "min": eur(300), "items": none},
         {"key": "MELICONI", "name": "MELICONI", "day": SUPD % 5 + 1, "min": eur(500), "items": items(6, [("SCOPA INTERNI", 12, 30.0, 2, 26, 0.8, 1, 0, 2, 70)])},
@@ -400,7 +402,7 @@ def sup_view(q):
                 "sentAt": iso(NOW - timedelta(hours=2)) if status != "draft" else None, "sentBy": "TC22 S.FILIPPO" if status != "draft" else None,
                 "office": office, "officeAt": iso(NOW - timedelta(minutes=40)) if office else None, "updatedAt": iso(NOW)}
     hs = [sup_line("8001005000000", "COLLA STICK 20 G", 2)]
-    v = {"planAt": day(0) + ("T06" if SUP_STATE[0] == "prop-yes" else "T05") + ":00:00.000Z", "lists": [l(7, "HARMONY", "sent", hs, hs)],
+    v = {"planAt": day(0) + {"prop-yes": "T06"}.get(SUP_STATE[0], "T07" if SUP_STATE[0].startswith("sh") else "T05") + ":00:00.000Z", "lists": [l(7, "HARMONY", "sent", hs, hs)],
          "toCount": [{"ean": "8001001000005", "name": "TOVAGLIA TNT ROSSA 100X100 25 PZ CONFEZIONE GRANDE", "by": "TC22", "at": iso(NOW - timedelta(hours=3))},
                      {"ean": "8001001000001", "name": "TOVAGLIOLI 33X33 BIANCHI 50 PZ", "by": "TC22", "at": iso(NOW - timedelta(hours=4))}]}
     # find=… of the page: what became of the list of LA BRIANTINA
@@ -412,6 +414,14 @@ def sup_view(q):
         v["lists"].append(l(8, "LABRIANTINA", "draft", ln))
     elif st == "full":   # over the minimum order
         v["lists"].append(l(8, "LABRIANTINA", "draft", [dict(x, boxes=10) for x in ln]))
+    elif st == "sh-ok":    # over the share, below the minimum of an order of its own
+        v["lists"].append(l(8, "LABRIANTINA", "draft", [dict(x, boxes=5) for x in ln] + [sup_line("8001001000007", "PALLONCINI ASSORTITI 20 PZ", 2)]))
+    elif st in ("sh", "sh-low"):
+        v["lists"].append(l(8, "LABRIANTINA", "draft", ln if st == "sh-low" else []))
+    elif st in ("sh-sent", "sh-later"):
+        x = l(8, "LABRIANTINA", "sent", [dict(y, boxes=5) for y in ln], [dict(y, boxes=5) for y in ln])
+        v["lists"].append(dict(x, via="bms", sentAt=iso(NOW - timedelta(days=8 if st == "sh-later" else 0, hours=2))))
+        v["groupSent"] = {"LABRIANTINA": [2, 3, 5]}
     elif st and not st.startswith("prop"):
         office = {"ordered": {"by": "Ufficio", "lines": {"8001001000002": {"boxes": 3, "note": "Solo 3 disponibili"}}}, "bms": {"by": "Ufficio", "via": "bms"},
                   "waiting": {"by": "Ufficio", "missing": "€180"}, "refused": {"by": "Ufficio", "reason": "Il fornitore è chiuso fino al 7 gennaio"}}.get(st)
@@ -423,8 +433,11 @@ def sup_view(q):
             v["lists"].append(x := l(9, sup, "draft"))
         x["lines"] = [y for y in x["lines"] if y["ean"] not in o["lines"]] + [sup_line(y["ean"], y["name"], y["boxes"], y["ok"], y.get("reason")) for y in o["lines"].values() if not y.get("remove")]
         if o["action"]:
-            x.update({"status": "sent" if o["action"] == "send" else "none", "sentAt": iso(NOW), "sentBy": "TC22 S.FILIPPO",
+            x.update({"status": "sent" if o["action"] == "send" else "none", "via": o.get("via"), "sentAt": iso(NOW), "sentBy": "TC22 S.FILIPPO",
                       "sent": o["sent"] if o["action"] == "send" else []})
+    for x in v["lists"]:
+        if x.get("via") == "bms":
+            v.setdefault("groupSent", {}).setdefault(x["supplier"], [3])
     v["toCount"] = [y for y in v["toCount"] + SUP_COUNT[0] if y["ean"] not in SUP_COUNT[1]]
     if q.get("have", [""])[0] != v["planAt"]:
         v["plan"] = sup_plan()
@@ -601,6 +614,7 @@ class H(BaseHTTPRequestHandler):
                         o["lines"][x["ean"]] = x
                     if b.get("action"):
                         o["action"] = b["action"]
+                        o["via"] = b.get("via")
                         x = next((y for y in sup_view({})["lists"] if y["supplier"] == b["supplier"]), {"lines": []})
                         o["sent"] = [dict(y) for y in x["lines"] if y["ok"] and y["boxes"] > 0]
                 q = {"have": [b.get("have", "")]}
