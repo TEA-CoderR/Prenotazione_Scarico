@@ -143,10 +143,17 @@ object Guide {
     // 2027-01-02 (test app only): the same week where the store books
     private val BOOK_WEEK = Page("guide_ord_prenota_settimana", "Prenota scarico: la settimana", listOf(
         "Il calendario accanto alla ricerca: chi è già prenotato ogni giorno e, sotto la data, i posti liberi. Lo scanner ricorda la vista che usi.",
-        "«+» sul giorno: scegli il fornitore, scrivi colli e bancali, «Prenota». Non c'è? «+ Nuovo».",
+        "«+ Aggiungi uno scarico» (o «+», se quel giorno c'è già qualcuno): scegli il fornitore, scrivi colli e bancali, «Prenota». Non c'è? «+ Nuovo».",
         "In grigio chi viene per l'altro negozio: i posti sono gli stessi."))
 
+    // 2027-01-02 (test app only): the results of the search
+    private val RESULTS = Page("guide_cerca_risultati", "Cerca cosa ordinare", listOf(
+        "Scrivi una parola nella ricerca di Home: gli articoli sono divisi per categoria. «Aggiungi» li mette nella lista giusta.",
+        "L'angolo blu «NOVITÀ»: il tuo negozio non l'ha mai avuto. Tocca la foto per vederla grande.",
+        "«Da chiedere»: i grossisti li hanno, noi non ancora. Tocca «Chiedi» e l'ufficio ti risponde."))
+
     val RELEASES = listOf(
+        Release("2027-01-02-cerca", "Cerca cosa ordinare", listOf(RESULTS, BOOK_WEEK), orders = true),
         Release("2027-01-02-settimana", "La settimana", listOf(BOOK_WEEK, WEEK), orders = true),
         Release("2027-01-01-consigliati", "Consigliati e lista", listOf(SUGGESTED), orders = true),
         Release("2027-01-01-striscia", "Articolo di un'altra lista", listOf(STRIP), orders = true),
