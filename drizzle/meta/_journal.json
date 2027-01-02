@@ -218,6 +218,13 @@
       "when": 1798560000000,
       "tag": "0031_supplier_lists",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798905600000,
+      "tag": "0032_supplier_list_via",
+      "breakpoints": true
     }
   ]
 }
