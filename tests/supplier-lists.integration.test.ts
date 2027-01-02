@@ -67,6 +67,22 @@ describe.skipIf(!url)("other suppliers (PostgreSQL)", () => {
     await expectCode(changeSupplierList(db, one, { supplier: "ALFA", lines: [line("8000000000017", 1000)] }), "VALIDATION");
   });
 
+  it("ordering together through BMS: the share in the plan, how many stores sent", async () => {
+    const s0 = plan.payload.suppliers[0];
+    await putPlan(db, { ...plan, payload: { ...plan.payload, suppliers: [{ ...s0, how: "bms", share: 405, group: [1, 2] }] } }, T(0));
+    expect((await scannerSuppliers(db, one, null, T(1))).plan).toMatchObject({ suppliers: [{ how: "bms", share: 405, group: [1, 2] }] });
+    await expectCode(putPlan(db, { ...plan, payload: { ...plan.payload, suppliers: [{ ...s0, how: "other" }] } }), "VALIDATION");
+    const v = await changeSupplierList(db, one, { supplier: "ALFA", lines: [line("8000000000017", 3)], action: "send", via: "bms" }, T(2));
+    expect(v).toMatchObject({ groupSent: { ALFA: [2] }, lists: [{ via: "bms" }] });
+    await changeSupplierList(db, other, { supplier: "ALFA", lines: [line("8000000000017", 1)], action: "send", via: "bms" }, T(3));
+    expect((await scannerSuppliers(db, one, null, T(4))).groupSent).toEqual({ ALFA: [1, 2] });
+    expect((await erpSupplierLists(db, 14, T(4))).lists.map((l) => l.via)).toEqual(["bms", "bms"]);
+    // sent again as its own order: no longer one of the group, and it sees nothing of the others
+    const d = await changeSupplierList(db, one, { supplier: "ALFA", action: "send", via: "direct" }, T(5));
+    expect(d).toMatchObject({ groupSent: {}, lists: [{ via: "direct" }] });
+    expect((await scannerSuppliers(db, other, null, T(6))).groupSent).toEqual({ ALFA: [1] });
+  });
+
   it("the office answers what it read; ordered closes the list and keeps what was not sent", async () => {
     const s = (await changeSupplierList(db, one, { supplier: "ALFA", lines: [line("8000000000017", 3), line("8000000000024", 1, false)], action: "send" }, T(0))).lists[0];
     await expectCode(answerSupplierList(db, s.id, { action: "ordered", sentAt: T(-1).toISOString() }), "CONFLICT");

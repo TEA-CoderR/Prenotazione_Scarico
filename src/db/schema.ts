@@ -767,6 +767,8 @@ export const supplierList = pgTable("supplier_list", {
   sent: jsonb("sent").$type<SupplierSentLine[]>(),
   sentAt: tstz("sent_at"),
   sentBy: text("sent_by"),
+  /** what the store chose when it sent: with other stores through the BMS warehouse, or an order of its own */
+  via: text("via").$type<"direct" | "bms">(),
   office: jsonb("office").$type<SupplierOffice>(),
   officeAt: tstz("office_at"),
   createdAt: tstz("created_at").notNull().defaultNow(),

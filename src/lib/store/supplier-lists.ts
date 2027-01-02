@@ -7,7 +7,8 @@
 //    sent; it can change and send again until the office has ordered, then the list is closed and the next one starts;
 //  - the office answers: waiting for the minimum, ordered (with the boxes it changed), not ordered (with the reason).
 //
-// The minimum order never stops a store from sending (the office decides); the store does not see the other stores.
+// The server never refuses a list below the minimum (the scanner asks for it, the office decides). A store sees of the
+// others only how many of them sent, and only when it orders together with them through BMS (2027-01-02).
 import { and, desc, eq, gte, inArray, lt, ne, or } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
@@ -60,6 +61,11 @@ export const planSchema = z.object({
           day: z.number().int().min(1).max(5),
           /** minimum order: € or boxes; null = none */
           min: z.object({ unit: z.enum(["eur", "colli"]), value: z.number().positive().max(1_000_000) }).nullable(),
+          /** 2027-01-02, worked out the day before the order day: an order of its own · with other stores through BMS · not enough this time */
+          how: z.enum(["direct", "bms", "wait"]).optional(),
+          /** bms: what this store has to reach (in the unit of min) and the stores that order together */
+          share: z.number().positive().max(1_000_000).optional(),
+          group: z.array(z.number().int().min(1).max(99)).max(20).optional(),
           items: z.array(z.array(z.union([z.string().max(200), z.number(), z.null()])).min(11).max(16)).max(3000),
         }),
       )
@@ -94,6 +100,7 @@ const listView = (s: ListRow, lines: LineRow[]) => ({
   sent: s.sent ?? null,
   sentAt: s.sentAt?.toISOString() ?? null,
   sentBy: s.sentBy,
+  via: s.via,
   office: s.office ?? null,
   officeAt: s.officeAt?.toISOString() ?? null,
   updatedAt: s.updatedAt.toISOString(),
@@ -120,11 +127,20 @@ export async function scannerSuppliers(db: Db, device: Device, have: string | nu
     .from(supplierList)
     .where(and(eq(supplierList.entityCode, store), or(ne(supplierList.status, "ordered"), gte(supplierList.updatedAt, new Date(now.getTime() - SHOW_DAYS * DAY_MS)))))
     .orderBy(desc(supplierList.id));
+  const together = rows.filter((r) => r.via === "bms" && (r.status === "sent" || r.status === "waiting")).map((r) => r.supplier);
+  const others = together.length
+    ? await db
+        .selectDistinct({ supplier: supplierList.supplier, store: supplierList.entityCode })
+        .from(supplierList)
+        .where(and(inArray(supplierList.supplier, together), eq(supplierList.via, "bms"), inArray(supplierList.status, ["sent", "waiting"])))
+    : [];
   const count = await db.select().from(countItem).where(eq(countItem.entityCode, store)).orderBy(countItem.createdAt, countItem.ean);
   return {
     planAt: plan ? plan.updatedAt.toISOString() : planAt,
     ...(plan ? { plan: plan.payload as object } : {}),
     lists: await withLines(db, rows),
+    /** supplier → the stores whose list for BMS is with the office (this one too) */
+    groupSent: Object.fromEntries(together.map((k) => [k, others.filter((o) => o.supplier === k).map((o) => o.store).sort((a, b) => a - b)])),
     toCount: count.map((c) => ({ ean: c.ean, name: c.name, by: c.addedBy, at: c.createdAt.toISOString() })),
   };
 }
@@ -145,6 +161,8 @@ export const changeSchema = z.object({
   lines: z.array(scannerLine).max(500).default([]),
   /** send = the checked lines go to the office · none = «Non serve niente» */
   action: z.enum(["send", "none"]).optional(),
+  /** with send: through BMS with other stores, or an order of its own */
+  via: z.enum(["direct", "bms"]).nullish(),
   have: z.string().max(40).nullish(),
 });
 
@@ -180,12 +198,12 @@ export async function changeSupplierList(db: Db, device: Device, raw: unknown, n
         .onConflictDoUpdate({ target: [supplierListLine.listId, supplierListLine.ean], set: v });
     }
     const set: Partial<typeof supplierList.$inferInsert> = { updatedAt: now };
-    if (p.action === "none") Object.assign(set, { status: "none", sent: [], sentAt: now, sentBy: device.name, office: null, officeAt: null });
+    if (p.action === "none") Object.assign(set, { status: "none", sent: [], sentAt: now, sentBy: device.name, via: null, office: null, officeAt: null });
     if (p.action === "send") {
       const rows = await tx.select().from(supplierListLine).where(and(eq(supplierListLine.listId, s.id), eq(supplierListLine.ok, true))).orderBy(supplierListLine.ean);
       const sent: SupplierSentLine[] = rows.filter((r) => r.boxes > 0).map((r) => ({ ean: r.ean, name: r.name, boxes: r.boxes, reason: r.reason }));
       if (!sent.length) throw new BookingError("VALIDATION", "Nessun articolo controllato da inviare");
-      Object.assign(set, { status: "sent", sent, sentAt: now, sentBy: device.name, office: null, officeAt: null });
+      Object.assign(set, { status: "sent", sent, sentAt: now, sentBy: device.name, via: p.via ?? null, office: null, officeAt: null });
     }
     await tx.update(supplierList).set(set).where(eq(supplierList.id, s.id));
   });
