@@ -88,7 +88,7 @@ internal fun MainActivity.showBookList() {
     val again = { showBookList() }
     val av = arrivals
     val head = pageHead("Prenota scarico", back, newPill { slide = 1; showNewOrder(Next.BOOK) { slide = -1; showBookList() } })
-    val page = FindPage(this, "Chi sta chiamando?", "book", listOfNotNull(head, av?.let { switchFor(it, again) }), emptyList(), 24,
+    val page = FindPage(this, "Cerca fornitore", "book", listOfNotNull(head, av?.let { switchFor(it, again) }), emptyList(), 24,
         beside = viewSwitch(false) { api.bookWeek = true; leaveFields(); forget("bookweek"); showBookWeek() }) { q ->
         if (av == null) return@FindPage waiting()
         val mine = Orders.of(av.open, av, dockStore(av))
