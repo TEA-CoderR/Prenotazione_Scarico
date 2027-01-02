@@ -301,13 +301,13 @@ internal object Orders {
         else -> Due.ARRIVED
     }
 
-    /** «Prenotato · 2 bancali»; two of the same supplier on one day also say the day of the order. */
+    /** «2 bancali» (booked: everything still to come is, 2027-01-02, so the word is not repeated), «Non arrivato · 2 bancali»; two of the same supplier on one day also say the day of the order. */
     private fun weekSub(o: AOrder, s: Due, twin: Boolean): String {
         val load = o.booking?.let { b -> if (b.pallets > 0) pallets(b.pallets) else if (b.parcels > 0) boxes(b.parcels) else null }
         val order = if (twin) dayMonth(o.orderedOn)?.let { "ordine $it" } ?: o.orderNo?.let { "n. $it" } else null
         return when (s) {
             Due.LATE -> listOfNotNull("Non arrivato", order, load)
-            Due.BOOKED -> listOfNotNull("Prenotato", order, load)
+            Due.BOOKED -> listOfNotNull(load, order).ifEmpty { listOf("Prenotato") }
             Due.ARRIVED -> listOfNotNull("Arrivato", order, load)
             else -> listOfNotNull(arrivedSub(o).first, order)
         }.joinToString(" · ")

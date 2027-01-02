@@ -5,6 +5,7 @@ Serves /api/scanner/* with a made-up S.FILIPPO week (the same story as the desig
   python3 mobile/shots/server.py 8080
 """
 import json
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -244,6 +245,12 @@ def week_day(k):
 # next week as it is booked: store, supplier, pallets, day, booking id (two orders on one truck = the same id)
 NEXT = [(21, 3, "VILEDA", 1, 0, 61), (22, 3, "HENKEL", 4, 0, 62), (23, 0, "FACCO", 2, 0, 63), (24, 3, "MORANDO", 2, 1, 64), (25, 0, "GEKO", 1, 1, 65),
         (26, 3, "CUKI", 2, 4, 66), (27, 3, "CUKI", 2, 4, 66), (28, 0, "IDEA PIOGGIA", 1, 4, 67), (29, 0, "CENTURY", 3, 4, 68), (30, 0, "PEDRINI", 1, 3, 69)]
+if os.environ.get("FULL"):
+    # every day of next week with its suppliers (to look at a busy week)
+    NEXT = [(200 + i, e, s, p, k, 100 + i) for i, (k, e, s, p) in enumerate([
+        (0, 3, "VILEDA", 1), (0, 3, "HENKEL", 4), (0, 3, "ZAMBETTI", 2), (0, 0, "FACCO", 2), (0, 0, "GEKO", 1), (1, 3, "MORANDO", 2), (1, 3, "METALTEX", 3),
+        (1, 0, "PEDRINI", 1), (1, 0, "CENTURY", 3), (1, 0, "GICOS", 2), (3, 3, "CUKI", 2), (3, 3, "LATEX", 1), (3, 3, "ELECTRALINE", 1), (3, 0, "IDEA PIOGGIA", 1),
+        (4, 3, "CONFALONE", 5), (4, 3, "DOPLA", 2), (4, 0, "COLZANI", 2), (4, 0, "FAR", 1), (5, 3, "PURINA", 3), (5, 0, "LUBEX", 2), (6, 0, "ITALKALI", 4)])]
 
 
 def free(d, i):

@@ -114,7 +114,7 @@ private fun MainActivity.bookCard(w: Orders.BookWeek, mark: (View) -> Unit, onAd
         r.addView(c, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (d.entries.isEmpty()) gravity = Gravity.CENTER_VERTICAL })
         if (d.free != null && d.free > 0) {
             val p = FrameLayout(this)
-            p.background = ui.bg(C.BLUE_SOFT, 13)
+            p.background = ui.bg(C.CARD, 13, C.LINE2)      // quiet: a week of empty days was a column of blue squares
             p.addView(ui.icon(Icons.PLUS, C.BLUE_INK, 20, 2.4f), FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER))
             p.contentDescription = "Prenota " + Arrivals.longDay(d.iso)
             ui.tap(p, 13) { p.haptic(); onAdd(d) }

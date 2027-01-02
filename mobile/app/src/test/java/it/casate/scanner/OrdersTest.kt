@@ -137,8 +137,8 @@ class OrdersTest {
         assertEquals(listOf(28, 29, 30, 31, 1, 2, 3), w.days.map { it.day })
         assertEquals("Questa settimana" to "28 dic – 3 gen", w.title to w.range)
         assertEquals("to come first, then what came", listOf("Facco" to "Non arrivato · 3 bancali", "Gicos" to "Arrivato · 1 bancale"), w.at(28))
-        assertEquals(listOf("Vileda" to "Prenotato · 2 bancali", "Dopla" to "Merce respinta"), w.at(29))
-        assertEquals("what is only expected is on no day", listOf("Geko" to "Prenotato · 12 colli"), w.at(30))
+        assertEquals(listOf("Vileda" to "2 bancali", "Dopla" to "Merce respinta"), w.at(29))
+        assertEquals("what is only expected is on no day", listOf("Geko" to "12 colli"), w.at(30))
         assertEquals("booked and did not come; never booked (also past the day guessed), on any week", 1 to 4, w.late to w.toBook)
         assertTrue(w.days[1].today); assertTrue(w.days[0].past)
         assertTrue(w.before); assertTrue(w.after)
@@ -203,7 +203,7 @@ class OrdersTest {
 
     @Test fun twoOrdersOfOneSupplierOnADay() {
         val w = Orders.week(listOf(o(1, "GICOS", on = "2026-12-09", b = bk("2026-12-30", 1)), o(2, "GICOS", on = "2026-12-11", b = bk("2026-12-30", 2))), emptyList(), today, 0)
-        assertEquals(listOf("Prenotato · ordine 9 dic", "Prenotato · ordine 11 dic"), w.at(30).map { it.second })
+        assertEquals(listOf("ordine 9 dic", "ordine 11 dic"), w.at(30).map { it.second })
         // registered but still open («manca qualcosa»): once, among those to come
         val x = o(3, "SAPI", b = bk("2026-12-30"), res = "partial")
         assertEquals(1, Orders.week(listOf(x), listOf(x), today, 0).days.sumOf { it.entries.size })
