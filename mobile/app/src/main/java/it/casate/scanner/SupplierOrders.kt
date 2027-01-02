@@ -299,7 +299,11 @@ object SupplierOrders {
     fun articles(n: Int) = if (n == 1) "1 articolo" else "$n articoli"
 
     /** What is in the list and what it takes, always the same three things: «€345» of «€407», «mancano €62» / «raggiunto» / «consigliati €407». */
-    data class Goal(val now: String, val min: String, val note: String, val ok: Boolean, val part: Float, val quiet: Boolean)
+    data class Goal(val now: String, val min: String, val note: String, val ok: Boolean, val part: Float, val quiet: Boolean,
+                    /** Nothing in the list yet: what is suggested next to the minimum, «€676 · min €300»; null = the list has something, or nothing is suggested. */
+                    val offer: String? = null,
+                    /** What is suggested (with what is in the list) is enough for the minimum: «Puoi ordinare» (RONALDO, 2027-01-02). */ val can: Boolean = false,
+                    /** How much of the minimum the list and the suggested items make together. */ val cover: Float = 0f)
     fun goal(c: SCard): Goal {
         val m = c.goal
         val eur = m?.eur ?: true
@@ -309,12 +313,15 @@ object SupplierOrders {
         val miss = missing(m, mine)
         val sugg = c.rows.filter { it.proposed }
         val empty = mine.isEmpty()
+        val all = now + total(sugg, eur)
         return Goal(t(now), m?.let { minText(it) }.orEmpty(), when {
             empty && sugg.isNotEmpty() || c.notNow && sugg.isNotEmpty() -> "consigliati " + t(total(sugg, eur))
             m == null -> "senza minimo"
             miss == null -> "raggiunto"
             else -> "mancano $miss"
-        }, m != null && miss == null, if (m == null) 0f else (now / m.value).coerceIn(0.0, 1.0).toFloat(), empty || m == null || c.notNow)
+        }, m != null && miss == null, if (m == null) 0f else (now / m.value).coerceIn(0.0, 1.0).toFloat(), empty || m == null || c.notNow,
+            if (empty && sugg.isNotEmpty()) t(all) + (if (m == null) " · senza minimo" else " · min " + minText(m)) else null,
+            m == null || all >= m.value - 0.005, if (m == null) 0f else (all / m.value).coerceIn(0.0, 1.0).toFloat())
     }
 
     // ------------------------------------------------------------ the days

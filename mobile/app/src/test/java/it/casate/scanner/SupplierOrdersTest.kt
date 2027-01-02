@@ -40,6 +40,14 @@ class SupplierOrdersTest {
         assertEquals(listOf(false, false, false), r.map { it.inList })
         fun goal(p: SPlan, l: List<SRow>) = SupplierOrders.goal(SCard(p, SState.DRAFT, null, l)).let { listOf(it.now, it.min, it.note, it.ok) }
         assertEquals(listOf("€0", "€650", "consigliati €124", false), goal(alfa, r))
+        // the card: what is suggested against the minimum, until something is in the list
+        fun offer(p: SPlan, l: List<SRow>) = SupplierOrders.goal(SCard(p, SState.DRAFT, null, l)).let { it.offer to it.can }
+        assertEquals("€124 · min €650" to false, offer(alfa, r))
+        assertEquals("€124 · min €100" to true, offer(alfa.copy(min = SMin(true, 100.0)), r))
+        assertEquals("€124 · min €124" to true, offer(alfa.copy(min = SMin(true, SupplierOrders.total(r.filter { it.proposed }))), r))
+        assertEquals("€124 · senza minimo" to true, offer(alfa.copy(min = null), r))
+        assertEquals("2 · min 10 colli" to false, offer(v.plans[1], SupplierOrders.rows(v.plans[1], emptyMap(), none)))
+        assertEquals(null, offer(alfa, SupplierOrders.rows(alfa, put, none)).first)
         assertEquals(listOf("€80", "€650", "mancano €570", false), goal(alfa, SupplierOrders.rows(alfa, put, none)))
         val r2 = SupplierOrders.rows(alfa, mapOf("2" to SLine("2", "SCATOLA", 40, true), "4" to SLine("4", "SECCHIO", 1, true)), none)
         assertEquals(listOf("€815", "€650", "raggiunto", true), goal(alfa, r2))

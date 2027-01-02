@@ -243,7 +243,7 @@ private fun MainActivity.orderTitle(s: SSection): View = ui.row().apply {
     setPadding(ui.dp(2), 0, ui.dp(2), 0)
     addView(ui.text(s.title, 18f, C.INK, ui.bold).oneLine(), ui.lp(w = WRAP))
     addView(ui.text("${s.cards.size}", 14f, C.MUTED, ui.bold), ui.lp(w = 0, weight = 1f, start = 6))
-    if (s.cards.any { it.plan.min != null }) addView(ui.text("in lista / minimo", 13f, C.MUTED).oneLine(), ui.lp(w = WRAP))
+    if (s.cards.any { it.plan.min != null && it.inList > 0 }) addView(ui.text("in lista / minimo", 13f, C.MUTED).oneLine(), ui.lp(w = WRAP))
 }
 
 /** How the goods come: «Tramite BMS» stands out, it is the exception. */
@@ -262,6 +262,14 @@ private fun goalColor(g: SupplierOrders.Goal) = if (g.ok) C.GREEN_INK else if (g
 private fun MainActivity.goalNote(g: SupplierOrders.Goal, size: Float): View = ui.row().apply {
     if (g.ok) addView(ui.icon(Icons.CHECK, C.GREEN_INK, 14, 3f), ui.fixed(14, 14))
     addView(ui.text(g.note, size, goalColor(g), if (g.quiet && !g.ok) null else ui.bold).oneLine(), ui.lp(w = WRAP, start = if (g.ok) 3 else 0))
+}
+
+/** «✓ Puoi ordinare»: what the system suggests is enough for the minimum. */
+private fun MainActivity.canOrder(): View = ui.row().apply {
+    background = ui.bg(C.GREEN, 999)
+    setPadding(ui.dp(8), ui.dp(2), ui.dp(10), ui.dp(2))
+    addView(ui.icon(Icons.CHECK, Color.WHITE, 13, 3.2f), ui.fixed(13, 13))
+    addView(ui.text("Puoi ordinare", 13f, Color.WHITE, ui.bold).oneLine(), ui.lp(w = WRAP, start = 4))
 }
 
 private fun MainActivity.supplierCard(c: SCard, withDay: Boolean): View {
@@ -286,24 +294,27 @@ private fun MainActivity.supplierCard(c: SCard, withDay: Boolean): View {
     val t = ui.col()
     val a = ui.row()
     a.addView(ui.text(Orders.name(p.name), 16f, C.INK, ui.bold).oneLine(), ui.lp(w = 0, weight = 1f))
-    a.addView(ui.text(g.now, 16f, if (g.quiet && p.min != null) C.MUTED else C.INK, ui.bold).oneLine(), ui.lp(w = WRAP, start = 6))
-    if (g.min.isNotEmpty()) a.addView(ui.text(" / " + g.min, 14f, C.MUTED).oneLine(), ui.lp(w = WRAP))
+    if (g.offer == null) a.addView(ui.text(g.now, 16f, if (g.quiet && p.min != null) C.MUTED else C.INK, ui.bold).oneLine(), ui.lp(w = WRAP, start = 6))
+    else a.addView(if (g.can) canOrder() else ui.text("Non ancora", 14f, C.MUTED, ui.bold).oneLine(), ui.lp(w = WRAP, start = 6))
+    if (g.offer == null && g.min.isNotEmpty()) a.addView(ui.text(" / " + g.min, 14f, C.MUTED).oneLine(), ui.lp(w = WRAP))
     t.addView(a)
     val b = ui.row()
     if (day.isNotEmpty()) b.addView(ui.text(day.take(3) + " ·", 13f, C.MUTED).oneLine(), ui.lp(w = WRAP).apply { marginEnd = ui.dp(5) })
-    b.addView(supWay(c, short = day.isNotEmpty()), ui.lp(w = WRAP))
+    // «€2.676 · senza minimo»: no room for it next to «Consegna diretta»
+    b.addView(supWay(c, short = day.isNotEmpty() || (g.offer?.length ?: 0) > 17), ui.lp(w = WRAP))
     b.addView(View(this), ui.lp(w = 0, h = 1, weight = 1f))
-    b.addView(goalNote(g, 13f), ui.lp(w = WRAP, start = 6))
+    b.addView(if (g.offer != null) ui.text(g.offer, 13f, C.MUTED).oneLine() else goalNote(g, 13f), ui.lp(w = WRAP, start = 6))
     t.addView(b, ui.lp(top = 2))
     r.addView(t, ui.lp(w = 0, weight = 1f, start = 12))
     box.addView(r)
-    if (p.min != null && !c.notNow) box.addView(GoalBar(ui, g), ui.lp(h = ui.dp(4), top = 8))
+    if (p.min != null) box.addView(GoalBar(ui, g, light = true), ui.lp(h = ui.dp(4), top = 8))
     box.contentDescription = Orders.name(p.name)
     return ui.tap(box, 18) { box.haptic(); open() }
 }
 
-/** How much of the minimum is in the list. [bms] = where the order through BMS is enough, on the way to an order of its own. */
-private class GoalBar(private val ui: Ui, private val g: SupplierOrders.Goal, private val bms: Pair<Float, String>? = null, private val end: String = "") : View(ui.ctx()) {
+/** How much of the minimum is in the list; [light] = behind it, in light green, how far it goes with what is suggested. [bms] = where the order through BMS is enough, on the way to an order of its own. */
+private class GoalBar(private val ui: Ui, private val g: SupplierOrders.Goal, private val bms: Pair<Float, String>? = null, private val end: String = "",
+                      private val light: Boolean = false) : View(ui.ctx()) {
     private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
     override fun onDraw(c: android.graphics.Canvas) {
@@ -311,6 +322,7 @@ private class GoalBar(private val ui: Ui, private val g: SupplierOrders.Goal, pr
         val top = if (bms == null) 0f else ui.dpf(3f)
         val w = width.toFloat()
         p.color = C.LINE; c.drawRoundRect(0f, top, w, top + h, h / 2, h / 2, p)
+        if (light && !g.ok && g.cover > 0) { p.color = C.GREEN_LIGHT; c.drawRoundRect(0f, top, maxOf(h, w * g.cover), top + h, h / 2, h / 2, p) }
         if (g.part > 0) { p.color = if (g.ok) C.GREEN_INK else C.BLUE; c.drawRoundRect(0f, top, maxOf(h, w * g.part), top + h, h / 2, h / 2, p) }
         val (at, name) = bms ?: return
         val x = w * at

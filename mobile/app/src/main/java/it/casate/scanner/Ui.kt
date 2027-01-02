@@ -38,6 +38,7 @@ object C {
     const val BLUE_SOFT = 0xFFE3E9FF.toInt()
     const val BLUE_INK = 0xFF1E3FCC.toInt()
     const val GREEN = 0xFF0E9F6E.toInt()
+    const val GREEN_LIGHT = 0xFF9FDCC2.toInt()
     const val GREEN_SOFT = 0xFFDCF7EC.toInt()
     const val GREEN_INK = 0xFF0B6B4B.toInt()
     const val AMBER = 0xFFF5A524.toInt()

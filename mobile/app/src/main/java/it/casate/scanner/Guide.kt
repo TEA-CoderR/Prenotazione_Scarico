@@ -154,7 +154,7 @@ object Guide {
 
     // 2027-01-02 (test app only): the minimum of each supplier, ordering together through BMS
     private val TOGETHER = Page("guide_sup_bms", "Il minimo e gli ordini tramite BMS", listOf(
-        "Ogni fornitore: quanto hai in lista / il minimo, e quanto manca. Con «raggiunto» puoi inviare.",
+        "«Puoi ordinare»: i consigliati bastano per il minimo. Quando aggiungi, vedi quanto hai in lista e quanto manca; con «raggiunto» invii.",
         "«Tramite BMS»: da solo il tuo negozio non arriva al minimo, si ordina insieme ad altri negozi. Il tuo minimo è più basso.",
         "Arrivato lì, «Invia» ti chiede: subito tramite BMS, o continui per la consegna diretta."))
 

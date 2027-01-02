@@ -382,7 +382,7 @@ def sup_plan():
     bms = {"how": "bms", "share": 405, "group": [1, 2, 3, 5]} if SUP_STATE[0].startswith("sh") else {"how": "direct"}
     return {"date": day(0), "suppliers": [
         {"key": "LABRIANTINA", "name": "LA BRIANTINA", "day": SUPD, "min": eur(650), "items": main, **bms},
-        {"key": "MORANDO", "name": "MORANDO", "day": SUPD, "min": eur(300), "items": pet},
+        {"key": "MORANDO", "name": "MORANDO", "day": SUPD, "min": eur(200), "items": pet},
         {"key": "GICOS", "name": "GICOS IMPORT EXPORT", "day": SUPD, "min": eur(400), "items": few, "how": "wait"},
         {"key": "HARMONY", "name": "HARMONY", "day": SUPD, "min": None, "items": items(5, [("COLLA STICK 20 G", 24, 14.4, 2, 40, 1.4, 1, 0, 1, 120)])},
         {"key": "COLOMBO", "name": "COLOMBO", "day": SUPD, "min": eur(300), "items": none},
