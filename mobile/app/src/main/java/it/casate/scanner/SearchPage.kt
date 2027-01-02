@@ -20,12 +20,15 @@ import java.time.format.DateTimeFormatter
  * product with its stock here and whether it can be ordered; «Cercati di recente» before anything is typed.
  * The yellow key still scans from here (same result as on the page underneath).
  *
+ * 2027-01-02 (RONALDO): the results are for finding what to order ([SearchResults], SearchList.kt). The old rows stay for [pick] and the
+ * BMS warehouse, which order nothing here.
+ *
  * detOnly = opened from the DETERSIVI pages: starts on «DETERSIVI».
  * pick = opened from a page that wants the product itself («Nuovo trasferimento», 2026-12-23, a label that does not
  * read): the product chosen — or read with the yellow key — goes to pick(ean, failed) instead of opening its card;
  * failed() = it could not be opened, the page stays. back = the page underneath.
  */
-internal fun MainActivity.showSearchPage(detOnly: Boolean = false, back: () -> Unit = { render() }, pick: ((String, () -> Unit) -> Unit)? = null) {
+internal fun MainActivity.showSearchPage(detOnly: Boolean = false, back: () -> Unit = { render() }, resume: SearchState? = null, pick: ((String, () -> Unit) -> Unit)? = null) {
     val recent = RecentSearches(api.recentSearches)
     val words = RecentWords(api.recentWords)
     val root = ui.col()
@@ -74,7 +77,8 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false, back: () -> U
 
     val body = ui.col()
     body.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(24))
-    root.addView(ScrollView(this).apply { addView(body); isVerticalScrollBarEnabled = false }, ui.lp(h = 0, weight = 1f))
+    val scroll = ScrollView(this).apply { addView(body); isVerticalScrollBarEnabled = false }
+    root.addView(scroll, ui.lp(h = 0, weight = 1f))
 
     var scope = if (detOnly) 1 else 0            // 0 all · 1 DETERSIVI · 2 other products
     var det: List<Item> = emptyList()
@@ -88,6 +92,17 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false, back: () -> U
         opening.visibility = View.VISIBLE
         pick?.invoke(code) { opening.visibility = View.GONE }
     }
+
+    // what can be ordered, asked, or not (not for a transfer, not in the BMS warehouse)
+    val plain = pick != null || isBms || isManager && api.store < 0
+    val state = resume ?: SearchState()
+    val results = if (plain) null else SearchList(this, detOnly, state, body, scroll,
+        leaving = { ean, name, isDet ->
+            words.add(field.text.toString()); api.recentWords = words.save()
+            recent.add(ean, name, isDet, System.currentTimeMillis()); api.recentSearches = recent.save()
+            hideKeyboard(field)
+        },
+        reopen = { if (root.isAttachedToWindow) false else { showSearchPage(detOnly, back, state); true } })
 
     fun keepWords() { words.add(field.text.toString()); api.recentWords = words.save() }
 
@@ -206,6 +221,7 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false, back: () -> U
                 ui.lp(top = 18))
             return
         }
+        if (results != null) { chipBox.visibility = View.GONE; return results.show(q) }
         // the chips: how many in each
         chipBox.visibility = View.VISIBLE
         chips.removeAllViews()
@@ -233,6 +249,7 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false, back: () -> U
         if (q.length < 2) { det = emptyList(); other = emptyList(); note = null; paint(); return@Runnable }
         val local = catalog?.search(q, 30).orEmpty()
         det = local; other = emptyList(); note = "Cerco…"
+        results?.find(q)
         paint()
         io.execute {
             val r = runCatching { api.searchProducts(q) }
@@ -241,10 +258,11 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false, back: () -> U
                 other = r.getOrNull().orEmpty().filter { h -> local.none { Catalog.keys(it.ean).contains(h.ean) || it.ean.trimStart('0') == h.ean } }
                 foundFor = if (r.isSuccess) q else ""
                 note = if (r.isFailure && local.isEmpty()) "Senza connessione: si cerca solo nel catalogo DETERSIVI" else null
-                paint()
+                if (results != null) results.others(q, other) else paint()
             }
         }
     }
+    resume?.let { field.setText(it.q); field.setSelection(field.text.length); results?.find(it.q) }
     field.addTextChangedListener(object : android.text.TextWatcher {
         override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
         override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -278,12 +296,14 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false, back: () -> U
 
     showFull(root, dark = false) { leave() }          // the back key: the page underneath
     paint()
+    resume?.let { st -> scroll.post { scroll.scrollTo(0, st.y) } }
     // the yellow key: the same result as on the page underneath (DETERSIVI card inside DETERSIVI, product card elsewhere)
     scanHook = { raw ->
         hideKeyboard(field)
         if (pick != null) choose(raw) else if (inDetersivi()) { render(); onScan(raw) } else showProduct(raw)
         true
     }
+    if (resume != null) return hideKeyboard(field)
     field.requestFocus()
     field.post { showKeyboard(field) }
 }

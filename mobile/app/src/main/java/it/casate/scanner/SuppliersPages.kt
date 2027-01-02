@@ -121,9 +121,9 @@ internal fun MainActivity.supPut(key: String, ean: String, l: SLine?) {
     syncSuppliers()
 }
 /** − / + on the rows: shown and kept at once, sent when the finger rests. */
-private var supStepped = 0L
+internal var supStepped = 0L
 private var supLater: Runnable? = null
-private fun MainActivity.supStep(key: String, ean: String, l: SLine?) {
+internal fun MainActivity.supStep(key: String, ean: String, l: SLine?) {
     val p = supChanges()
     p[key] = SupplierOrders.put(p[key], l, ean, System.currentTimeMillis())
     api.supplierChanges = SupplierOrders.save(p)
@@ -348,7 +348,7 @@ private fun MainActivity.group(title: String, n: String, hint: String): List<Pag
 })
 
 /** A piece of one long white card, so that hundreds of rows are made only when they are reached. */
-private fun MainActivity.piece(i: Int, n: Int, make: () -> View): View {
+internal fun MainActivity.piece(i: Int, n: Int, make: () -> View): View {
     val r = ui.dpf(20f)
     val a = if (i == 0) r else 0f
     val b = if (i == n - 1) r else 0f

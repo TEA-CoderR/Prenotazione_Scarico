@@ -24,6 +24,8 @@ data class SItem(
     val lastDays: Int?, val sold90: Double,
     /** new and never sold here: since when it is in the Griglia («2026-12-28»), "" = the day is not known, null = not new */
     val newSince: String? = null,
+    /** the company's category, «FESTE|CANDELE» ("" = none / not published yet) */
+    val cat: String = "",
 )
 data class SMin(val eur: Boolean, val value: Double)
 /** day: 1 Monday … 5 Friday. */
@@ -95,7 +97,8 @@ object SupplierOrders {
         SPlan(s.optString("key"), s.optString("name"), s.optInt("day", 1).coerceIn(1, 5), m?.let { SMin(it.optString("unit") == "eur", it.optDouble("value", 0.0)) }?.takeIf { it.value > 0 },
             (0 until a.length()).mapNotNull { a.optJSONArray(it) }.map { r ->
                 fun d(i: Int) = r.optDouble(i, 0.0).let { if (it.isNaN()) 0.0 else it }
-                SItem(r.optString(0), r.optString(1), d(2).let { if (it > 0) it else 1.0 }, d(3), r.optInt(4), d(5), d(6), d(7), d(8), if (r.isNull(9)) null else r.optInt(9), d(10), if (r.length() > 11 && !r.isNull(11)) r.optString(11) else null)
+                SItem(r.optString(0), r.optString(1), d(2).let { if (it > 0) it else 1.0 }, d(3), r.optInt(4), d(5), d(6), d(7), d(8), if (r.isNull(9)) null else r.optInt(9), d(10), if (r.length() > 11 && !r.isNull(11)) r.optString(11) else null,
+                    if (r.isNull(12)) "" else r.optString(12).intern())
             })
     }
 

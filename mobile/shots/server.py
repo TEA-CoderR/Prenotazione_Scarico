@@ -53,6 +53,9 @@ ITEMS = [
     ("8000000000468", "AJAX VETRI SPRAY 750 ML", 0, [2], "", "", -1, 12, "CASA", 2, 5, 0, None, 2.29, None),
 ]
 
+# the company's categories («group|type», 2027-01-02)
+CATS = {"PIATTI": "CASA|PIATTI", "CASA": "CASA|SUPERFICI", "BUCATO": "BUCATO|DETERSIVI"}
+
 LINES = [  # ean, boxes, kind, reason
     ("8000000000017", 2, "griglia", None),
     ("8000000000024", 2, "griglia", None),
@@ -79,7 +82,7 @@ def arrived(pack, stock, sold):
 def catalog():
     items, store = [], []
     for (ean, name, g, src, sub, subn, d, pack, dept, stock, sold, transit, sugg, price, vol) in ITEMS:
-        items.append([ean, name, g, src, sub, subn, d, pack, round(price * 0.62, 2), src[0] if src else -1])
+        items.append([ean, name, g, src, sub, subn, d, pack, round(price * 0.62, 2), src[0] if src else -1, CATS.get(dept, dept)])
         v = [vol, sold * 0.9, 0, "VOLANTINO 05/11", int(sold * 0.8), False, dept] if vol else None
         store.append([ean, stock, sold, transit, sugg, round(price * 0.62, 2), price, None, None, pack, 3 if ean == "8000000000093" else 1,
                       1 if ean == "8000000000031" else 0, arrived(pack, stock, sold),
@@ -350,7 +353,8 @@ SUPD = min(TODAY.isoweekday(), 5) if TODAY.isoweekday() < 6 else 1
 def sup_plan():
     # ean, name, pack, box price, suggested, target, a day, stock, on the way, days since the last sale, sold in 90 days
     def items(n, rows):
-        return [["80010%02d%06d" % (n, k)] + list(r) for k, r in enumerate(rows)]
+        cat = lambda t: next((c for w, c in (("CANDEL", "FESTE|CANDELE"), ("PIATTI", "TAVOLA|USA E GETTA"), ("BICCHIERI", "TAVOLA|USA E GETTA")) if w in t), "")
+        return [(["80010%02d%06d" % (n, k)] + list(r) + [None])[:12] + [cat(r[0])] for k, r in enumerate(rows)]
     main = items(1, [
         ("CANDELA PROFUMATA VANIGLIA 120 G", 12, 21.6, 2, 30, 1.6, 0, 0, 3, 148),
         ("TOVAGLIOLI 33X33 BIANCHI 50 PZ", 24, 26.4, 3, 90, 3.2, -4, 0, 1, 288),

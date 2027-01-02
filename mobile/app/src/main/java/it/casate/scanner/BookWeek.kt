@@ -101,6 +101,9 @@ private fun MainActivity.bookCard(w: Orders.BookWeek, mark: (View) -> Unit, onAd
         val c = ui.col()
         c.gravity = Gravity.CENTER_VERTICAL
         c.setPadding(0, ui.dp(4), ui.dp(8), ui.dp(4))
+        // nothing of the store's own that day: the whole row says what can be done here (RONALDO, 2027-01-02); with a booking the small «+»
+        val open = d.free != null && d.free > 0
+        if (open && d.entries.isEmpty()) c.addView(bigAdd(d, onAdd), ui.lp(h = ui.dp(48)).apply { topMargin = ui.dp(6); bottomMargin = ui.dp(if (d.others.isEmpty()) 6 else 2); marginEnd = ui.dp(2) })
         for (e in d.entries) c.addView(bookEntry(e) { onTap(e.order) })
         for ((who, names) in d.others) {
             val o = ui.row(Gravity.TOP)
@@ -112,7 +115,7 @@ private fun MainActivity.bookCard(w: Orders.BookWeek, mark: (View) -> Unit, onAd
         }
         if (d.holiday && d.entries.isEmpty() && d.others.isEmpty()) c.addView(ui.text("Festivo", 13f, C.MUTED, ui.medium).apply { gravity = Gravity.END; setPadding(0, 0, ui.dp(4), 0) })
         r.addView(c, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (d.entries.isEmpty()) gravity = Gravity.CENTER_VERTICAL })
-        if (d.free != null && d.free > 0) {
+        if (open && d.entries.isNotEmpty()) {
             val p = FrameLayout(this)
             p.background = ui.bg(C.CARD, 13, C.LINE2)      // quiet: a week of empty days was a column of blue squares
             p.addView(ui.icon(Icons.PLUS, C.BLUE_INK, 20, 2.4f), FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER))
@@ -123,6 +126,16 @@ private fun MainActivity.bookCard(w: Orders.BookWeek, mark: (View) -> Unit, onAd
         b.addView(r)
     }
     return b
+}
+
+/** «+ Aggiungi uno scarico» */
+private fun MainActivity.bigAdd(d: Orders.BookDay, onAdd: (Orders.BookDay) -> Unit): View {
+    val p = ui.row(Gravity.CENTER)
+    p.background = ui.dashed(0xFFA9BCFB.toInt(), 0xFFF4F7FF.toInt(), 14)
+    p.addView(ui.icon(Icons.PLUS, C.BLUE_INK, 18, 2.4f), ui.fixed(18, 18))
+    p.addView(ui.text("Aggiungi uno scarico", 15f, C.BLUE_INK, ui.bold).oneLine(), ui.lp(w = WRAP, start = 8))
+    p.contentDescription = "Aggiungi uno scarico " + Arrivals.longDay(d.iso)
+    return ui.tap(p, 14) { p.haptic(); onAdd(d) }
 }
 
 private fun MainActivity.bookEntry(e: Orders.BookEntry, onTap: () -> Unit): View {

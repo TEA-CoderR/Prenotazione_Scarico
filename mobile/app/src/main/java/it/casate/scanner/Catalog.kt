@@ -22,6 +22,8 @@ data class Item(
     val pack: Double? = null,
     val bestPrice: Double? = null,
     val bestSource: String = "",
+    /** The company's category, «CAPELLI|SHAMPOO» (2027-01-02); "" = none / not published yet. */
+    val cat: String = "",
 )
 
 /** This store's numbers for an item (from the purchasing program; any of them may be missing). */
