@@ -139,6 +139,9 @@ class StoreList(var server: ServerView? = null, val pending: LinkedHashMap<Strin
         server?.stockReports.orEmpty().filter { it.ean == ean }.maxByOrNull { it.createdAt }
             ?.takeIf { it.status == "open" || now - maxOf(it.handledAt, it.createdAt) < 14L * 86_400_000 }
 
+    /** Counted by the store in the last days and not refused by the office: «too much stock» needs no second look (RONALDO, 2027-01-02). */
+    fun counted(ean: String, now: Long = System.currentTimeMillis()): Boolean = report(ean, now)?.let { it.status != "rejected" } == true
+
     val openReports get() = server?.stockReports.orEmpty().count { it.status == "open" }
 
     /** The newest request about this item (any scanner of the store), or null. */

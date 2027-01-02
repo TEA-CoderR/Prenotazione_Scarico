@@ -671,7 +671,7 @@ class MainActivity : Activity() {
                 // dropped from the assortment after it went in the list (an urgent line too: it is not ordered any more)
                 kind == Kind.OUT -> out.add(Check(l, "Fuori assortimento", 2))
                 l.kind != "urgent" && kind != null && kind != Kind.ORDER && kind != Kind.SUBSTITUTE -> out.add(Check(l, "Non più ordinabile", 2))
-                l.reason.isNullOrEmpty() && Catalog.overstocked(info) -> {
+                l.reason.isNullOrEmpty() && Catalog.overstocked(info) && !list.counted(l.ean) -> {
                     val c = info!!.coverDays((info.transitBoxes ?: 0.0) * (info.pack ?: 0.0))
                     out.add(Check(l, "Hai già ${n(info.stock)} pz" + (if (c != null) " · bastano ${Catalog.months(c)}" else ""), 0))
                 }
