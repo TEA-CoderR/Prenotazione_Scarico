@@ -223,7 +223,7 @@ internal object Orders {
         val last = booked.mapNotNull { date(dayOf(it)) }.maxOrNull()
         val to = from.plusDays(6)
         val (title, range) = weekTitle(from, at)
-        return Week(title, range, days, live.count { isLate(it, today) }, onlyToBook(live, today).size,
+        return Week(title, range, days, missed(live, today).size, onlyToBook(live).size,
             before = from > t.minusDays(BACK_DAYS), after = at < 1 || (last != null && last > to))
     }
 
@@ -290,8 +290,10 @@ internal object Orders {
         if (n == 0) d else d.copy(slots = d.slots.map { it.copy(free = (it.free + n).coerceIn(0, it.capacity)) })
     }
 
-    /** Not booked and not late: «Da prenotare» under the week. */
-    fun onlyToBook(orders: List<AOrder>, today: String) = orders.filter { it.isOpen && it.booking == null && !isLate(it, today) }
+    /** Never booked: «Da prenotare» under the week (past the day the office guessed = red, first in its list). */
+    fun onlyToBook(orders: List<AOrder>): List<AOrder> = orders.filter { it.isOpen && it.booking == null }
+    /** Booked and did not come: «In ritardo, non arrivati» of the week (2027-01-02, the user: a guess that passed is not a delay). */
+    fun missed(orders: List<AOrder>, today: String): List<AOrder> = orders.filter { it.booking != null && isLate(it, today) }
 
     private fun cameAs(o: AOrder): Due = when {
         o.lastResult == "refused" -> Due.REFUSED

@@ -37,10 +37,10 @@ internal fun MainActivity.putOrder(o: AOrder) {
 
 internal fun MainActivity.home() { slide = -1; if (tab == MainActivity.Tab.HOME) render() else go(MainActivity.Tab.HOME) }
 
-internal fun MainActivity.switchFor(av: ArrivalsView, again: () -> Unit): View? {
+internal fun MainActivity.switchFor(av: ArrivalsView, missed: Boolean = false, again: () -> Unit): View? {
     val st = Orders.stores(av)
     if (st.isEmpty()) return null
-    return storeSwitch(st, dockStore(av), { s -> Orders.of(av.open, av, s).count { Orders.isLate(it, av.today) } }) { ordersStore = it; again() }
+    return storeSwitch(st, dockStore(av), { s -> Orders.of(av.open, av, s).let { l -> if (missed) Orders.missed(l, av.today).size else l.count { Orders.isLate(it, av.today) } } }) { ordersStore = it; again() }
 }
 
 /** The sections of a list as rows; what is typed leaves only the suppliers that fit. */
@@ -88,7 +88,7 @@ internal fun MainActivity.showBookList() {
     val again = { showBookList() }
     val av = arrivals
     val head = pageHead("Prenota scarico", back, newPill { slide = 1; showNewOrder(Next.BOOK) { slide = -1; showBookList() } })
-    val page = FindPage(this, "Cerca fornitore", "book", listOfNotNull(head, av?.let { switchFor(it, again) }), emptyList(), 24,
+    val page = FindPage(this, "Cerca fornitore", "book", listOfNotNull(head, av?.let { switchFor(it, again = again) }), emptyList(), 24,
         beside = viewSwitch(false) { api.bookWeek = true; leaveFields(); forget("bookweek"); showBookWeek() }) { q ->
         if (av == null) return@FindPage waiting()
         val mine = Orders.of(av.open, av, dockStore(av))
@@ -120,7 +120,7 @@ internal fun MainActivity.showReceiveWeek(move: Int = 0) {
     var today: View? = null
     var card: View? = null
     fun toList(toBook: Boolean) { weekLate = true; weekToBook = toBook; forget("receive"); slide = 1; showReceiveList() }
-    val page = FindPage(this, "", "receiveweek", listOfNotNull(head, av?.let { switchFor(it, again) }), emptyList(), 24,
+    val page = FindPage(this, "", "receiveweek", listOfNotNull(head, av?.let { switchFor(it, missed = true, again = again) }), emptyList(), 24,
         beside = viewSwitch(true) { api.receiveWeek = false; forget("receive"); showReceiveList() },
         instead = weekArrows(w) { d -> weekAt += d; weekToday = false; forget("receiveweek"); showReceiveWeek(d) }) {
         if (av == null) return@FindPage waiting()
@@ -142,19 +142,20 @@ internal fun MainActivity.showReceiveWeek(move: Int = 0) {
 }
 
 internal fun MainActivity.showReceiveList() {
-    // opened from «In ritardo» of the week: the late ones first, and back to the week
+    // opened from a row of the week: only those orders, and back to the week
     val late = weekLate
     val back = { leaveFields(); if (late) { weekLate = false; slide = -1; showReceive() } else home() }
     val again = { showReceiveList() }
     val av = arrivals
     val head = pageHead("Merce arrivata", back, newPill { slide = 1; showNewOrder(Next.RECEIVE) { slide = -1; showReceiveList() } })
-    val page = FindPage(this, "Cerca fornitore", "receive", listOfNotNull(head, av?.let { switchFor(it, again) }), emptyList(), 24,
+    val page = FindPage(this, "Cerca fornitore", "receive", listOfNotNull(head, av?.let { switchFor(it, missed = late, again = again) }), emptyList(), 24,
         beside = viewSwitch(false) { weekLate = false; api.receiveWeek = true; leaveFields(); forget("receiveweek"); showReceiveWeek() }) { q ->
         if (av == null) return@FindPage waiting()
         val mine = Orders.of(av.open, av, dockStore(av))
-        // «Da prenotare» of the week: only those; what is typed is looked for everywhere
-        val secs = if (late && weekToBook && q.isBlank()) Orders.toBookList(Orders.onlyToBook(mine, av.today), av.today)
-            else Orders.comingList(Orders.find(mine, q), av.today).let { l -> if (late && !weekToBook) l.sortedByDescending { it.late } else l }
+        // what is typed is looked for everywhere
+        val secs = if (!late || q.isNotBlank()) Orders.comingList(Orders.find(mine, q), av.today)
+            else if (weekToBook) Orders.toBookList(Orders.onlyToBook(mine), av.today)
+            else Orders.comingList(Orders.missed(mine, av.today), av.today)
         sectionItems(secs, if (q.isBlank()) "Nessun ordine in arrivo" else "Nessun ordine trovato") { o, s ->
             orderRow(o.supplier, Orders.sub(o, mine), right = if (s.title == "Oggi") ui.icon(Icons.NEXT, C.MUTED, 20, 2f) else dayRight(o, av.today)) {
                 leaveFields(); slide = 1

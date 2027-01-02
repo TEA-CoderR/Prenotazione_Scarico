@@ -318,7 +318,8 @@ def arrivals():
             "open": [o(9, "COLZANI S.P.A", day(1), "confirmed", boxes=38, n=12, no="1612", ent=0, on=-13), o(10, "COLZANI S.P.A", day(1), "confirmed", boxes=6, n=3, no="1712", on=-12),
                      o(11, "MERCURY", day(0), "shipped", boxes=12, n=5, booking=bk2, ent=0, no="0912"),
                      o(1, "MELONI", day(0), "shipped", boxes=12, n=8, booking=bk, no="SF-0312-3F9A"), o(2, "BMS", day(0), "confirmed", boxes=30, n=21),
-                     o(3, "SAPI", day(-2), "confirmed", late=True, boxes=6, n=4, on=-16, note="Consegna al mattino"), o(4, "DETERGROUP", day(2), "ordered", boxes=9, n=6),
+                     o(3, "SAPI", day(-2), "confirmed", late=True, boxes=6, n=4, on=-16, note="Consegna al mattino"), o(31, "GICOS", None, "confirmed", boxes=14, n=5, on=-15,
+                       booking={"date": day(-1), "slot": "day", "time": "09:00", "endTime": "18:00", "status": "confirmed", "id": 40, "code": "P-4711", "pallets": 1}), o(4, "DETERGROUP", day(2), "ordered", boxes=9, n=6),
                      o(7, "NEW GREEN", None, "ordered", boxes=0, n=0, manual=True, no="13391", on=-1),
                      # enough rows to scroll: the search box stays, the rest goes (2026-12-29)
                      o(12, "ZAMBETTI", day(-6), "ordered", late=True, boxes=33, n=14, on=-20), o(13, "LATEX", day(3), "confirmed", boxes=18, n=9, on=-4),

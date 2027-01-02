@@ -139,7 +139,7 @@ class OrdersTest {
         assertEquals("to come first, then what came", listOf("Facco" to "Non arrivato · 3 bancali", "Gicos" to "Arrivato · 1 bancale"), w.at(28))
         assertEquals(listOf("Vileda" to "Prenotato · 2 bancali", "Dopla" to "Merce respinta"), w.at(29))
         assertEquals("what is only expected is on no day", listOf("Geko" to "Prenotato · 12 colli"), w.at(30))
-        assertEquals("late, and still to book, on any week", 2 to 3, w.late to w.toBook)
+        assertEquals("booked and did not come; never booked (also past the day guessed), on any week", 1 to 4, w.late to w.toBook)
         assertTrue(w.days[1].today); assertTrue(w.days[0].past)
         assertTrue(w.before); assertTrue(w.after)
     }

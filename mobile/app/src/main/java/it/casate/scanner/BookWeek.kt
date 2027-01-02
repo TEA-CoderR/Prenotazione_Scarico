@@ -48,7 +48,7 @@ internal fun MainActivity.showBookWeek(move: Int = 0) {
     val head = pageHead("Prenota scarico", back, newPill { slide = 1; showNewOrder(Next.BOOK, then = { o -> showBook(o, stay) { weekOf(it) } }, back = stay) })
     var card: View? = null
     var mark: View? = null
-    val page = FindPage(this, "", "bookweek", listOfNotNull(head, av?.let { switchFor(it, again) }), emptyList(), 24,
+    val page = FindPage(this, "", "bookweek", listOfNotNull(head, av?.let { switchFor(it, again = again) }), emptyList(), 24,
         beside = viewSwitch(true) { api.bookWeek = false; forget("book"); showBookList() },
         instead = weekArrows(w.head) { d -> bookAt += d; forget("bookweek"); showBookWeek(d) }) {
         if (av == null) return@FindPage waiting()
