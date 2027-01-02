@@ -257,11 +257,11 @@ private fun MainActivity.supWay(c: SCard, size: Float = 13f, short: Boolean = fa
     return r
 }
 
-private fun goalColor(g: SupplierOrders.Goal) = if (g.ok) C.GREEN_INK else if (g.quiet) C.MUTED else C.AMBER_INK
+private fun goalColor(g: SupplierOrders.Goal) = if (g.ok || g.can) C.GREEN_INK else if (g.quiet) C.MUTED else C.AMBER_INK
 /** «mancano €62» · «✓ raggiunto» · «€457 ordinabili» · «consigliati €44» */
 private fun MainActivity.goalNote(g: SupplierOrders.Goal, size: Float): View = ui.row().apply {
     if (g.ok) addView(ui.icon(Icons.CHECK, C.GREEN_INK, 14, 3f), ui.fixed(14, 14))
-    addView(ui.text(g.note, size, goalColor(g), if (g.quiet && !g.ok) null else ui.bold).oneLine(), ui.lp(w = WRAP, start = if (g.ok) 3 else 0))
+    addView(ui.text(g.note, size, goalColor(g), if (g.quiet && !g.ok && !g.can) null else ui.bold).oneLine(), ui.lp(w = WRAP, start = if (g.ok) 3 else 0))
 }
 
 private fun MainActivity.supplierCard(c: SCard, withDay: Boolean): View {

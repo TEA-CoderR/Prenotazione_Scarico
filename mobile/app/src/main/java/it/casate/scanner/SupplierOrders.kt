@@ -300,7 +300,10 @@ object SupplierOrders {
 
     /** What is in the list and what it takes, always the same three things: «€345» of «€407», «mancano €62» / «raggiunto»; nothing in the list yet: «€457 ordinabili» when what is suggested is enough
      *  for the minimum, «consigliati €44» when it is not (RONALDO, 2027-01-02: it must not read like an amount the store is asked to order). */
-    data class Goal(val now: String, val min: String, val note: String, val ok: Boolean, val part: Float, val quiet: Boolean)
+    data class Goal(val now: String, val min: String, val note: String, val ok: Boolean, val part: Float, val quiet: Boolean) {
+        /** «€457 ordinabili»: in green. */
+        val can get() = note.endsWith(" ordinabili")
+    }
     fun goal(c: SCard): Goal {
         val m = c.goal
         val eur = m?.eur ?: true
