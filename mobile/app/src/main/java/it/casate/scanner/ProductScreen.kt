@@ -195,7 +195,7 @@ internal fun MainActivity.showScanPage(typing: Boolean = false) {
         }
         tick.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(android.view.animation.OvershootInterpolator(2f)).start()
         hint.text = raw
-        main.postDelayed({ if (inDetersivi()) { render(); onScan(raw) } else showProduct(raw) }, 420)
+        main.postDelayed({ if (inDetersivi()) { render(); onScan(raw) } else if (!ORDERS_LIVE || tab != MainActivity.Tab.SUPPLIERS || !supplierScan(raw, null)) showProduct(raw) }, 420)
     }
     // products found while typing: the DETERSIVI catalog at once (with «Ordinabile», «Non in Griglia · solo urgenze»…
     // like the old search of the home, 2026-12-10 the store: «you see at once what can be ordered»), then every other
@@ -285,7 +285,10 @@ internal fun MainActivity.showProduct(raw: String) {
     val info = catalog?.info(raw)
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
-    root.addView(header("Scheda prodotto", store, C.MUTED) { render() })
+    val head = header("Scheda prodotto", store, C.MUTED) { render() }
+    val logoBox = FrameLayout(this)          // the supplier's logo at the top right, when there is one (2026-12-31)
+    (head.getChildAt(0) as LinearLayout).addView(logoBox, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
+    root.addView(head)
     val body = ui.col()
     body.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(24))
     root.addView(ScrollView(this).apply { addView(body) }, ui.lp(h = 0, weight = 1f))
@@ -304,6 +307,8 @@ internal fun MainActivity.showProduct(raw: String) {
         // department · supplier on the small blue line above the name, as on «Nuovo trasferimento» (2026-12-19, the
         // store: the «FORNITORE» row under the barcode spoilt the card and cut the name in half): up to two lines, whole
         val supplier = card?.supplier?.trim()?.ifEmpty { null }?.let { shortSupplier(it) }
+        logoBox.removeAllViews()
+        card?.supplier?.takeIf { ORDERS_LIVE && Logos.of(it) != 0 }?.let { s -> logoBox.addView(logo(s, 84, 46)) }
         val kicker = listOfNotNull(card?.dept?.ifEmpty { null }, supplier).joinToString(" · ")
         if (kicker.isNotEmpty()) ht.addView(ui.text(kicker.uppercase(), 11f, C.BLUE_INK, ui.bold).apply { letterSpacing = 0.06f }.lines(2))
         ht.addView(ui.text(name, 18f, C.INK, ui.bold).lines(3), ui.lp(top = 2))
@@ -400,7 +405,7 @@ internal fun MainActivity.showProduct(raw: String) {
                 InStore.monthAvg(m)?.let { Stat("Media al mese", n(Math.round(it).toDouble()), "pz") },
             ))
             body.addView(st, ui.lp(top = 12))
-            body.addView(navRow(Icons.CLOCK, C.BLUE_INK, C.BLUE_SOFT, "Vendite mese per mese", "Anche l'anno prima · $store") {
+            body.addView(navRow(Pics.CLOCK, "Vendite mese per mese", "Anche l'anno prima · $store") {
                 showInStore(ean, name, local, null, salesOnly = true) { showProduct(raw) }
             }, ui.lp(top = 8))
         }
@@ -412,7 +417,7 @@ internal fun MainActivity.showProduct(raw: String) {
             ))
             body.addView(st, ui.lp(top = 12))
             // the whole story of this store: sales month by month (and a year earlier), arrivals, stock check
-            if (info.months != null || info.arrivals.isNotEmpty()) body.addView(navRow(Icons.CLOCK, C.BLUE_INK, C.BLUE_SOFT,
+            if (info.months != null || info.arrivals.isNotEmpty()) body.addView(navRow(Pics.CLOCK,
                 "Vendite e arrivi", "Mese per mese, anche l'anno prima · $store") {
                 showInStore(ean, name, info, item?.pack ?: info.pack) { showProduct(raw) }
             }, ui.lp(top = 8))
@@ -433,7 +438,7 @@ internal fun MainActivity.showProduct(raw: String) {
             val r = ui.row()
             r.background = ui.bg(C.CARD, 18, C.LINE)
             r.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12))
-            r.addView(ui.iconBadge(Icons.BOTTLE, C.BLUE_SOFT, C.BLUE_INK, 40, 20, 2.2f), ui.fixed(40, 40))
+            r.addView(ui.pic(Pics.BOTTLE), ui.fixed(40, 40))
             val t = ui.col()
             t.addView(ui.text("È un articolo DETERSIVI", 15f, C.INK, ui.bold).oneLine())
             t.addView(ui.text("Apri la sua scheda per ordinarlo", 12f, C.MUTED).oneLine(), ui.lp(top = 1))

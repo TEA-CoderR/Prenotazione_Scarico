@@ -91,7 +91,7 @@ data class ProductRequest(
     val messages: List<RequestMessage> = emptyList(),
 ) {
     /** The office answered (or asked something) and nobody on the store's scanners has looked at it yet. */
-    val unseen get() = (status == "answered" || status == "info") && seenAt == 0L
+    val unseen get() = (status == "answered" || status == "info") && seenAt == 0L && !Proposals.waiting(this)
 
     /** The conversation to show: the messages, or what the old fields still say. */
     fun thread(): List<RequestMessage> {
@@ -138,6 +138,9 @@ class StoreList(var server: ServerView? = null, val pending: LinkedHashMap<Strin
     fun report(ean: String, now: Long = System.currentTimeMillis()): StockReport? =
         server?.stockReports.orEmpty().filter { it.ean == ean }.maxByOrNull { it.createdAt }
             ?.takeIf { it.status == "open" || now - maxOf(it.handledAt, it.createdAt) < 14L * 86_400_000 }
+
+    /** Counted by the store in the last days and not refused by the office: «too much stock» needs no second look (RONALDO, 2027-01-02). */
+    fun counted(ean: String, now: Long = System.currentTimeMillis()): Boolean = report(ean, now)?.let { it.status != "rejected" } == true
 
     val openReports get() = server?.stockReports.orEmpty().count { it.status == "open" }
 
@@ -256,6 +259,7 @@ class ToCount(saved: String = "") {
     fun remove(ean: String): Boolean = items.remove(key(ean)) != null
     fun has(ean: String) = key(ean) in items
     val size get() = items.size
+    fun replace(all: List<Item>) { items.clear(); for (i in all) items[key(i.ean)] = i }
     /** newest first */
     fun all(): List<Item> = items.values.sortedByDescending { it.at }
     fun save(): String = items.values.joinToString("\n") { "${it.ean}\t${it.name}\t${it.at}" }
@@ -293,7 +297,7 @@ object Requests {
             "use" -> "Ordina un altro articolo"
             "griglia" -> "Aggiunto in Griglia"
             "once" -> "Ordinato per questa settimana"
-            "direct" -> "Si ordina dal fornitore diretto"
+            "direct" -> if (Proposals.of(r)?.grid == true) "Aggiunto in Griglia" else "Si ordina dal fornitore diretto"
             "no" -> "Non lo trattiamo"
             else -> "Risposta dell'ufficio"
         }

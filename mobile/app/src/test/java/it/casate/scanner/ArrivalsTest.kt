@@ -33,4 +33,25 @@ class ArrivalsTest {
         assertEquals("Arrivato in parte" to 2, Arrivals.chip(v.recent[0], v.today))
         assertEquals("mer 9/12", Arrivals.day("2026-12-09"))
     }
+
+    @Test
+    fun packAndPieces() {
+        val o = Arrivals.parse(JSONObject("""{"id":1,"supplier":"FACCO","lines":[{"ean":"8000000000017","name":"A","boxes":5,"pack":6},
+            {"ean":"8000000000024","name":"B","boxes":2,"pack":null},{"ean":"8000000000031","name":"C","boxes":3,"pack":1},{"ean":"8000000000048","name":"D","boxes":7,"pack":270}]}"""))
+        assertEquals(listOf(6.0, 0.0, 0.0, 270.0), o.items.map { it.pack })
+        assertEquals("6 pz/collo", Arrivals.packText(6.0))
+        assertEquals("30 pz", Arrivals.piecesText(5.0, 6.0))
+        assertEquals("1.890 pz", Arrivals.piecesText(7.0, 270.0))
+        assertEquals("", Arrivals.packText(o.items[2].pack))
+        assertEquals("", Arrivals.piecesText(2.0, 0.0))
+    }
+
+    @Test
+    fun tilesKeepTheOrderOfTheScanner() {
+        val all = listOf("pre", "arr", "det", "for", "tra", "con")
+        assertEquals(all, TileOrder.apply("", all))
+        assertEquals(listOf("tra", "pre", "arr", "det", "for", "con"), TileOrder.apply("tra,old,pre,tra", all))
+        assertEquals(listOf("arr", "det", "pre", "for"), TileOrder.move(listOf("pre", "arr", "det", "for"), "pre", 2))
+        assertEquals(listOf("for", "pre", "arr", "det"), TileOrder.move(listOf("pre", "arr", "det", "for"), "for", 0))
+    }
 }

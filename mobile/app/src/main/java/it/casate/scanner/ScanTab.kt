@@ -30,7 +30,7 @@ internal fun MainActivity.scanTab(): View {
     val top = ui.row()
     // DETERSIVI is one module of the app now: the arrow goes back to «Oggi»
     val home = ui.icon(Icons.BACK, Color.WHITE, 34, 2.4f).apply {
-        setPadding(ui.dp(7), ui.dp(7), ui.dp(7), ui.dp(7)); background = ui.bg(C.BLUE, 10); contentDescription = "Oggi"
+        setPadding(ui.dp(7), ui.dp(7), ui.dp(7), ui.dp(7)); background = ui.bg(C.BLUE, 10); contentDescription = "Home"
     }
     ui.tap(home, 10, true) { go(MainActivity.Tab.HOME) }
     top.addView(home, ui.fixed(34, 34))
@@ -96,18 +96,6 @@ internal fun MainActivity.scanTab(): View {
     val body = ui.col()
     body.setPadding(ui.dp(18), ui.dp(16), ui.dp(18), ui.dp(12))
     val rest = ui.col()
-    flash?.let { msg ->
-        flash = null
-        val b = ui.row()
-        b.background = ui.bg(C.GREEN_SOFT, 14)
-        b.setPadding(ui.dp(14), ui.dp(11), ui.dp(14), ui.dp(11))
-        b.addView(ui.icon(Icons.CHECK, C.GREEN_INK, 18, 2.6f))
-        b.addView(ui.text(msg, 14f, C.GREEN_INK, ui.bold).lines(2), ui.lp(w = 0, weight = 1f, start = 10))
-        ui.tap(b, 14) { go(MainActivity.Tab.LIST) }
-        rest.addView(b, ui.lp(bottom = 12))
-        b.alpha = 0f
-        b.animate().alpha(1f).setDuration(200).start()
-    }
     update?.let { u ->
         val b = ui.row()
         b.background = ui.bg(C.BLUE_SOFT, 14, 0xFFC6D5FF.toInt())
@@ -131,10 +119,10 @@ internal fun MainActivity.scanTab(): View {
         c.background = ui.bg(C.CARD, 16, C.LINE)
         c.setPadding(ui.dp(14), ui.dp(10), ui.dp(10), ui.dp(4))
         c.addView(ui.text("DA FARE PRIMA DI INVIARE", 12f, C.MUTED, ui.bold))
-        fun todo(icon: Icons.Spec, fg: Int, fill: Int, title: String, sub: String, count: Int) {
+        fun todo(pic: Pics.Pic, fg: Int, title: String, sub: String, count: Int) {
             val r = ui.row()
             r.setPadding(0, ui.dp(8), 0, ui.dp(8))
-            r.addView(ui.iconBadge(icon, fill, fg, 34, 18, 2.2f))
+            r.addView(ui.pic(pic, 34))
             val t = ui.col()
             t.addView(ui.text(title, 14f, C.INK, ui.bold).oneLine())
             t.addView(ui.text(sub, 12f, C.MUTED).oneLine(), ui.lp(top = 1))
@@ -144,9 +132,9 @@ internal fun MainActivity.scanTab(): View {
             ui.tap(r, 10) { go(MainActivity.Tab.TASKS) }
             c.addView(r)
         }
-        if (nCount > 0) todo(Icons.LIST, C.AMBER_INK, C.AMBER_SOFT, "Da contare", "Conta la giacenza: l'ufficio la corregge", nCount)
-        if (nCheck > 0) todo(Icons.ALERT, C.AMBER_INK, C.AMBER_SOFT, "Da controllare", "Scorta alta, già in arrivo o non più ordinabile", nCheck)
-        if (back.isNotEmpty()) todo(Icons.REFRESH, C.GREEN_INK, C.GREEN_SOFT, "Di nuovo disponibili", "Li avevi chiesti: ora si possono ordinare", back.size)
+        if (nCount > 0) todo(Pics.COUNT, C.AMBER_INK, "Da contare", "Conta la giacenza: l'ufficio la corregge", nCount)
+        if (nCheck > 0) todo(Pics.ALERT, C.AMBER_INK, "Da controllare", "Scorta alta, già in arrivo o non più ordinabile", nCheck)
+        if (back.isNotEmpty()) todo(Pics.PRODUCT, C.GREEN_INK, "Di nuovo disponibili", "Li avevi chiesti: ora si possono ordinare", back.size)
         rest.addView(c, ui.lp(bottom = 12))
     }
 
@@ -159,7 +147,7 @@ internal fun MainActivity.scanTab(): View {
         val r = ui.row()
         r.background = ui.bg(if (toLook > 0) C.AMBER_SOFT else C.CARD, 16, if (toLook > 0) C.AMBER_LINE else C.LINE)
         r.setPadding(ui.dp(14), ui.dp(10), ui.dp(10), ui.dp(10))
-        r.addView(ui.iconBadge(Icons.SEND, if (toLook > 0) C.CARD else C.BLUE_SOFT, if (toLook > 0) C.AMBER_INK else C.BLUE_INK, 34, 18, 2.2f))
+        r.addView(ui.pic(Pics.SEND, 34))
         val t = ui.col()
         t.addView(ui.text("Richieste all'ufficio", 14f, C.INK, ui.bold).oneLine())
         t.addView(ui.text(listOfNotNull(

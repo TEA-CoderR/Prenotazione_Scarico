@@ -78,6 +78,15 @@ fun Ui.primary(label: String, color: Int = C.BLUE, enabled: Boolean = true, icon
     return tap(r, 16, enabled) { r.haptic(); if (enabled) onClick() else whyDisabled?.invoke() }
 }
 
+/** Like [primary] for a longer text: no icon, the letters shrink a little when it would not fit («Aggiungi a La Briantina»). */
+fun Ui.primaryFit(label: String, color: Int, onClick: () -> Unit): View {
+    val t = text(label, 16f, Color.WHITE, bold).apply {
+        gravity = Gravity.CENTER; maxLines = 1; background = bg(color, 16); setPadding(dp(8), 0, dp(8), 0); contentDescription = label
+        setAutoSizeTextTypeUniformWithConfiguration(13, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+    }
+    return tap(t, 16) { t.haptic(); onClick() }
+}
+
 /** Quiet text action ("Annulla", "Togli dalla lista"). */
 fun Ui.ghost(label: String, color: Int = C.INK, onClick: () -> Unit): View {
     val t = text(label, 15f, color, medium).apply { gravity = Gravity.CENTER; minHeight = dp(48); setPadding(dp(16), 0, dp(16), 0) }
@@ -192,7 +201,9 @@ fun Ui.iconTap(spec: Icons.Spec, color: Int, desc: String, onDark: Boolean = fal
  */
 class Stepper(private val ui: Ui, private val get: () -> Int, private val set: (Int) -> Unit, private val min: Int,
               private val size: Int, private val numSize: Float, private val title: String,
-              private val onChange: () -> Unit, private val onDone: () -> Unit, pill: Boolean = size <= 40) {
+              private val onChange: () -> Unit, private val onDone: () -> Unit, pill: Boolean = size <= 40,
+              /** width of − and + (dp) · grey − and number at the minimum (a row that is not in the list) */
+              private val keyWide: Int = size, private val greyMin: Boolean = false) {
     /** What the middle shows (null = the number); used by «Colli» of «Nuovo trasferimento» (2026-12-19). */
     var show: (() -> CharSequence)? = null
     /** The value after `d` steps (null = value + d): e.g. one box more / less. */
@@ -204,19 +215,27 @@ class Stepper(private val ui: Ui, private val get: () -> Int, private val set: (
     val view: LinearLayout = ui.row()
     /** Small stepper of the list rows: one outlined pill (− n +); big one: two outlined keys. */
     private val compact = pill
+    private var minus: View? = null
 
     init {
         if (compact) view.background = ui.bg(C.CARD, 12, C.LINE2)
-        view.addView(key(Icons.MINUS, -1, false), LinearLayout.LayoutParams(ui.dp(size), ui.dp(size)))
+        view.addView(key(Icons.MINUS, -1, false), LinearLayout.LayoutParams(ui.dp(keyWide), ui.dp(size)))
         val mid = FrameLayout(view.context)
         mid.addView(num, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER))
         mid.contentDescription = "Scrivi il numero"
         ui.tap(mid, 12) { type() }
         view.addView(mid, LinearLayout.LayoutParams(0, ui.dp(size), 1f))
-        view.addView(key(Icons.PLUS, 1, true), LinearLayout.LayoutParams(ui.dp(size), ui.dp(size)))
+        view.addView(key(Icons.PLUS, 1, true), LinearLayout.LayoutParams(ui.dp(keyWide), ui.dp(size)))
+        grey()
     }
 
-    fun refresh() { num.text = show?.invoke() ?: "${get()}" }
+    fun refresh() { num.text = show?.invoke() ?: "${get()}"; grey() }
+    private fun grey() {
+        if (!greyMin) return
+        val low = get() <= min
+        num.setTextColor(if (low) C.MUTED else C.INK)
+        minus?.alpha = if (low) 0.35f else 1f
+    }
 
     private fun step(d: Int): Boolean {
         val nv = (stepBy?.invoke(get(), d) ?: (get() + d)).coerceIn(min, 9999)
@@ -233,7 +252,7 @@ class Stepper(private val ui: Ui, private val get: () -> Int, private val set: (
     private fun key(spec: Icons.Spec, dir: Int, dark: Boolean): View {
         val f = FrameLayout(view.context)
         f.background = ui.ripple(if (compact) ui.bg(0x00FFFFFF, 12) else ui.bg(C.CARD, 18, C.LINE2), if (compact) 12 else 18, false)
-        f.addView(ui.icon(spec, C.BLUE, size / 2 - 4, 2.2f),
+        f.addView(ui.icon(spec, C.BLUE, size / 2 - 4, 2.2f).also { if (dir < 0) minus = it },
             FrameLayout.LayoutParams(ui.dp(size / 2 - 4), ui.dp(size / 2 - 4), Gravity.CENTER))
         f.contentDescription = if (dir > 0) "Aggiungi" else "Togli"
         f.isClickable = true

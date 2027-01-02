@@ -5,6 +5,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -23,15 +24,28 @@ internal class Pending(val scan: String, val verdict: Verdict, var boxes: Int, v
     var fresh = true
     /** The office's answer to a stock report (corrected / rejected) shown on this card: it stays while the card is redrawn. */
     var answerShown: Int? = null
+    /** «Altri fornitori» (SuppliersPages.kt): the supplier whose list this item goes in, and the page under the card. */
+    var supplier: String? = null
+    var after: (() -> Unit)? = null
+    /** An item in no Griglia: the store says whose it is (ProposalPage.kt). */
+    var prop: Prop? = null
+    /** It goes in another module's list: the name of the page under the card, where the store goes back (Route). */
+    var from: String? = null
+    /** This store's numbers of an item that is not in the catalog (asked to the server). */
+    var info: StoreInfo? = null
+    /** The head office orders it: the product and its numbers only. */
+    var office = false
     val orderable get() = verdict.kind == Kind.ORDER || verdict.kind == Kind.SUBSTITUTE || verdict.kind == Kind.URGENT_ONLY
 }
 
 internal val WHY_REASONS = listOf("Promozione o volantino", "Più spazio a scaffale", "Richiesto da un cliente", "Giacenza sbagliata", "Altro")
 internal val URGENT_REASONS = listOf("Scaffale vuoto", "Cliente in attesa", "Promozione in corso", "Il diretto arriva tardi", "Altro")
 
-internal fun MainActivity.openItem(raw: String) {
+/** from = scanned in another module («La Briantina»): the card adds to DETERSIVI, then [after] brings back there. */
+internal fun MainActivity.openItem(raw: String, from: String? = null, after: (() -> Unit)? = null) {
     val cat = catalog ?: return
     val v = cat.judge(raw)
+    if (from == null && openElsewhere(raw, v)) return
     val target = targetEan(v, raw)
     val inList = list.line(target)
     val info = cat.info(target)
@@ -43,8 +57,78 @@ internal fun MainActivity.openItem(raw: String) {
     val p = Pending(raw, v, start, remind = inList?.kind != "griglia")
     if (v.kind == Kind.URGENT_ONLY) inList?.reason?.let { r -> if (r in URGENT_REASONS) p.reason = r else { p.reason = "Altro"; p.other = r } }
     else if (inList != null && !inList.reason.isNullOrEmpty()) p.reason = inList.reason.takeIf { it in WHY_REASONS } ?: run { p.other = inList.reason; "Altro" }
+    p.from = from
+    p.after = after
     pending = p
     beep(v.kind)
+    showItem()
+    sheet.top()
+    // not in the catalog: the office's data may know whose it is
+    if (v.kind == Kind.UNKNOWN && ORDERS_LIVE) whoseIs(raw) { c ->
+        if (pending === p && sheet.isOpen && p.mode == 0 && Route.dropped(c.supplier, cat.supplierNames, suppliers?.plans.orEmpty())) openOut(raw, c, from, after)
+    }
+}
+
+/** The product of a scan from the server; nothing when it is not there or the scanner is offline. */
+private fun MainActivity.whoseIs(raw: String, then: (ProductCard) -> Unit) {
+    val ks = (listOfNotNull(catalog?.find(raw)?.ean) + Catalog.keys(raw)).distinct()
+    io.execute {
+        val c = runCatching { ks.firstNotNullOfOrNull { api.fetchProduct(it) } }.getOrNull() ?: return@execute
+        main.post { if (!isDestroyed) then(c) }
+    }
+}
+
+/** «Fuori assortimento», the same card from every module. [card] = an item that is not in the catalog. */
+internal fun MainActivity.openOut(raw: String, card: ProductCard?, from: String?, after: (() -> Unit)?) {
+    val item = catalog?.find(raw) ?: Item(Catalog.keys(raw).firstOrNull() ?: raw, card?.name.orEmpty(), 0, emptyList(), "", "", "", card?.pack)
+    val p = Pending(raw, Verdict(Kind.OUT, item, null), 1, remind = false)
+    p.info = card?.let { catalog?.info(item.ean) ?: Products.stockInfo(it) }
+    p.from = from
+    p.after = after
+    pending = p
+    beep(Kind.OUT)
+    showItem()
+    sheet.top()
+    // an item of a supplier the store orders from: there it can be proposed for its list
+    if (from != null && card == null) whoseIs(raw) { c ->
+        if (pending === p && sheet.isOpen && p.mode == 0 && Proposals.plan(suppliers?.plans.orEmpty(), c.supplier) != null) openProposal(raw, after ?: { render() })
+    }
+}
+
+/** The weekly supplier that has it in its list: key and the item's code there. */
+private fun MainActivity.weeklyOf(raw: String): Pair<String, String>? {
+    if (!ORDERS_LIVE) return null
+    val names = Catalog.keys(raw) + listOfNotNull(catalog?.find(raw)?.ean)
+    for (p in suppliers?.plans.orEmpty()) for (k in names) p.item(k)?.let { return p.key to it.ean }
+    return null
+}
+
+/** Something about the item is going on: a request to the office not closed. */
+private fun MainActivity.asked(ean: String) = list.request(ean)?.let { it.status != "cancelled" } == true
+
+/** Where an item scanned in DETERSIVI goes (Route). */
+internal fun MainActivity.routeDet(raw: String, v: Verdict): Route.To {
+    val target = targetEan(v, raw)
+    return Route.fromDet(v.kind, weeklyOf(raw) != null, ORDERS_LIVE && Route.office(v.item, suppliers?.plans.orEmpty()), list.line(target) != null || asked(target))
+}
+
+/** An item DETERSIVI cannot order, scanned there: on the card of its weekly supplier, or «Lo ordina l'ufficio». false = the DETERSIVI card. */
+private fun MainActivity.openElsewhere(raw: String, v: Verdict): Boolean {
+    when (routeDet(raw, v)) {
+        Route.To.WEEKLY -> weeklyOf(raw)!!.let { (key, ean) -> openSupplierItem(key, ean, raw, "DETERSIVI") { render() } }
+        Route.To.OFFICE -> openOffice(raw, v.item!!) { render() }
+        else -> return false
+    }
+    return true
+}
+
+/** An item the head office orders: what it is and this store's numbers, nothing to order. */
+internal fun MainActivity.openOffice(raw: String, item: Item, after: () -> Unit) {
+    val p = Pending(raw, Verdict(Kind.DIRECT_ONLY, item, null), 0, remind = false)
+    p.office = true
+    p.after = after
+    pending = p
+    beep(Kind.DIRECT_ONLY)
     showItem()
     sheet.top()
 }
@@ -58,24 +142,29 @@ internal fun MainActivity.showItem() {
     val v = p.verdict
     val target = targetEan(v, p.scan)
     val item = if (v.kind == Kind.SUBSTITUTE) v.substitute else v.item
-    val sys = catalog?.info(target)
+    val sup = p.supplier?.let { supRow(it, target) }
+    val sys = if (sup != null) supInfo(sup) else p.prop?.info ?: p.info ?: catalog?.info(target)
     val rep = list.report(target)
     // a stock the store reported (not handled yet): everything is computed with what was counted
     val info = if (rep?.status == "open") sys?.copy(stock = rep.counted.toDouble(), suspect = false) else sys
     val pack = info?.pack?.takeIf { it > 0 } ?: item?.pack
-    val inList = list.line(target)?.takeIf { it.boxes > 0 || it.kind == "remind" }
+    // a suggested item is in the supplier's list by itself, before anybody touches it: it says so too (RONALDO, 2027-01-01)
+    val inList = if (p.supplier != null) sup?.takeIf { it.inList }?.let { Line(it.item.ean, it.item.name, it.boxes, reason = it.line?.reason, updatedBy = it.line?.by, updatedAt = it.line?.at ?: 0) }
+        else list.line(target)?.takeIf { it.boxes > 0 || it.kind == "remind" }
     val adv = Catalog.advise(info, pack)
-    val name = item?.name?.ifEmpty { null } ?: "Articolo non in catalogo"
+    val name = item?.name?.ifEmpty { null } ?: p.prop?.noName() ?: "Articolo non in catalogo"
 
     sheet.onClose = { pending = null }
     // back: the stock choices → the item; then the card closes (the sales chart switches level only inside itself:
     // 2026-12-13 user — back / X stepping through the chart felt like many pages piled up)
-    sheet.onBack = { if (p.mode == 1) { p.mode = 0; showItem(); true } else false }
+    sheet.onBack = { if (p.mode == 1) { p.mode = 0; showItem(); true } else p.after?.let { sheet.close(); it(); true } ?: false }
     if (p.mode == 1 && sys != null) return stockChoices(p, target, name, sys)
 
     val body = ui.col()
     body.setPadding(ui.dp(12), 0, ui.dp(12), ui.dp(16))
-    val hero = heroBand(v, adv)
+    val strip = elsewhere(p, inList)
+    val band = heroBand(v, adv, line = supHero(p), own = if (p.office) OFFICE else p.prop?.let { propHero(it) }, right = heroMark(p), short = strip != null)
+    val hero = if (strip == null) band else ui.col().apply { addView(strip); addView(band) }
     val sub = v.kind == Kind.SUBSTITUTE
 
     // the product (for a substitute: the old one crossed out on top of the same card, then the new one)
@@ -107,14 +196,23 @@ internal fun MainActivity.showItem() {
     }
     val pr = ui.row(Gravity.TOP)
     pr.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12))
-    pr.addView(ui.photo(item?.ean ?: p.scan, name, 92, if (v.kind == Kind.NOT_AVAILABLE) C.AMBER_INK else kindColor(v.kind)))
+    pr.addView(ui.photo(item?.ean ?: p.scan, name, if (strip != null) 72 else 92, if (v.kind == Kind.NOT_AVAILABLE) C.AMBER_INK else kindColor(v.kind)))
     val tc = ui.col()
     if (sub) tc.addView(ui.text("ORDINA QUESTO AL SUO POSTO", 10f, C.BLUE, ui.bold).oneLine(), ui.lp(bottom = 2))
     tc.addView(ui.text(name, 16f, C.INK, ui.bold).lines(2))
     tc.addView(ui.num((item?.ean ?: p.scan) + (pack?.let { " · ${n(it)} pz/collo" } ?: ""), 12f, C.MUTED).oneLine(), ui.lp(top = 3))
-    priceLine(info)?.let { tc.addView(it, ui.lp(top = 7)) }
+    // the supplier («Altri fornitori»): bottom right, beside the price when there is one
+    val who = if (p.office) v.item?.direct else p.supplier?.let { k -> suppliers?.plans?.firstOrNull { it.key == k } }?.name
+    val mark = who?.takeIf { p.from == null || Logos.of(it) == 0 }?.let { supplierMark(it, 28) }
+    val pl = priceLine(info, mark)
+    if (pl != null) tc.addView(pl, ui.lp(top = 7))
+    else if (mark != null) tc.addView(View(this), ui.lp(h = 29))          // its room when the name takes two lines
     pr.addView(tc, ui.lp(w = 0, weight = 1f, start = 12))
-    pc.addView(pr)
+    val pf = FrameLayout(this)
+    pf.addView(pr)
+    if (pl == null && mark != null) pf.addView(mark, FrameLayout.LayoutParams(mark.layoutParams.width, mark.layoutParams.height, Gravity.BOTTOM or Gravity.END)
+        .apply { setMargins(ui.dp(if (strip != null) 96 else 116), 0, ui.dp(12), ui.dp(12)) })
+    pc.addView(pf)
     body.addView(pc)
 
     // this store's numbers: one card, four cells (tap = «In negozio»; «Venduti» switches 30 / 60 / 90 days)
@@ -187,8 +285,8 @@ internal fun MainActivity.showItem() {
     }
 
     // already in the list (someone else may have put it there)
-    if ((v.kind == Kind.ORDER || sub || v.kind == Kind.URGENT_ONLY) && inList != null && inList.boxes > 0) {
-        val by = if (!inList.updatedBy.isNullOrEmpty() && inList.updatedBy != api.deviceName) " · aggiunto da ${inList.updatedBy}" else ""
+    if (strip == null && (v.kind == Kind.ORDER || sub || v.kind == Kind.URGENT_ONLY) && inList != null && inList.boxes > 0) {
+        val by = addedBy(inList)
         val r = ui.row()
         r.background = ui.bg(C.BLUE_SOFT, 14)
         r.setPadding(ui.dp(12), ui.dp(9), ui.dp(12), ui.dp(9))
@@ -197,7 +295,8 @@ internal fun MainActivity.showItem() {
         body.addView(r, ui.lp(top = 8))
     }
 
-    when (v.kind) {
+    if (p.prop != null) body.addView(propCard(p, target), ui.lp(top = 8))
+    else if (!p.office) when (v.kind) {
         Kind.DIRECT_ONLY, Kind.UNKNOWN -> {
             val d = v.item?.direct.orEmpty()
             body.addView(infoCard(if (d.isNotEmpty()) Icons.TRUCK else Icons.INFO, if (d.isNotEmpty()) C.GREEN_INK else C.MUTED,
@@ -210,10 +309,10 @@ internal fun MainActivity.showItem() {
         Kind.OUT -> body.addView(outCard(v.item!!, info), ui.lp(top = 8))
         else -> {}
     }
-    if (Requests.eligible(v)) requestBlock(body, target)
+    if (p.prop == null && !p.office && Requests.eligible(v)) requestBlock(body, target)
 
     // sales month → week → day (SalesChart.kt; DETERSIVO opens on the weeks) + the last delivery (what used to be one tap away)
-    val chart = if (info != null) salesChart(info, p.chart, 112) { p.chart = it } else null
+    val chart = if (info != null && p.prop == null) salesChart(info, p.chart, 102) { p.chart = it } else null
     if (info != null && chart != null) {
         val sc = ui.card(18)
         sc.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
@@ -232,18 +331,20 @@ internal fun MainActivity.showItem() {
         ui.tap(sc, 18) { open() }
         body.addView(sc, ui.lp(top = 8))
     }
-    lastWeekLine(target)?.let { body.addView(it, ui.lp(top = 12)) }
+    if (sup == null && p.prop == null) lastWeekLine(target)?.let { body.addView(it, ui.lp(top = 12)) }
 
-    val hc = heroColor(v.kind)
-    sheet.show(hero, body, actions(p, v, target, item, info, sys, adv, inList, rep, pack), animate = p.fresh, color = hc.first, darkIcons = hc.second, overlap = true)
+    val hc = if (p.office) OFFICE.bg to false else p.prop?.let { propHero(it).bg to false } ?: heroColor(v.kind)
+    sheet.show(hero, body, if (p.office) officeFoot(p) else if (p.prop != null) propActions(p, target, name, pack) else actions(p, v, target, item, info, sys, adv, inList, rep, pack), animate = p.fresh,
+        color = if (strip != null) ELSEWHERE else hc.first, darkIcons = strip != null || hc.second, overlap = true)
     p.fresh = false
 }
 
 /**
  * The prices on the product card: sale price (struck through when on offer) with the OFFERTA chip, and the price
  * in the next VOLANTINO (violet) on the line below. The purchase price is never shown.
+ * mark = the supplier at the right of the price; the offer then goes on the line below.
  */
-private fun MainActivity.priceLine(info: StoreInfo?): View? {
+private fun MainActivity.priceLine(info: StoreInfo?, mark: View? = null): View? {
     val price = info?.price?.takeIf { it > 0 }
     val promo = info?.promoPrice?.takeIf { it > 0 }
     val v = catalog?.volantino
@@ -256,9 +357,16 @@ private fun MainActivity.priceLine(info: StoreInfo?): View? {
         if (promo != null) ui.struck(sale).setTextColor(C.FAINT)
         pr.addView(sale, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, bottom = 0))
     }
-    if (promo != null) pr.addView(ui.chip("OFFERTA " + eur(promo) + (if (info.promoEnd.isNotEmpty()) " · fino " + info.promoEnd else ""), Color.WHITE, C.RED, 11f),
-        ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = if (price != null) 8 else 0))
+    val offer = if (promo != null) ui.chip("OFFERTA " + eur(promo) + (if (info.promoEnd.isNotEmpty()) " · fino " + info.promoEnd else ""), Color.WHITE, C.RED, 11f) else null
+    if (offer != null && mark == null) pr.addView(offer, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = if (price != null) 8 else 0))
+    if (mark != null) {
+        // the name of a supplier without a logo gives way («…»), the price never
+        val f = FrameLayout(this)
+        f.addView(mark, FrameLayout.LayoutParams(mark.layoutParams.width, mark.layoutParams.height, Gravity.END or Gravity.CENTER_VERTICAL))
+        pr.addView(f, ui.lp(w = 0, weight = 1f, start = 8))
+    }
     if (pr.childCount > 0) box.addView(pr)
+    if (offer != null && mark != null) box.addView(offer, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, top = 4))
     if (next != null) {
         val vp = info!!.vol!!.price?.takeIf { it > 0 }
         val chip = ui.chip("VOLANTINO" + (if (vp != null) " " + eur(vp) else "") + " · " + next.first, Color.WHITE, C.VIOLET, 11f).apply {
@@ -269,10 +377,65 @@ private fun MainActivity.priceLine(info: StoreInfo?): View? {
     return box
 }
 
+/** Whose item it is and the day it is ordered (instead of the DETERSIVI wholesalers). */
+private fun MainActivity.supHero(p: Pending): String? = p.supplier?.let { k -> suppliers?.plans?.firstOrNull { it.key == k } }
+    ?.let { s -> s.item(targetEan(p.verdict, p.scan))?.takeIf { it.newSince != null && it.sold90 <= 0 && it.lastDays == null }?.let { i -> return SupplierOrders.newBand(s, i) }; s }
+    ?.let { (if (p.from != null) "Fornitore settimanale · " else "In Griglia · ${Orders.name(it.name)}, ") + SupplierOrders.DAYS[it.day - 1].lowercase() }
+    ?: if (p.from != null && p.verdict.kind == Kind.ORDER) "In Griglia DETERSIVI" + (list.server?.week?.let { " · " + weekNo(it).lowercase() } ?: "") else null
+
+private fun MainActivity.addedBy(l: Line) = if (!l.updatedBy.isNullOrEmpty() && l.updatedBy != api.deviceName) " · aggiunto da ${l.updatedBy}" else ""
+
+private val ELSEWHERE = 0xFFFFC93C.toInt()
+
+/**
+ * The yellow strip on top of an item that goes in another list than the one on screen (RONALDO, 2027-01-01: the store thought it had
+ * ordered it in DETERSIVI): whose it is, and where it is added. null = it is of the page under the card.
+ */
+private fun MainActivity.elsewhere(p: Pending, inList: Line?): View? {
+    val from = p.from ?: return null
+    if (p.office || p.prop != null || p.verdict.kind == Kind.OUT || p.verdict.kind == Kind.UNKNOWN) return null
+    val (title, sub) = Route.strip(listName(p), from, inList?.boxes ?: 0)
+    val r = ui.row()
+    r.setBackgroundColor(ELSEWHERE)
+    r.setPadding(ui.dp(14), ui.dp(9), ui.dp(14), ui.dp(9))
+    r.addView(ui.iconBadge(Icons.SWAP, C.NAVY, ELSEWHERE, 34, 20, 2.4f), ui.fixed(34, 34))
+    val t = ui.col()
+    t.addView(ui.text(title, 18f, C.INK, ui.bold).lines(2))
+    t.addView(ui.text(sub + (inList?.takeIf { it.boxes > 0 }?.let { addedBy(it) } ?: ""), 14f, C.INK).lines(2))
+    r.addView(t, ui.lp(w = 0, weight = 1f, start = 11))
+    r.contentDescription = "$title. $sub"
+    return r
+}
+
+/** Whose list the item goes in when it is not the page's: its logo, or «DETERSIVI», in place of the week. */
+private fun MainActivity.heroMark(p: Pending): View? {
+    if (p.from == null || p.verdict.kind == Kind.OUT) return null      // the same card in both modules
+    if (p.supplier == null) return ui.text("DETERSIVI", 13f, heroColor(p.verdict.kind).first.let { if (it == C.AMBER) C.AMBER_INK else it }, ui.bold).apply {
+        background = ui.bg(Color.WHITE, 999); setPadding(ui.dp(10), ui.dp(5), ui.dp(10), ui.dp(5))
+    }
+    val name = suppliers?.plans?.firstOrNull { it.key == p.supplier }?.name ?: return null
+    if (Logos.of(name) == 0) return null
+    return FrameLayout(this).apply {
+        background = ui.bg(Color.WHITE, 12)
+        addView(supplierMark(name, 26).also { (it as? android.widget.ImageView)?.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER }, FrameLayout.LayoutParams(ui.dp(76), ui.dp(26), Gravity.CENTER).apply { setMargins(ui.dp(6), ui.dp(4), ui.dp(6), ui.dp(4)) })
+    }
+}
+
+private val OFFICE = Hero(0xFF475569.toInt(), Color.WHITE, 0xFFE2E8F0.toInt(), Icons.STORE, "Lo ordina l'ufficio", "Non serve ordinarlo dal negozio")
+
+private fun MainActivity.officeFoot(p: Pending): View {
+    val c = ui.col()
+    c.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(12))
+    c.addView(ui.button("Chiudi", C.CARD, C.INK, outline = C.LINE2, size = 16f) { done(null) }, ui.lp(h = ui.dp(56)))
+    c.addView(ui.text("Oppure scansiona un altro articolo", 12f, C.MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 8))
+    return c
+}
+
+internal class Hero(val bg: Int, val fg: Int, val sub: Int, val icon: Icons.Spec, val title: String, val line: String)
+
 /** The coloured band of the verdict (v4: one line · close, badge, verdict, week; the reason under it). */
-private fun MainActivity.heroBand(v: Verdict, adv: Advice?, overlap: Boolean = true): View {
-    data class Hero(val bg: Int, val fg: Int, val sub: Int, val icon: Icons.Spec, val title: String, val line: String)
-    val h = when (v.kind) {
+private fun MainActivity.heroBand(v: Verdict, adv: Advice?, overlap: Boolean = true, line: String? = null, own: Hero? = null, right: View? = null, short: Boolean = false): View {
+    val h = own ?: when (v.kind) {
         // green = can be ordered (a fact about the item); whether the system advises it is said in the card below
         Kind.ORDER -> Hero(C.GREEN, Color.WHITE, 0xFFD5F5E8.toInt(), Icons.CHECK, "Ordinabile",
             if (adv?.boxes == 0) "In Griglia · per ora il sistema non lo consiglia"
@@ -287,12 +450,12 @@ private fun MainActivity.heroBand(v: Verdict, adv: Advice?, overlap: Boolean = t
         }
         Kind.DIRECT_ONLY -> Hero(C.RED, Color.WHITE, 0xFFFFD9D4.toInt(), Icons.BAN, "Non in Griglia", "Nessun grossista DETERSIVI lo ha")
         Kind.OUT -> Hero(C.STONE, Color.WHITE, 0xFFE7E5E4.toInt(), Icons.ARCHIVE, "Fuori assortimento",
-            if (v.item!!.griglia == 2) "Tolto dalla Griglia DETERSIVI · nessun fornitore diretto" else "Né in Griglia DETERSIVI né dai fornitori diretti")
+            if (v.item!!.griglia == 2) "Tolto dalla Griglia DETERSIVI · nessun fornitore diretto" else "Non è in Griglia né nelle liste dei fornitori")
         Kind.UNKNOWN -> Hero(0xFF475569.toInt(), Color.WHITE, 0xFFE2E8F0.toInt(), Icons.INFO, "Sconosciuto", "Non è in Griglia né nei listini dei grossisti")
     }
     val c = ui.col()
     c.setBackgroundColor(h.bg)
-    c.setPadding(ui.dp(14), ui.dp(18), ui.dp(14), ui.dp(if (overlap) 42 else 32))
+    c.setPadding(ui.dp(14), ui.dp(if (short) 14 else 18), ui.dp(14), ui.dp(if (overlap) 42 else 32))
     val light = h.fg != Color.WHITE
     val top = ui.row()
     val x = ui.icon(Icons.CLOSE, h.fg, 34, 2.4f).apply {
@@ -302,14 +465,15 @@ private fun MainActivity.heroBand(v: Verdict, adv: Advice?, overlap: Boolean = t
     top.addView(x, ui.fixed(34, 34))
     top.addView(ui.iconBadge(h.icon, if (light) 0xE62B1A00.toInt() else Color.WHITE, h.bg, 30, 17, 2.8f),
         LinearLayout.LayoutParams(ui.dp(30), ui.dp(30)).apply { marginStart = ui.dp(10) })
-    top.addView(ui.text(h.title, 22f, h.fg, ui.bold).apply { letterSpacing = -0.01f; includeFontPadding = false }.oneLine(),
+    top.addView(ui.text(h.title, if (h.title.length > 16) 20f else 22f, h.fg, ui.bold).apply { letterSpacing = -0.01f; includeFontPadding = false }.oneLine(),
         ui.lp(w = 0, weight = 1f, start = 10))
     val wk = list.server?.week?.let { weekNo(it).lowercase() }.orEmpty()
-    if (wk.isNotEmpty()) top.addView(ui.text(wk, 11f, h.fg, ui.bold).apply {
+    if (right != null) top.addView(right, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
+    else if (wk.isNotEmpty() && own !== OFFICE) top.addView(ui.text(wk, 11f, h.fg, ui.bold).apply {
         background = ui.bg(if (light) 0x1F000000 else 0x29000000, 999); setPadding(ui.dp(10), ui.dp(5), ui.dp(10), ui.dp(5))
     }, ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
     c.addView(top)
-    c.addView(ui.text(h.line, 13f, h.sub).lines(2), ui.lp(top = 6, start = 44))
+    if (!short || v.kind != Kind.ORDER) c.addView(ui.text(line ?: h.line, 13f, h.sub).lines(2), ui.lp(top = 6, start = 44))
     return c
 }
 
@@ -414,7 +578,7 @@ private fun MainActivity.stockRow(p: Pending, ean: String, name: String, sys: St
             set(C.RED_BG, 0xFFF7C6C0.toInt(), Icons.ALERT, C.RED_INK, "Segnalazione respinta",
                 rep.answer.ifEmpty { "Chiedi all'ufficio acquisti" }, ui.outline("Riconta", C.RED_INK, 0xFFF7C6C0.toInt()) { recount() })
         }
-        toCount.has(ean) -> set(C.AMBER_SOFT, C.AMBER_LINE, Icons.LIST, C.AMBER_INK, "In «Da contare»", "Contalo prima di inviare la lista",
+        toCount.has(ean) -> set(C.AMBER_SOFT, C.AMBER_LINE, Icons.LIST, C.AMBER_INK, "In «Da contare»", if (p.supplier != null) "Lo conti quando vuoi" else "Contalo prima di inviare la lista",
             ui.outline("Conta ora", C.AMBER_INK, C.AMBER) { recount() })
         sys.suspect && (sys.stock ?: 0.0) > 0 -> set(C.AMBER_SOFT, C.AMBER_LINE, Icons.ALERT, C.AMBER_INK, "Giacenza da verificare",
             sys.lastSaleDays?.let { "Nessuna vendita da $it giorni" } ?: "Non si vende da molto",
@@ -481,7 +645,7 @@ private fun MainActivity.askReason(title: String, why: String, sub: String, acce
 private val REASON_ICONS = mapOf(
     "Scaffale vuoto" to Icons.BOX, "Cliente in attesa" to Icons.STORE, "Promozione in corso" to Icons.TAG,
     "Il diretto arriva tardi" to Icons.TRUCK, "Promozione o volantino" to Icons.LEAFLET, "Più spazio a scaffale" to Icons.PLUS,
-    "Richiesto da un cliente" to Icons.STORE,
+    "Richiesto da un cliente" to Icons.STORE, SupplierOrders.WHY_MIN to Icons.CART,
 )
 
 /** A reason is needed when the system would not order it, or far fewer boxes (stock being corrected: no). */
@@ -541,7 +705,7 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
     fun stepRow(min: Int, onChange: () -> Unit, main: View) {
         val r = ui.row()
         val st = Stepper(ui, { p.boxes }, { p.boxes = it }, min, 56, 26f, "Quanti colli?", onChange = onChange, onDone = { showItem() }, pill = true)
-        r.addView(st.view, ui.fixed(156, 56))
+        r.addView(st.view, ui.fixed(if (p.from != null) 136 else 156, 56))
         r.addView(main, ui.lp(w = 0, h = ui.dp(56), weight = 1f, start = 10))
         c.addView(r, ui.lp(top = 12))
     }
@@ -549,7 +713,10 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
     fun foot(hint: String?, remove: (() -> Unit)?) {
         if (hint == null && remove == null) return
         val r = ui.row(Gravity.CENTER)
-        if (hint != null) {
+        if (hint != null && p.from != null) {
+            r.addView(ui.text("Poi torni a ", 12f, C.MUTED), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+            r.addView(ui.text(p.from!!, 12f, C.INK, ui.bold).oneLine(), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+        } else if (hint != null) {
             r.addView(ui.icon(Icons.BARCODE, C.FAINT, 13, 2f))
             r.addView(ui.text(hint, 12f, C.MUTED), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 5))
         }
@@ -565,7 +732,11 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
         Kind.ORDER, Kind.SUBSTITUTE -> {
             val b = adv.boxes
             val inIt = inList != null && inList.boxes > 0
-            val need = p.boxes > 0 && needsWhy(p, info, adv)
+            // «Altri fornitori»: the reason given for these boxes stands
+            val told = p.supplier != null && inIt && inList!!.boxes == p.boxes && !inList.reason.isNullOrEmpty()
+            // a new item: the system has no sales to go by, so there is nothing to explain
+            val fresh = p.supplier?.let { k -> supRow(k, target)?.item }?.takeIf { it.newSince != null && it.sold90 <= 0 && it.lastDays == null }
+            val need = p.boxes > 0 && !told && fresh == null && needsWhy(p, info, adv)
             var chip: View? = null
             if (b != null) {
                 val ch = ui.row()
@@ -579,11 +750,14 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
                 chip = ch
             }
             head(if (v.kind == Kind.SUBSTITUTE) "Quanti colli del nuovo?" else "Quanti colli?", chip)
-            line(if (b == 0) "Il sistema non lo ordinerebbe · " + adv.reason else adv.reason, if (b == 0) C.AMBER_INK else C.MUTED)
-            dataAge()?.let { line(it, C.AMBER_INK, 11f) }
+            if (fresh != null && (b ?: 0) == 0) line("Novità: il sistema non ha ancora vendite")
+            else line(if (b == 0) "Il sistema non lo ordinerebbe · " + adv.reason else adv.reason, if (b == 0) C.AMBER_INK else C.MUTED)
+            if (p.supplier == null) dataAge()?.let { line(it, C.AMBER_INK, 11f) }
             // what the number means, updated while it changes
             val note = line("", C.INK, 12f, bold = true)
+            val total = p.supplier?.let { line("") }
             fun noteText() {
+                total?.text = supTotalLine(p.supplier!!, target, p.boxes)
                 val pcs = pack?.let { " = ${n(it * p.boxes)} pz" } ?: ""
                 val withPack = info?.copy(pack = pack) ?: pack?.let { StoreInfo(pack = it) }
                 val cover = Catalog.coverAfter(withPack, p.boxes)?.let { " · arrivi a ~${Catalog.months(it)}" } ?: ""
@@ -594,33 +768,39 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
             noteText()
             val same = inIt && inList!!.boxes == p.boxes
             val label = when {
-                same && !need -> "Va bene così"
+                p.from != null && !inIt -> Route.button(listName(p))
+                same && (!need || p.supplier != null) -> "Va bene così"
                 inIt -> "Cambia in ${p.boxes}"
                 v.kind == Kind.SUBSTITUTE -> "Ordina il nuovo"
                 else -> "Aggiungi in lista"
             }
             // 0 = take it out of the list (red) / don't order it
-            val main = if (p.boxes == 0) zeroButton(inIt) { if (inIt) confirmRemove(name, inList!!.boxes) { removeLine(target); done("Tolto dalla lista: ${name.take(36)}") } else done(null) }
-            else ui.primary(label, if (need) 0xFFB45309.toInt() else if (v.kind == Kind.SUBSTITUTE) C.BLUE else C.NAVY, true,
-                if (same) Icons.CHECK else Icons.PLUS) {
+            val saveIt = { go: () -> Unit -> val si = p.supplier?.let { k -> supRow(k, target)?.item }; if (si == null) go() else bigLineCheck(si, p.boxes, go = go) }
+            val added = p.supplier != null && inIt
+            val put = {
                 // ask again only if the decision changed since the saved reason
                 val saved = inList?.reason
                 val askAgain = need && (saved.isNullOrEmpty() || !inIt || (adv.boxes ?: 0) > 0 && Feedbacks.overOrder(adv.boxes!!, p.boxes) && !Feedbacks.overOrder(adv.boxes, inList!!.boxes))
-                if (!askAgain) { if (need && p.reason == null) p.reason = saved; done(commit(p, target, name)) }
+                if (!askAgain) { if (need && p.reason == null) p.reason = saved; saveIt { done(commit(p, target, name)) } }
                 else {
                     val bb = adv.boxes ?: 0
                     val why = if (bb == 0) "Il sistema non lo ordinerebbe" else "Ne metti ${p.boxes}, il sistema ne consiglia $bb"
                     val sub = if (bb == 0) adv.reason else "Scorta già sufficiente per il consigliato"
                     askReason("Perché lo ordini?", why, sub, C.AMBER, C.AMBER_SOFT, C.AMBER_INK,
-                        Feedbacks.byUse(WHY_REASONS.dropLast(1), api.whyUse) + "Altro",
+                        (if (p.supplier != null) listOf(SupplierOrders.WHY_MIN) else emptyList()) + Feedbacks.byUse(WHY_REASONS.dropLast(1), api.whyUse) + "Altro",
                         onStock = { p.mode = 1; p.stockForWhy = true; showItem() }) { r ->
                         p.reason = r; p.other = ""
-                        done(commit(p, target, name))
+                        saveIt { done(commit(p, target, name)) }
                     }
                 }
             }
+            val main = if (p.boxes == 0 && p.supplier != null) zeroButton(added) { done(commit(p, target, name)) }
+            else if (p.boxes == 0) zeroButton(inIt) { if (inIt) confirmRemove(name, inList!!.boxes) { removeLine(target); done(Said.put(listName(p), name, 0, 1)) } else done(null) }
+            else if (label.startsWith("Aggiungi a ")) ui.primaryFit(label, if (need) 0xFFB45309.toInt() else C.NAVY, put)
+            else ui.primary(label, if (need) 0xFFB45309.toInt() else if (v.kind == Kind.SUBSTITUTE) C.BLUE else C.NAVY, true,
+                if (same || label == "Va bene così") Icons.CHECK else Icons.PLUS, onClick = put)
             stepRow(0, { noteText() }, main)
-            foot("Riscansiona: +1 collo", if (inIt) ({ confirmRemove(name, inList!!.boxes) { removeLine(target); done("Tolto dalla lista: ${name.take(36)}") } }) else null)
+            foot("Riscansiona: +1 collo", if (added) ({ p.boxes = 0; done(commit(p, target, name)) }) else if (inIt && p.supplier == null) ({ confirmRemove(name, inList!!.boxes) { removeLine(target); done(Said.put(listName(p), name, 0, 1)) } }) else null)
         }
         Kind.URGENT_ONLY -> {
             if (Requests.eligible(v)) {
@@ -643,12 +823,12 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
                 "${p.boxes} ${colli(p.boxes)}" + (pack?.let { " = ${n(it * p.boxes)} pz" } ?: "") +
                 (if (info != null && (info.stock ?: 0.0) <= 0) " · lo scaffale è vuoto" else "") }
             upd()
-            val main = if (p.boxes == 0) zeroButton(inIt) { if (inIt) confirmRemove(name, inList!!.boxes) { removeLine(target); done("Tolto dalla lista") } else done(null) }
+            val main = if (p.boxes == 0) zeroButton(inIt) { if (inIt) confirmRemove(name, inList!!.boxes) { removeLine(target); done(Said.put(listName(p), name, 0, 1)) } else done(null) }
             else ui.primary(if (inIt) "Salva urgenza" else "Ordina urgenza", C.ORANGE, true, Icons.BOLT) {
                 val it = v.item!!
                 fun save(why: String) {
                     change(Line(it.ean, it.name.take(120), p.boxes, "urgent", reason = why.take(120), updatedBy = api.deviceName, updatedAt = System.currentTimeMillis()))
-                    done("In lista · non in Griglia: ${it.name.take(32)} · ${p.boxes}")
+                    done(Said.put("DETERSIVI", it.name, p.boxes, if (inIt) inList!!.boxes else 0, "non in Griglia"))
                 }
                 val saved = inList?.reason
                 if (inIt && !saved.isNullOrEmpty()) save(saved)
@@ -657,7 +837,7 @@ private fun MainActivity.actions(p: Pending, v: Verdict, target: String, item: I
                     C.ORANGE, C.ORANGE_SOFT, C.ORANGE, URGENT_REASONS, onStock = null) { r -> save(r) }
             }
             stepRow(0, upd, main)
-            foot(null, if (inIt) ({ confirmRemove(name, inList!!.boxes) { removeLine(target); done("Tolto dalla lista") } }) else null)
+            foot(null, if (inIt) ({ confirmRemove(name, inList!!.boxes) { removeLine(target); done(Said.put(listName(p), name, 0, 1)) } }) else null)
         }
         Kind.NOT_AVAILABLE -> {
             requestEdit(target, name, v)?.let { c.addView(it, ui.lp(bottom = 12)) }
@@ -715,12 +895,17 @@ private fun MainActivity.zeroButton(inList: Boolean, onClick: () -> Unit): View 
     if (inList) ui.primary("Togli dalla lista", C.RED, true, Icons.CLOSE) { onClick() }
     else ui.button("Non ordinare", C.CARD, C.INK, outline = C.LINE2, size = 16f) { onClick() }
 
-/** Puts the item in the list as decided on the card. Returns the line to flash, or null. */
-private fun MainActivity.commit(p: Pending, target: String, name: String): String? {
+/** The list the card writes in, as the store calls it. */
+private fun MainActivity.listName(p: Pending): String =
+    p.supplier?.let { k -> suppliers?.plans?.firstOrNull { it.key == k } }?.let { Orders.name(it.name) } ?: "DETERSIVI"
+
+/** Puts the item in the list as decided on the card. Returns what to say, or null. */
+private fun MainActivity.commit(p: Pending, target: String, name: String): Said? {
     val v = p.verdict
     val now = System.currentTimeMillis()
     val me = api.deviceName
     val why = p.reasonText()
+    if (p.supplier != null) return supCommit(p, target, why?.take(120))
     why?.let { if (it in WHY_REASONS) api.whyUse = Feedbacks.countUse(api.whyUse, it) }
     val line = when (v.kind) {
         Kind.ORDER -> Line(v.item!!.ean, v.item.name.take(120), p.boxes, "griglia", reason = why?.take(120), updatedBy = me, updatedAt = now)
@@ -738,14 +923,16 @@ private fun MainActivity.commit(p: Pending, target: String, name: String): Strin
     val old = list.line(line.ean)
     if (old != null && old.boxes == line.boxes && old.kind == line.kind && old.reason == line.reason) return null
     change(line)
-    return if (line.kind == "remind") "Ti avvisiamo quando torna: ${name.take(32)}" else "In lista: ${name.take(32)} · ${line.boxes} ${colli(line.boxes)}"
+    return if (line.kind == "remind") Said("Ti avvisiamo quando torna", name) else Said.put("DETERSIVI", name, line.boxes, old?.boxes ?: 0)
 }
 
-/** Closes the card and goes back to where it was opened; `msg` flashes on the scan tab. */
-internal fun MainActivity.done(msg: String?) {
-    if (msg != null) { beep(Kind.ORDER); flash = msg }
+/** Closes the card and goes back to where it was opened, with the short message at the bottom. */
+internal fun MainActivity.done(said: Said?) {
+    if (said != null) beep(Kind.ORDER)
+    val after = pending?.after
     sheet.close()
-    render()
+    if (after != null) after() else render()
+    if (said != null) notice.show(said)
 }
 
 /** "Is the stock wrong?" on the same card: two clear ways. */
@@ -754,11 +941,11 @@ private fun MainActivity.stockChoices(p: Pending, ean: String, name: String, sys
     body.setPadding(ui.dp(18), ui.dp(18), ui.dp(18), ui.dp(16))
     body.addView(ui.text("La giacenza è sbagliata?", 22f, C.INK, ui.bold).oneLine())
     body.addView(ui.text("A sistema ${n(sys.stock)} pz · ${name.take(40)}", 13f, C.MUTED).oneLine(), ui.lp(top = 4))
-    fun option(icon: Icons.Spec, fg: Int, fill: Int, line: Int, title: String, sub: String, onClick: () -> Unit) {
+    fun option(pic: Pics.Pic, fg: Int, fill: Int, line: Int, title: String, sub: String, onClick: () -> Unit) {
         val r = ui.row()
         r.background = ui.bg(fill, 18, line, 2)
         r.setPadding(ui.dp(16), ui.dp(16), ui.dp(14), ui.dp(16))
-        r.addView(ui.iconBadge(icon, Color.WHITE, fg, 48, 24, 2.2f))
+        r.addView(ui.pic(pic, 44))
         val t = ui.col()
         t.addView(ui.text(title, 17f, C.INK, ui.bold))
         t.addView(ui.text(sub, 13f, C.MUTED).lines(2), ui.lp(top = 3))
@@ -768,20 +955,20 @@ private fun MainActivity.stockChoices(p: Pending, ean: String, name: String, sys
         body.addView(r, ui.lp(top = 14))
     }
     if (p.stockForWhy) {
-        option(Icons.BOX, C.RED_INK, C.RED_BG, 0xFFF7C6C0.toInt(), "Conta adesso e aggiungi", "Lo conti ora, lo segnali e va in lista") {
+        option(Pics.COUNT, C.RED_INK, C.RED_BG, 0xFFF7C6C0.toInt(), "Conta adesso e aggiungi", "Lo conti ora, lo segnali e va in lista") {
             countFromSheet(p, ean, name, sys, forWhy = true)
         }
-        option(Icons.LIST, C.AMBER_INK, C.AMBER_SOFT, C.AMBER_LINE, "Aggiungi e contalo dopo", "Va in lista ora e in «Da contare»") {
+        option(Pics.CLOCK, C.AMBER_INK, C.AMBER_SOFT, C.AMBER_LINE, "Aggiungi e contalo dopo", "Va in lista ora e in «Da contare»") {
             toCount.add(ean, name, System.currentTimeMillis()); saveToCount()
             p.reason = "Giacenza da verificare · da contare"
             p.mode = 0
             done(commitWithReason(p, ean, name, "Giacenza da verificare · da contare"))
         }
     } else {
-        option(Icons.BOX, C.RED_INK, C.RED_BG, 0xFFF7C6C0.toInt(), "Conta adesso", "Scaffale e magazzino, poi lo segnali all'ufficio") {
+        option(Pics.COUNT, C.RED_INK, C.RED_BG, 0xFFF7C6C0.toInt(), "Conta adesso", "Scaffale e magazzino, poi lo segnali all'ufficio") {
             countFromSheet(p, ean, name, sys, forWhy = false)
         }
-        option(Icons.LIST, C.AMBER_INK, C.AMBER_SOFT, C.AMBER_LINE, "Metti in «Da contare»", "Lo conti dopo con gli altri · intanto continui") {
+        option(Pics.CLOCK, C.AMBER_INK, C.AMBER_SOFT, C.AMBER_LINE, "Metti in «Da contare»", "Lo conti dopo con gli altri · intanto continui") {
             toCount.add(ean, name, System.currentTimeMillis()); saveToCount()
             p.mode = 0
             toast("In «Da contare» · ${toCount.size}")
@@ -792,10 +979,10 @@ private fun MainActivity.stockChoices(p: Pending, ean: String, name: String, sys
     foot.setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(16))
     foot.addView(ui.button("Annulla", 0, C.INK, size = 15f) { p.mode = 0; showItem() }, ui.lp(h = ui.dp(52)))
     val hc = heroColor(p.verdict.kind)
-    sheet.show(heroBand(p.verdict, null, overlap = false), body, foot, color = hc.first, darkIcons = hc.second)
+    sheet.show(heroBand(p.verdict, null, overlap = false, line = supHero(p)), body, foot, color = hc.first, darkIcons = hc.second)
 }
 
-private fun MainActivity.commitWithReason(p: Pending, ean: String, name: String, reason: String): String? {
+private fun MainActivity.commitWithReason(p: Pending, ean: String, name: String, reason: String): Said? {
     p.reason = "Altro"
     p.other = reason
     return commit(p, ean, name)
@@ -806,7 +993,15 @@ private fun MainActivity.inStoreFromSheet(p: Pending, ean: String, name: String,
     val keep = p
     sheet.onClose = null
     sheet.close(false)
-    showInStore(ean, name, info, pack) { pending = keep; render(); showItem() }
+    val who = p.supplier?.let { k -> suppliers?.plans?.firstOrNull { it.key == k }?.name }.orEmpty()
+    showInStore(ean, name, info, pack, chart = false, supplier = who) { backToCard(keep) }
+}
+
+/** The page the card was opened from, with the card on it again. */
+private fun MainActivity.backToCard(p: Pending) {
+    p.after?.invoke() ?: render()
+    pending = p
+    showItem()
 }
 
 /** Opens the count screen from the card; afterwards back to the card (or straight in the list). */
@@ -821,12 +1016,12 @@ private fun MainActivity.countFromSheet(p: Pending, ean: String, name: String, s
             if (forWhy) {
                 done(commitWithReason(keep, ean, name, "Giacenza sbagliata · contati $counted pz"))
             } else {
-                render()
+                keep.supplier?.let { k -> supRow(k, ean)?.let { if (it.line == null && it.sugg > 0) keep.boxes = it.sugg } }
+                backToCard(keep)
                 toast("Giacenza segnalata: $counted pz")
-                showItem()
             }
         },
-        back = { pending = keep; keep.mode = 0; render(); showItem() })
+        back = { keep.mode = 0; backToCard(keep) })
 }
 
 /** "Dati del 20/11" when the store numbers are more than 2 days old (the advice is computed from them). */

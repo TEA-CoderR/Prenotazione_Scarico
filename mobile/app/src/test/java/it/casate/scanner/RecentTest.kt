@@ -38,4 +38,16 @@ class RecentTest {
         assertEquals("2h 10m", Deadline.left(10 * h, 10 * h - 130 * 60_000))
         assertEquals("45m", Deadline.left(h, h - 45 * 60_000))
     }
+
+    @Test fun words() {
+        val w = RecentWords()
+        for (x in listOf("candela", "  panno   bagno ", "8000000000031", "a", "CANDELA")) w.add(x)
+        assertEquals(listOf("CANDELA", "panno bagno"), w.list())
+        assertEquals(w.list(), RecentWords(w.save()).list())
+        for (i in 0 until 12) w.add("parola $i")
+        assertEquals(RecentWords.MAX, w.list().size)
+        assertEquals("parola 11", w.list().first())
+        w.clear()
+        assertEquals(0, RecentWords(w.save()).list().size)
+    }
 }

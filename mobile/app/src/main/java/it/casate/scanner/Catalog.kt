@@ -22,6 +22,8 @@ data class Item(
     val pack: Double? = null,
     val bestPrice: Double? = null,
     val bestSource: String = "",
+    /** The company's category, «CAPELLI|SHAMPOO» (2027-01-02); "" = none / not published yet. */
+    val cat: String = "",
 )
 
 /** This store's numbers for an item (from the purchasing program; any of them may be missing). */
@@ -66,6 +68,8 @@ data class StoreInfo(
      */
     val salesWeeks: List<Double>? = null,
     val salesDays: List<Double>? = null,
+    /** The orders on their way (2027-01-01); empty = none, or an older office program ([transitBoxes] still says how many boxes). */
+    val coming: List<Coming> = emptyList(),
     val salesFrom: String = "",
 ) {
     /**
@@ -113,6 +117,9 @@ data class StoreInfo(
         return (((stock ?: 0.0).coerceAtLeast(0.0) + extraPieces) / (s / 30.0)).roundToInt()
     }
 }
+
+/** An order on its way with this item, as the office published it: ordered on, supplier, boxes (null for a transfer: [pcs]), the day, booked. */
+data class Coming(val ordered: String?, val from: String, val boxes: Double?, val pcs: Double?, val day: String?, val booked: Boolean)
 
 /** One delivery: day (yyyymmdd), pieces, from a supplier or moved from another store / the BMS warehouse. */
 data class Arrival(val day: Int, val qty: Double, val transfer: Boolean, val from: String, val soldSince: Double? = null) {
@@ -183,6 +190,8 @@ class Catalog(
 ) {
     init { Companion.horizon = horizon.coerceIn(7, 28) }
     val size get() = items.size
+    /** The wholesalers and the direct suppliers of the head office and of the stores, as this catalog writes them. */
+    val supplierNames: List<String> by lazy { items.values.flatMapTo(HashSet()) { it.wholesalers + it.direct }.filter { it.isNotEmpty() }.sorted() }
     val hasStoreData get() = store.isNotEmpty()
 
     fun find(scan: String): Item? {

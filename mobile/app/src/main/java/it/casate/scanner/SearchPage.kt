@@ -20,13 +20,17 @@ import java.time.format.DateTimeFormatter
  * product with its stock here and whether it can be ordered; «Cercati di recente» before anything is typed.
  * The yellow key still scans from here (same result as on the page underneath).
  *
+ * 2027-01-02 (RONALDO): the results are for finding what to order ([SearchResults], SearchList.kt). The old rows stay for [pick] and the
+ * BMS warehouse, which order nothing here.
+ *
  * detOnly = opened from the DETERSIVI pages: starts on «DETERSIVI».
  * pick = opened from a page that wants the product itself («Nuovo trasferimento», 2026-12-23, a label that does not
  * read): the product chosen — or read with the yellow key — goes to pick(ean, failed) instead of opening its card;
  * failed() = it could not be opened, the page stays. back = the page underneath.
  */
-internal fun MainActivity.showSearchPage(detOnly: Boolean = false, back: () -> Unit = { render() }, pick: ((String, () -> Unit) -> Unit)? = null) {
+internal fun MainActivity.showSearchPage(detOnly: Boolean = false, back: () -> Unit = { render() }, resume: SearchState? = null, pick: ((String, () -> Unit) -> Unit)? = null) {
     val recent = RecentSearches(api.recentSearches)
+    val words = RecentWords(api.recentWords)
     val root = ui.col()
     root.setBackgroundColor(C.CANVAS)
 
@@ -73,7 +77,8 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false, back: () -> U
 
     val body = ui.col()
     body.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(24))
-    root.addView(ScrollView(this).apply { addView(body); isVerticalScrollBarEnabled = false }, ui.lp(h = 0, weight = 1f))
+    val scroll = ScrollView(this).apply { addView(body); isVerticalScrollBarEnabled = false }
+    root.addView(scroll, ui.lp(h = 0, weight = 1f))
 
     var scope = if (detOnly) 1 else 0            // 0 all · 1 DETERSIVI · 2 other products
     var det: List<Item> = emptyList()
@@ -88,7 +93,21 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false, back: () -> U
         pick?.invoke(code) { opening.visibility = View.GONE }
     }
 
+    // what can be ordered, asked, or not (not for a transfer, not in the BMS warehouse)
+    val plain = pick != null || isBms || isManager && api.store < 0
+    val state = resume ?: SearchState()
+    val results = if (plain) null else SearchList(this, detOnly, state, body, scroll,
+        leaving = { ean, name, isDet ->
+            words.add(field.text.toString()); api.recentWords = words.save()
+            recent.add(ean, name, isDet, System.currentTimeMillis()); api.recentSearches = recent.save()
+            hideKeyboard(field)
+        },
+        reopen = { if (root.isAttachedToWindow) false else { showSearchPage(detOnly, back, state); true } })
+
+    fun keepWords() { words.add(field.text.toString()); api.recentWords = words.save() }
+
     fun open(ean: String, name: String, isDet: Boolean) {
+        keepWords()
         recent.add(ean, name, isDet, System.currentTimeMillis())
         api.recentSearches = recent.save()
         if (pick != null) return choose(ean)
@@ -118,7 +137,9 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false, back: () -> U
         val stock = catalog?.info(it.ean)?.stock
         c.addView(ui.text(it.ean + (if (stock != null) " · Giacenza ${n(stock)}" else ""), 12f, C.MUTED).oneLine(), ui.lp(top = 3))
         r.addView(c, ui.lp(w = 0, weight = 1f, start = 12))
-        val (label, fg, fill) = when (k) {
+        val to = if (pick == null) routeDet(it.ean, Catalog.judgeItem(it)) else Route.To.HERE
+        val (label, fg, fill) = if (to == Route.To.WEEKLY) Triple("Ordinabile", C.GREEN_INK, C.GREEN_SOFT)
+            else if (to == Route.To.OFFICE) Triple("Lo ordina l'ufficio", C.MUTED, 0xFFEEF0F4.toInt()) else when (k) {
             Kind.ORDER -> Triple("Ordinabile", C.GREEN_INK, C.GREEN_SOFT)
             Kind.SUBSTITUTE -> Triple("Sostituito", C.BLUE_INK, C.BLUE_SOFT)
             Kind.NOT_AVAILABLE -> Triple("Non disponibile", C.AMBER_INK, C.AMBER_SOFT)
@@ -160,15 +181,29 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false, back: () -> U
         return c
     }
 
+    lateinit var lookup: Runnable
     fun paint() {
         body.removeAllViews()
         val q = field.text.toString().trim()
         clear.visibility = if (field.text.isEmpty()) View.GONE else View.VISIBLE
         if (q.length < 2) {
             chipBox.visibility = View.GONE
+            val said = words.list()
+            if (said.isNotEmpty()) {
+                val h = ui.row()
+                h.addView(ui.caption("Parole cercate"), ui.lp(w = 0, weight = 1f))
+                val del = ui.text("Cancella", 13f, C.BLUE, ui.bold).apply { setPadding(ui.dp(8), ui.dp(8), ui.dp(2), ui.dp(8)); contentDescription = "Cancella le parole cercate" }
+                ui.tap(del, 8) { words.clear(); api.recentWords = ""; paint() }
+                h.addView(del)
+                body.addView(h)
+                body.addView(wordChips(said, resources.displayMetrics.widthPixels - ui.dp(32)) { w ->
+                    field.setText(w); field.setSelection(field.text.length); hideKeyboard(field)
+                    keepWords(); main.removeCallbacks(lookup); main.post(lookup)
+                }, ui.lp(top = 4))
+            }
             val hits = recent.list().filter { !detOnly || it.det }
             if (hits.isNotEmpty()) {
-                body.addView(ui.caption("Cercati di recente"), ui.lp(top = 8))
+                body.addView(ui.caption("Articoli aperti"), ui.lp(top = if (said.isEmpty()) 8 else 20))
                 body.addView(card(hits.map { h ->
                     val r = ui.row()
                     r.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
@@ -186,6 +221,7 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false, back: () -> U
                 ui.lp(top = 18))
             return
         }
+        if (results != null) { chipBox.visibility = View.GONE; return results.show(q) }
         // the chips: how many in each
         chipBox.visibility = View.VISIBLE
         chips.removeAllViews()
@@ -207,12 +243,13 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false, back: () -> U
     }
 
     // the DETERSIVI catalog at once, then every other product the office publishes (server)
-    val lookup = Runnable {
+    lookup = Runnable {
         val q = field.text.toString().trim()
         val n = ++asked
         if (q.length < 2) { det = emptyList(); other = emptyList(); note = null; paint(); return@Runnable }
         val local = catalog?.search(q, 30).orEmpty()
         det = local; other = emptyList(); note = "Cerco…"
+        results?.find(q)
         paint()
         io.execute {
             val r = runCatching { api.searchProducts(q) }
@@ -221,10 +258,11 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false, back: () -> U
                 other = r.getOrNull().orEmpty().filter { h -> local.none { Catalog.keys(it.ean).contains(h.ean) || it.ean.trimStart('0') == h.ean } }
                 foundFor = if (r.isSuccess) q else ""
                 note = if (r.isFailure && local.isEmpty()) "Senza connessione: si cerca solo nel catalogo DETERSIVI" else null
-                paint()
+                if (results != null) results.others(q, other) else paint()
             }
         }
     }
+    resume?.let { field.setText(it.q); field.setSelection(field.text.length); results?.find(it.q) }
     field.addTextChangedListener(object : android.text.TextWatcher {
         override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
         override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -245,25 +283,46 @@ internal fun MainActivity.showSearchPage(detOnly: Boolean = false, back: () -> U
             val code = NewTransfer.typedCode(q, hits.map { it.first })
             val name = hits.firstOrNull { it.first == code }?.second
             when {
-                code == null -> { hideKeyboard(field); main.removeCallbacks(lookup); main.post(lookup) }
+                code == null -> { keepWords(); hideKeyboard(field); main.removeCallbacks(lookup); main.post(lookup) }
                 name != null -> open(code, name, det.any { it.ean == code })
                 else -> choose(code)
             }
         } else if (q.length >= 4 && q.all { it.isDigit() }) {
             val item = catalog?.find(q)
             if (item != null) open(item.ean, item.name, true) else open(q, "", false)
-        } else { main.removeCallbacks(lookup); main.post(lookup) }
+        } else { keepWords(); hideKeyboard(field); main.removeCallbacks(lookup); main.post(lookup) }
         true
     }
 
     showFull(root, dark = false) { leave() }          // the back key: the page underneath
     paint()
+    resume?.let { st -> scroll.post { scroll.scrollTo(0, st.y) } }
     // the yellow key: the same result as on the page underneath (DETERSIVI card inside DETERSIVI, product card elsewhere)
     scanHook = { raw ->
         hideKeyboard(field)
         if (pick != null) choose(raw) else if (inDetersivi()) { render(); onScan(raw) } else showProduct(raw)
         true
     }
+    if (resume != null) return hideKeyboard(field)
     field.requestFocus()
     field.post { showKeyboard(field) }
+}
+
+/** The searched words, as many on a line as fit in [width]. */
+private fun MainActivity.wordChips(words: List<String>, width: Int, onPick: (String) -> Unit): View {
+    val box = ui.col()
+    var row: LinearLayout? = null
+    var used = 0
+    for (w in words) {
+        val t = ui.text(w, 14f, C.INK, ui.bold).oneLine().apply {
+            gravity = Gravity.CENTER; background = ui.bg(C.CARD, 19, C.LINE); setPadding(ui.dp(14), 0, ui.dp(14), 0); contentDescription = "Cerca $w"
+        }
+        ui.tap(t, 19) { onPick(w) }
+        t.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val need = t.measuredWidth.coerceAtMost(width)
+        val gap = ui.dp(8)
+        if (row == null || used + gap + need > width) { row = ui.row(); used = need; box.addView(row, ui.lp(top = if (box.childCount == 0) 0 else 8)) } else used += gap + need
+        row.addView(t, LinearLayout.LayoutParams(need, ui.dp(38)).apply { if (row.childCount > 0) marginStart = gap })
+    }
+    return box
 }

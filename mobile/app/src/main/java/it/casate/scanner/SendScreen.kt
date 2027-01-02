@@ -74,7 +74,7 @@ internal fun MainActivity.showSend() {
         c.background = ui.bg(C.CARD, 18, 0xFFF3B8B2.toInt(), 2)
         c.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(14))
         val r = ui.row(Gravity.TOP)
-        r.addView(ui.iconBadge(Icons.EXCL, C.RED_SOFT, C.RED_INK, 32, 18, 2.6f), ui.fixed(32, 32))
+        r.addView(ui.pic(Pics.ALERT, 32), ui.fixed(32, 32))
         val t = ui.col()
         t.addView(ui.text("${l.name}: ${l.boxes} ${colli(l.boxes)}", 15f, C.INK, ui.bold).lines(2))
         t.addView(ui.text("Il sistema ne consiglia $b · " + adv.reason, 13f, C.MUTED).lines(2), ui.lp(top = 2))
@@ -89,14 +89,14 @@ internal fun MainActivity.showSend() {
         c.addView(bt, ui.lp(top = 12))
         add(c)
     }
-    if (toCount.size > 0) add(navRow(Icons.HASH, C.AMBER_INK, 0xFFFFF3D6.toInt(), "${toCount.size} " + (if (toCount.size == 1) "articolo" else "articoli") + " da contare",
+    if (toCount.size > 0) add(navRow(Pics.COUNT, "${toCount.size} " + (if (toCount.size == 1) "articolo" else "articoli") + " da contare",
         "Si può inviare lo stesso") { go(MainActivity.Tab.TASKS) })
     val urgent = lines.filter { it.kind == "urgent" }
-    if (urgent.isNotEmpty()) add(navRow(Icons.EXCL, C.ORANGE, C.ORANGE_SOFT,
+    if (urgent.isNotEmpty()) add(navRow(Pics.ALERT,
         if (urgent.size == 1) "1 urgenza fuori Griglia" else "${urgent.size} urgenze fuori Griglia",
         urgent.take(2).joinToString(" · ") { it.name } + " · l'ufficio decide") { go(MainActivity.Tab.LIST) })
     for (k in cks.filter { it.level != 0 || it.line.ean !in big.map { b -> b.ean } }) add(navRow(
-        if (k.level == 1) Icons.TRUCK else Icons.EXCL, if (k.level == 2) C.RED_INK else C.BLUE_INK, if (k.level == 2) C.RED_SOFT else C.BLUE_SOFT,
+        if (k.level == 1) Pics.TRUCK else Pics.ALERT,
         k.line.name, k.text) { openItem(k.line.origEan ?: k.line.ean) })
     if (items.childCount > 0) {
         val h = ui.row()
@@ -129,7 +129,7 @@ internal fun MainActivity.showSend() {
     showFull(root, dark = false) { go(MainActivity.Tab.LIST) }
 }
 
-/** «Lista inviata» (design): big check, when the office got it, the numbers, «Torna a Oggi». */
+/** «Lista inviata» (design): big check, when the office got it, the numbers, «Torna alla Home». */
 internal fun MainActivity.showSent() {
     val v = list.server
     val root = ui.col()
@@ -158,7 +158,7 @@ internal fun MainActivity.showSent() {
     num("${list.ordered.size}", "articoli"); num("${list.boxes}", "colli"); num(api.counter.ifEmpty { api.deviceName.substringBefore(' ').ifEmpty { "—" } }, "inviata da")
     root.addView(nums, ui.lp(top = 28))
     root.addView(View(this), ui.lp(h = 0, weight = 1f))
-    root.addView(ui.button("Torna a Oggi", Color.WHITE, C.INK, size = 16f) { go(MainActivity.Tab.HOME) }, ui.lp(h = ui.dp(56)))
+    root.addView(ui.button("Torna alla Home", Color.WHITE, C.INK, size = 16f) { go(MainActivity.Tab.HOME) }, ui.lp(h = ui.dp(56)))
     if (v != null) root.addView(ui.text("Puoi ancora cambiarla fino a " + shortDay(v.deadline), 13f, C.ON_NAVY_MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 14))
     beep(Kind.ORDER)
     showFull(root, dark = true) { go(MainActivity.Tab.HOME) }

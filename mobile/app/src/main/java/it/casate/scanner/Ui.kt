@@ -185,6 +185,13 @@ class Ui(private val a: Activity) {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
+    /** One of the filled icons ([Pics]), with no badge behind it. */
+    internal fun pic(p: Pics.Pic, size: Int = 40) = ImageView(a).apply {
+        setImageDrawable(PicDrawable(p))
+        layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
     /** Round badge with a line icon (the coloured headers of the scan results). */
     fun iconBadge(spec: Icons.Spec, fill: Int, fg: Int, size: Int = 52, iconSize: Int = 28, stroke: Float = 2.4f): View {
         val f = FrameLayout(a)

@@ -227,10 +227,10 @@ internal fun MainActivity.bmsHome(): View {
         val sums = storeSums(v)
         val ready = sums.filter { it.ready == it.orders && it.ddt < it.orders }
         val tiles = ui.row(Gravity.TOP)
-        fun tile(icon: Icons.Spec, fg: Int, fill: Int, label: String, value: String, unit: String, sub: String, onClick: () -> Unit) {
+        fun tile(pic: Pics.Pic, fg: Int, label: String, value: String, unit: String, sub: String, onClick: () -> Unit) {
             val c = ui.card(20)
             c.setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(14))
-            c.addView(ui.iconBadge(icon, fill, fg, 36, 18, 2.2f), ui.fixed(36, 36))
+            c.addView(ui.pic(pic), ui.fixed(40, 40))
             c.addView(ui.text(label.uppercase(), 11f, fg, ui.bold).apply { letterSpacing = 0.06f }.oneLine(), ui.lp(top = 10))
             val r = ui.row(Gravity.BOTTOM)
             r.addView(ui.text(value, 26f, C.INK, ui.bold))
@@ -240,9 +240,9 @@ internal fun MainActivity.bmsHome(): View {
             ui.tap(c, 20) { onClick() }
             tiles.addView(c, ui.lp(w = 0, weight = 1f, start = if (tiles.childCount == 0) 0 else 10))
         }
-        tile(Icons.BOX, C.BLUE_INK, C.BLUE_SOFT, "Da distribuire", "${v.open.count { it.todo > 0 }}", "ordini",
+        tile(Pics.PRODUCT, C.BLUE_INK, "Da distribuire", "${v.open.count { it.todo > 0 }}", "ordini",
             "${v.open.sumOf { it.pieces - it.placedPieces - it.lines.sumOf { l -> l.bms } }.coerceAtLeast(0)} pz da mettere") {}
-        tile(Icons.CHECK, C.GREEN_INK, C.GREEN_SOFT, "Pronti per DDT", "${ready.size}", "negozi",
+        tile(Pics.FILE, C.GREEN_INK, "Pronti per DDT", "${ready.size}", "negozi",
             ready.joinToString(" · ") { Bms.short(it.store) }.ifEmpty { "–" }) { go(MainActivity.Tab.STORES) }
         body.addView(tiles, ui.lp(top = 16))
         body.addView(bmsTransfersCard(), ui.lp(top = 12))
@@ -274,7 +274,7 @@ private fun MainActivity.bmsTransfersCard(): View {
     val r = ui.row()
     r.background = ui.bg(if (n > 0) C.BLUE_SOFT else C.CARD, 16, if (n > 0) 0xFFC6D5FF.toInt() else C.LINE)
     r.setPadding(ui.dp(14), ui.dp(10), ui.dp(10), ui.dp(10))
-    r.addView(ui.iconBadge(Icons.SWAP, if (n > 0) C.CARD else C.BLUE_SOFT, C.BLUE_INK, 34, 18, 2.2f))
+    r.addView(ui.pic(Pics.SWAP, 34))
     val t = ui.col()
     t.addView(ui.text("Trasferimenti dal BMS", 14f, C.INK, ui.bold).oneLine())
     t.addView(ui.text("Nuovo trasferimento" + if (n > 0) " · $n da preparare" else " · merce ai negozi", 12f, C.BLUE_INK).oneLine(), ui.lp(top = 1))

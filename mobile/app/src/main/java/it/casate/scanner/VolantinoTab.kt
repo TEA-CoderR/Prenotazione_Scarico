@@ -20,7 +20,7 @@ internal fun MainActivity.volantinoCard(): View {
     val t = ui.col()
     if (v == null) {
         r.background = ui.bg(C.CARD, 16, C.LINE)
-        r.addView(ui.iconBadge(Icons.TAG, 0xFFF1F4F8.toInt(), C.MUTED, 34, 18, 2.2f))
+        r.addView(ui.pic(Pics.LEAFLET, 34))
         t.addView(ui.text("Prossimo VOLANTINO", 14f, C.INK, ui.bold).oneLine())
         t.addView(ui.text("L'ufficio non ha ancora caricato il volantino", 12f, C.MUTED).oneLine(), ui.lp(top = 1))
         r.addView(t, ui.lp(w = 0, weight = 1f, start = 10))
@@ -30,7 +30,7 @@ internal fun MainActivity.volantinoCard(): View {
     val c = Volantino.counts(rows)
     val todo = c[Volantino.Filter.TODO] ?: 0
     r.background = ui.bg(C.CARD, 16, if (todo > 0) 0xFFF7C6B5.toInt() else C.LINE)
-    r.addView(ui.iconBadge(Icons.TAG, if (todo > 0) C.ORANGE_SOFT else C.GREEN_SOFT, if (todo > 0) C.ORANGE else C.GREEN_INK, 34, 18, 2.2f))
+    r.addView(ui.pic(Pics.LEAFLET, 34))
     t.addView(ui.text("VOLANTINO ${Volantino.dm(v.start)} – ${Volantino.dm(v.end)}", 14f, C.INK, ui.bold).oneLine())
     t.addView(ui.text(listOfNotNull(when2(v), if (todo > 0) "$todo da preparare" else "tutto pronto",
         (c[Volantino.Filter.DONE] ?: 0).takeIf { it > 0 }?.let { "$it in lista" }).joinToString(" · "),

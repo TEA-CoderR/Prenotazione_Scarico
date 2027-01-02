@@ -55,6 +55,10 @@ object Products {
             others = card.stock.filter { !it.mine }.map { it.name to it.qty },
         )
     }
+
+    /** Enough to count it: this store's stock in the system (and the pack); null = not published for this store. */
+    fun stockInfo(card: ProductCard): StoreInfo? =
+        (storeInfo(card) ?: StoreInfo(stock = card.stock.firstOrNull { it.mine }?.qty)).takeIf { it.stock != null }?.copy(pack = card.pack)
 }
 
 /** The company form and what follows it («S.R.L.», «S.A.S. DI …», «SOCIETA' …», «A SOCIO UNICO», «& C.»). */

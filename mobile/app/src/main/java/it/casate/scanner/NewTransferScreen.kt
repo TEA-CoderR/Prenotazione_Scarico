@@ -44,7 +44,7 @@ internal fun MainActivity.newTransferCard(v: NMadeView?): View {
     val c = ui.card(18)
     c.setPadding(ui.dp(14), ui.dp(12), ui.dp(12), ui.dp(12))
     val r = ui.row()
-    r.addView(ui.iconBadge(Icons.LIST, C.CANVAS, C.INK, 40, 20, 2.2f), ui.fixed(40, 40))
+    r.addView(ui.pic(Pics.FILE), ui.fixed(40, 40))
     val tc = ui.col()
     tc.addView(ui.text("I miei trasferimenti", 15f, C.INK, ui.bold).oneLine())
     tc.addView(ui.text(when {
@@ -67,7 +67,7 @@ private fun MainActivity.draftCard(d: NDraftSum): View {
     val c = ui.card(22, C.CARD, if (edit) C.VIOLET else if (d.mine || d.joined) C.AMBER_LINE else C.LINE)
     c.setPadding(ui.dp(14), ui.dp(12), ui.dp(12), ui.dp(12))
     val r = ui.row()
-    r.addView(ui.iconBadge(if (edit) Icons.EDIT else Icons.BOX, if (edit) C.VIOLET_SOFT else C.AMBER_SOFT, if (edit) C.VIOLET_INK else C.AMBER_INK, 46, 22, 2.2f), ui.fixed(46, 46))
+    r.addView(ui.pic(if (edit) Pics.FILE else Pics.PRODUCT), ui.fixed(40, 40))
     val tc = ui.col()
     val title = d.name.ifEmpty { if (edit) "Modifica" else "In corso" }
     tc.addView(ui.text(if (edit && d.name.isNotEmpty()) "Modifica · $title" else title, 16f, C.INK, ui.bold).oneLine())
@@ -320,7 +320,7 @@ internal fun MainActivity.showNewTransfer() {
         if (d.lines.isEmpty()) {
             val e = ui.col(24)
             e.gravity = Gravity.CENTER_HORIZONTAL
-            e.addView(ui.iconBadge(Icons.SCAN, C.VIOLET_SOFT, C.VIOLET, 72, 36, 2.4f), LinearLayout.LayoutParams(ui.dp(72), ui.dp(72)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+            e.addView(ui.pic(Pics.PRODUCT, 72), LinearLayout.LayoutParams(ui.dp(72), ui.dp(72)).apply { gravity = Gravity.CENTER_HORIZONTAL })
             e.addView(ui.text("Scansiona un articolo", 18f, C.INK, ui.bold).apply { gravity = Gravity.CENTER }, ui.lp(top = 12))
             e.addView(ui.text("Poi scegli quanti pezzi dare a ogni negozio", 13f, C.MUTED).apply { gravity = Gravity.CENTER }, ui.lp(top = 4))
             body.addView(e, ui.lp(top = 24))

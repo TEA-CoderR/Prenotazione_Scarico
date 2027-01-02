@@ -164,6 +164,66 @@ object Sections {
 }
 
 object InStore {
+    // ------------------------------------------------------------ goods on the way
+    /** One line of «In arrivo»: the day (null = not known), its state, boxes, pieces, when and from whom it was ordered. */
+    data class Due(val day: String?, val booked: Boolean, val late: Boolean, val ordered: String?, val from: String, val boxes: Double?, val pcs: Double?)
+
+    /**
+     * What is on its way for this store: the orders of «Ordini e arrivi» (fresh: with the unloading the store booked itself), then the
+     * ones only the catalog knows (DETERSIVI, transfers). The same order is never there twice: one with the same supplier and the
+     * same day is the same order, also when the store already registered it (it is in «recent»: no longer on its way).
+     */
+    fun due(info: StoreInfo, view: ArrivalsView?, ean: String, pack: Double?, today: String): List<Due> {
+        val e = ean.trimStart('0')
+        fun key(s: String) = Dock.norm(Orders.name(s))
+        val pk = pack?.takeIf { it > 1 }
+        val mine = { o: AOrder -> view != null && (o.entityCode < 0 || view.home < 0 || o.entityCode == view.home) }
+        val live = view?.open.orEmpty().filter(mine).mapNotNull { o ->
+            val ls = o.items.filter { it.ean.trimStart('0') == e }.ifEmpty { return@mapNotNull null }
+            val boxes = ls.sumOf { it.boxes }
+            val day = Orders.dayOf(o)
+            o to Due(day, Orders.isBooked(o, today), day != null && day < today, o.orderedOn, o.supplier, boxes, (ls.first().pack.takeIf { it > 1 } ?: pk)?.let { it * boxes })
+        }
+        val known = (live.map { it.first } + view?.recent.orEmpty().filter(mine)).map { key(it.supplier) to it.orderedOn?.take(10) }.toSet()
+        val rest = info.coming.filter { (key(it.from) to it.ordered?.take(10)) !in known }.map { c ->
+            Due(c.day, c.booked && c.day != null && c.day >= today, c.day != null && c.day < today, c.ordered, c.from, c.boxes, c.pcs ?: pk?.let { p -> c.boxes?.times(p) })
+        }
+        val all = (live.map { it.second } + rest).sortedBy { it.day ?: "9999" }
+        // an older office program: only how many boxes
+        if (all.isEmpty() && info.coming.isEmpty()) info.transitBoxes?.takeIf { it > 0 && view?.recent.orEmpty().none { o -> mine(o) && o.items.any { it.ean.trimStart('0') == e } } }
+            ?.let { return listOf(Due(null, false, false, null, "", it, pk?.times(it))) }
+        return all
+    }
+
+    // ------------------------------------------------------------ deliveries
+    /** «Every n days, about q pieces» over these deliveries of the supplier; null = fewer than three different days. */
+    fun rhythm(arrivals: List<Arrival>): Pair<Int, Int>? {
+        val by = arrivals.filter { !it.transfer }.groupBy { it.day }.toSortedMap()
+        if (by.size < 3) return null
+        val days = java.time.temporal.ChronoUnit.DAYS.between(dateOf(by.firstKey()) ?: return null, dateOf(by.lastKey()) ?: return null)
+        return Math.round(days.toDouble() / (by.size - 1)).toInt() to Math.round(by.values.sumOf { l -> l.sumOf { it.qty } } / by.size).toInt()
+    }
+    fun dateOf(ymd: Int): java.time.LocalDate? = runCatching { java.time.LocalDate.of(ymd / 10000, ymd / 100 % 100, ymd % 100) }.getOrNull()
+
+    /** After the delivery [i] of the list (newest first): pieces sold and in how many days, until the next one or [today]. sold null = not published. */
+    fun after(arrivals: List<Arrival>, i: Int, today: java.time.LocalDate): Pair<Double?, Int> {
+        val a = arrivals[i]
+        val from = dateOf(a.day) ?: return null to 0
+        val next = arrivals.take(i).lastOrNull { it.day > a.day }?.let { dateOf(it.day) } ?: today
+        return a.soldSince to java.time.temporal.ChronoUnit.DAYS.between(from, next).toInt().coerceAtLeast(0)
+    }
+
+    /** How much the system is under (−) or over (+) what the last delivery and the sales say. */
+    fun gap(s: Since): Int = Math.round(s.system - (s.arrived - s.sold)).toInt()
+
+    /** «S.FILIPPO», «SAN FILIPPO» → «S. FILIPPO»; «S.CONCORDIO» → «S. CONC.» (five names side by side). */
+    fun shortStore(name: String): String {
+        val u = name.trim().uppercase().replace(Regex("^(SAN|S\\.)\\s*"), "S. ")
+        return if (u.startsWith("S. CONC")) "S. CONC." else u
+    }
+    /** BMS first, then the stores that have most. */
+    fun ordered(others: List<Pair<String, Double>>) = others.sortedWith(compareBy<Pair<String, Double>> { if (it.first.uppercase().startsWith("BMS")) 0 else 1 }.thenByDescending { it.second })
+
     /** «Since the last delivery»: arrived n, sold m since then, the system says s. null = no delivery known. */
     data class Since(val day: String, val arrived: Double, val sold: Double, val system: Double, val from: String)
 

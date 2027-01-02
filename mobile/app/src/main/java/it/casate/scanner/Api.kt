@@ -17,6 +17,15 @@ class Api(private val ctx: Context) {
         // the first builds had a wrong default (casa-te.top): a saved old address is corrected on read
         get() = (prefs.getString("url", DEFAULT_URL) ?: DEFAULT_URL).replace("casa-te.top", "casaete.top")
         set(v) = prefs.edit().putString("url", v.trim().trimEnd('/')).apply()
+    /** «Merce arrivata» opens as a week: the view this scanner used last (false = the list). */
+    var receiveWeek: Boolean
+        get() = prefs.getBoolean("receiveWeek", false)
+        set(v) = prefs.edit().putBoolean("receiveWeek", v).apply()
+    /** The same for «Prenota scarico» (2027-01-02). */
+    var bookWeek: Boolean
+        get() = prefs.getBoolean("bookWeek", false)
+        set(v) = prefs.edit().putBoolean("bookWeek", v).apply()
+
     /** DataWedge confirmed our scanner profile for this app version (else it is written again). */
     var dwOk: Boolean
         get() = prefs.getInt("dwOkVersion", -1) == appVersion
@@ -76,11 +85,12 @@ class Api(private val ctx: Context) {
 
     fun forget() {
         val e = prefs.edit().remove("token").remove("device").remove("store").remove("list_view").remove("pending").remove("etag")
-            .remove("kind").remove("stores").remove("store_at")
+            .remove("kind").remove("stores").remove("store_at").remove("sup_pending").remove("sup_direct").remove("count_base")
+        if (!isManager && store >= 0) e.putInt("to_count_of", store)
         for (k in prefs.all.keys) if (k.contains('@')) e.remove(k)
         e.apply()
         catalogFile.delete()
-        ctx.filesDir.listFiles()?.filter { it.name.startsWith("catalog@") }?.forEach { it.delete() }
+        ctx.filesDir.listFiles()?.filter { it.name.startsWith("catalog@") || it.name.startsWith("suppliers") }?.forEach { it.delete() }
     }
 
     /** into: a successful answer goes straight into this file (the catalog: ~10 MB, never held as one big text in memory) */
@@ -132,6 +142,9 @@ class Api(private val ctx: Context) {
         kind = d.optString("kind", "store").ifEmpty { "store" }
         stores = d.optJSONArray("stores")?.let { a -> (0 until a.length()).map { a.getInt(it) } }.orEmpty()
         store = if (d.isNull("entityCode")) -1 else d.optInt("entityCode", -1)
+        // «Da contare» is shared by the scanners of a store now: what was noted in another store does not go there
+        val of = prefs.getInt("to_count_of", store)
+        prefs.edit().remove("to_count_of").apply { if (of != store) remove("to_count") }.apply()
     }
 
     /** Manager scanner: one line per store it may switch to (GET /api/scanner/stores); also refreshes the stores. */
@@ -249,6 +262,10 @@ class Api(private val ctx: Context) {
     var recentSearches: String
         get() = prefs.getString("recent_searches", "") ?: ""
         set(v) = prefs.edit().putString("recent_searches", v).apply()
+    /** The words typed in the search page, newest first (RecentWords.save()). */
+    var recentWords: String
+        get() = prefs.getString("recent_words", "") ?: ""
+        set(v) = prefs.edit().putString("recent_words", v).apply()
 
     /** Quick sentences for the office, learned from what this scanner sends (JSON sentence → uses; see Phrases). */
     var phrases: String
@@ -280,6 +297,43 @@ class Api(private val ctx: Context) {
 
     // ---- transfers between stores (Transfers.kt / TransfersScreen.kt)
     fun fetchArrivals(): ArrivalsView = Arrivals.parseView(JSONObject(request("GET", "/api/scanner/arrivals").second))
+    // ---- «Altri fornitori» (SupplierOrders.kt): what the server said last (a file: the plan is some hundred KB), changes not sent yet
+    private fun suppliersFile(at: Int) = File(ctx.filesDir, scoped("suppliers", at) + ".json")
+    fun cachedSuppliers(at: Int = store): SView? = runCatching { SupplierOrders.parse(JSONObject(suppliersFile(at).readText())) }.getOrNull()
+    /** The answer without the plan (it did not change) is kept together with the plan we have. */
+    private fun keepSuppliers(text: String, old: SView?, at: Int): SView {
+        val o = JSONObject(text)
+        val v = SupplierOrders.parse(o, old)
+        val f = suppliersFile(at)
+        if (!o.has("plan") && v.plans.isNotEmpty()) runCatching { JSONObject(f.readText()).optJSONObject("plan") }.getOrNull()?.let { o.put("plan", it) }
+        val tmp = File(ctx.filesDir, f.name + ".new")
+        tmp.writeText(o.toString()); tmp.renameTo(f)
+        return v
+    }
+    fun fetchSuppliers(old: SView?, at: Int = store): SView =
+        keepSuppliers(request("GET", "/api/scanner/suppliers" + (old?.planAt?.takeIf { it.isNotEmpty() }?.let { "?have=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")).second, old, at)
+    /** Screenshots only (the fake platform): the list of a supplier in the state asked for. */
+    fun testSuppliers(state: String): SView = keepSuppliers(request("GET", "/api/scanner/suppliers?test=$state").second, null, store)
+    fun postSupplier(supplier: String, c: SChange, old: SView?, at: Int = store): SView =
+        SupplierOrders.calls(c).fold(old) { v, x -> keepSuppliers(request("POST", "/api/scanner/suppliers", SupplierOrders.changeJson(supplier, x).put("have", v?.planAt ?: "")).second, v, at) }!!
+    /** In steps of [CountSync.STEP]: the server takes at most that many at a time (a scanner used for months can have more). */
+    fun postCount(add: List<ToCount.Item>, remove: List<String>, old: SView?, at: Int = store): SView =
+        CountSync.steps(add, remove).fold(old) { v, (a, r) -> postCountStep(a, r, v, at) }!!
+    private fun postCountStep(add: List<ToCount.Item>, remove: List<String>, old: SView?, at: Int): SView =
+        keepSuppliers(request("POST", "/api/scanner/suppliers/count", JSONObject().put("add", JSONArray().apply { add.forEach { put(JSONObject().put("ean", it.ean).put("name", it.name.take(200))) } })
+            .put("remove", JSONArray(remove)).put("have", old?.planAt ?: "")).second, old, at)
+    var supplierChanges: String
+        get() = prefs.getString(scoped("sup_pending"), "") ?: ""
+        set(v) = prefs.edit().putString(scoped("sup_pending"), v).apply()
+    /** Suppliers of an order through BMS that this scanner goes on collecting for an order of the store's own (SupplierOrders.directKey). */
+    var supplierDirect: Set<String>
+        get() = prefs.getStringSet(scoped("sup_direct"), null)?.toSet() ?: emptySet()
+        set(v) = prefs.edit().putStringSet(scoped("sup_direct"), v).apply()
+    /** The barcodes of «Da contare» as the server had them last. */
+    var countBase: List<String>
+        get() = (prefs.getString(scoped("count_base"), "") ?: "").split(',').filter { it.isNotEmpty() }
+        set(v) = prefs.edit().putString(scoped("count_base"), v.joinToString(",")).apply()
+
     /** The product card (any product): null = the office has not published it. */
     fun fetchProduct(ean: String): ProductCard? = try {
         Products.parse(JSONObject(request("GET", "/api/scanner/product?ean=" + java.net.URLEncoder.encode(ean, "UTF-8")).second))
@@ -291,7 +345,7 @@ class Api(private val ctx: Context) {
             ProductHit(it.optString("ean"), it.optString("code"), it.optString("name"), it.optString("dept"))
         }
     }
-    fun fetchCalendar(): List<CalDay> = Arrivals.parseCalendar(JSONObject(request("GET", "/api/scanner/arrivals/calendar").second))
+    fun fetchCalendar(): List<CalDay> = Arrivals.parseCalendar(JSONObject(request("GET", "/api/scanner/arrivals/calendar?weekend=1").second))
     /** Books the unloading; `also` = other orders on the same truck (one booking). → the booking's code. */
     fun bookArrival(id: Int, date: String, slot: String, pallets: Int, also: List<Int> = emptyList(), colli: Int = 0): String {
         val b = JSONObject().put("date", date).put("slot", slot).put("pallets", pallets)
@@ -526,11 +580,13 @@ class Api(private val ctx: Context) {
                     pack = num(r, 7)?.takeIf { it > 0 },
                     bestPrice = num(r, 8)?.takeIf { it > 0 },
                     bestSource = r.optInt(9, -1).let { k -> if (k >= 0) sources.optString(k, "") else "" },
+                    cat = if (r.isNull(10)) "" else r.optString(10).intern(),
                 )
             }
             // This store's numbers: [ean, stock, sold30, transitBoxes, suggestBoxes, cost, price, promoPrice, promoEnd, pack,
             //   lastSaleDays, suspect, arrivals, months, others, vol, [sold60, sold90], prev, [monday, weeks] (DETERSIVO),
-            //   [monday, weeks, days] (every item: the chart month → week → day)]
+            //   [monday, weeks, days] (every item: the chart month → week → day),
+            //   [[ordered, supplier, boxes, pieces, day, booked]] (only with goods on the way)]
             val st = o.optJSONArray("store") ?: JSONArray()
             val info = HashMap<String, StoreInfo>(st.length() * 2)
             for (i in 0 until st.length()) {
@@ -561,6 +617,11 @@ class Api(private val ctx: Context) {
                     salesFrom = r.optJSONArray(19)?.optString(0).orEmpty(),
                     salesWeeks = r.optJSONArray(19)?.optJSONArray(1)?.let(::doubles)?.takeIf { it.isNotEmpty() },
                     salesDays = r.optJSONArray(19)?.optJSONArray(2)?.let(::doubles)?.takeIf { it.isNotEmpty() },
+                    coming = r.optJSONArray(20)?.let { a ->
+                        (0 until a.length()).mapNotNull { k -> a.optJSONArray(k)?.let { x ->
+                            fun s(j: Int) = if (x.isNull(j)) null else x.optString(j).ifEmpty { null }
+                            Coming(s(0), s(1).orEmpty(), num(x, 2), num(x, 3), s(4), x.optInt(5) == 1) } }
+                    }.orEmpty(),
                 )
             }
             val adv = o.optJSONObject("advice")

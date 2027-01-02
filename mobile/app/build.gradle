@@ -5,6 +5,9 @@ plugins {
 
 // Version from CI (run number); local builds are 1.0.0 / 1.
 def buildNo = (System.getenv("BUILD_NUMBER") ?: "1").toInteger()
+// TEST app: its own number that goes up at every build (minutes since 1970, from CI), so it can update itself to the
+// next test build of the same pull request (the real version number stays the same while the PR is open)
+def testNo = System.getenv("TEST_BUILD_NUMBER")?.toInteger()
 def keystore = System.getenv("SCANNER_KEYSTORE")   // path to the release keystore (CI secret), optional
 def hasKey = keystore != null && new File(keystore).exists()
 
@@ -36,7 +39,8 @@ android {
             minifyEnabled false
             signingConfig = hasKey ? signingConfigs.release : signingConfigs.debug
         }
-        // test build of the new look: installs next to the real app («CASA&TE Test»), never updates itself
+        // test build of the new look: installs next to the real app («CASA&TE Test»); updates itself only from the
+        // pre-release «scanner-test» (Updater.GITHUB_TEST)
         beta {
             initWith release
             applicationIdSuffix '.test'
@@ -61,4 +65,11 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     // the real org.json (android.jar only has stubs that throw in unit tests)
     testImplementation 'org.json:json:20240303'
+}
+
+// the TEST app's own version number (see testNo above)
+androidComponents {
+    onVariants(selector().withBuildType("beta")) { variant ->
+        if (testNo != null) variant.outputs.each { it.versionCode.set(testNo) }
+    }
 }

@@ -166,7 +166,7 @@ private fun MainActivity.officeThread(target: String, name: String, v: Verdict, 
         // the item opens its card: SCONOSCIUTO, SOSTITUITO…
         item.addView(ui.text("Scheda", 12f, C.BLUE, ui.bold), ui.lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
         item.addView(ui.icon(Icons.NEXT, C.BLUE, 14, 2.4f), LinearLayout.LayoutParams(ui.dp(14), ui.dp(14)).apply { marginStart = ui.dp(2) })
-        ui.tap(item, 12) { d.dismiss(); openItem(target) }
+        ui.tap(item, 12) { d.dismiss(); if (r == null || Proposals.of(r) == null || !supplierScan(target, null)) openItem(target) }
     }
     head.addView(item, ui.lp(w = 0, weight = 1f, start = 10))
     root.addView(head)
@@ -325,7 +325,7 @@ private fun MainActivity.askBoxes(now: Int, done: (Int) -> Unit) {
 }
 
 /** Sends, then reloads the list (the requests come with it) and redraws the card. */
-private fun MainActivity.sendRequest(call: () -> ProductRequest, ok: String) {
+internal fun MainActivity.sendRequest(call: () -> ProductRequest, ok: String) {
     toast("Invio…")
     io.execute {
         val res = runCatching { call(); api.fetchList() }

@@ -16,7 +16,8 @@ import android.widget.ScrollView
 object Guide {
     data class Page(val image: String, val title: String, val points: List<String>)
     /** bms = only for the scanners of the BMS warehouse (their own app); the others only for the stores. */
-    data class Release(val id: String, val title: String, val pages: List<Page>, val bms: Boolean = false, val manager: Boolean = false)
+    data class Release(val id: String, val title: String, val pages: List<Page>, val bms: Boolean = false, val manager: Boolean = false,
+                       /** Only where «Ordini e arrivi» is on (ORDERS_LIVE). */ val orders: Boolean = false)
 
     // 2026-12-19: shown to stores (Colli), BMS and manager scanners (all three)
     private val COLLI = Page("guide_newtr_colli", "Trasferimenti a colli", listOf(
@@ -49,7 +50,142 @@ object Guide {
         "In «Nuovo trasferimento», sotto i negozi c'è il BMS: scegli quanti pezzi (o colli) mandare in magazzino.",
         "«Registra» crea anche il trasferimento per il BMS. La lista per ITO e il DDT si fanno come per i negozi."))
 
+    // 2026-12-29: Oggi with four tiles, booking and receiving redone (stores; the TEST app for now)
+    private val ORDERS_PAGES = listOf(
+        Page("guide_ord_oggi", "Prenota scarico e Merce arrivata", listOf(
+            "Il fornitore telefona per scaricare? «Prenota scarico»: scegli chi sta chiamando.",
+            "La merce è arrivata? «Merce arrivata»: scegli l'ordine e registralo.")),
+        Page("guide_ord_prenota", "Scegli il giorno", listOf(
+            "Sotto ogni giorno i posti liberi: tocca quello che va bene.",
+            "«Prenota»: poi leggi al fornitore il giorno e il codice.")),
+        Page("guide_ord_arrivo", "Registra l'arrivo", listOf(
+            "Fotografa la bolla (DDT o fattura) e scrivi il numero.",
+            "È arrivato tutto, manca qualcosa o la merce è respinta?",
+            "Conta i colli e i bancali.",
+            "Scegli chi ha ricevuto e conferma.")))
+
+    // 2026-12-29 (test app only, with the order pages): the suppliers the store orders from itself
+    private val SUPPLIER_PAGES = listOf(
+        Page("guide_sup_giorno", "Fornitori settimanali", listOf(
+            "In «Acquisti»: i fornitori da ordinare oggi, quelli rimasti dai giorni prima e quelli già inviati.",
+            "«Cambia giorno» per gli altri giorni o per vederli tutti.")),
+        Page("guide_sup_lista", "Controlla e invia", listOf(
+            "In «Lista» c'è solo quello che aggiungi tu. − e + cambiano i colli; a 0 l'articolo è fuori dalla lista.",
+            "Manca qualcosa? Scansiona l'articolo o cercalo.",
+            "«Invia»: parte tutta la lista. Sotto il minimo del fornitore non si può inviare: la lista resta salvata.")),
+        Page("guide_sup_contare", "Da contare", listOf(
+            "La giacenza non torna? Metti l'articolo qui e contalo quando vuoi: non blocca l'ordine.",
+            "La lista è la stessa su tutti gli scanner del negozio.")))
+
+    // 2026-12-30: suggested = ticked, new items, an item in no Griglia
+    private val PROPOSAL = Page("guide_sup_proposta", "Articolo non in Griglia", listOf(
+        "Scansioni un articolo che nessuna lista ha? Scegli di quale fornitore è, quanti colli ti servono e «Proponi».",
+        "Se il gestionale non conosce il fornitore, fotografa l'etichetta.",
+        "L'ufficio controlla: se va bene, i colli vanno da soli nella lista di quel fornitore."))
+    private val NEWS = Page("guide_sup_novita", "Le novità", listOf(
+        "In «Tutti», in alto: gli articoli nuovi che non hai ancora venduto. Il sistema non li consiglia: scegli tu se provarli.",
+        "Premi + e un collo va in lista."))
+
+    // 2026-12-31 (test app only, with the order pages): the paper week planner of the stores
+    private val WEEK = Page("guide_ord_settimana", "La settimana", listOf(
+        "In «Merce arrivata», il calendario accanto alla ricerca: chi arriva ogni giorno, chi è già arrivato. Lo scanner ricorda la vista che usi.",
+        "Ogni giorno chi ha prenotato, con i bancali. Chi non ha ancora un giorno è in fondo, in «Da prenotare».",
+        "In rosso in alto chi era prenotato e non è arrivato. Tocca un fornitore per registrare l'arrivo."))
+
+    private val LOGO = Page("guide_sup_logo", "Di quale fornitore è", listOf(
+        "Scansioni un articolo dei fornitori settimanali: il logo è in basso a destra, sulla scheda dell'articolo. Senza logo c'è il nome.",
+        "Anche in «Scheda prodotto» il logo è in alto a destra."))
+
+    // 2026-12-31, after two days in the stores: − n + on every row, the name, the camera
+    private val STEPS = Page("guide_sup_lista", "− e + su ogni riga", listOf(
+        "«Altri fornitori» ora si chiama «Fornitori settimanali».",
+        "Ogni articolo ha − e +: il primo + mette i colli consigliati, poi uno alla volta. A 0 è fuori dalla lista.",
+        "Sotto trovi quanti pezzi ha un collo e quanti ne ordini in tutto. Tocca il numero per scriverlo."))
+    private val CAMERA = Page("guide_ord_arrivo", "Merce arrivata: subito la foto", listOf(
+        "Scegli l'ordine e si apre la fotocamera: fotografa la bolla.",
+        "Se la chiudi, la foto la fai quando vuoi con «Fotografa la bolla»."))
+
+    // 2026-12-31: no week numbers under the bars
+    private val SALES_DATES = Page("guide_sales_dates", "Vendite: le date si leggono", listOf(
+        "«Sett.»: in alto trovi le date della settimana in blu e quanti pezzi hai venduto.",
+        "Tocca una settimana: si apre sui suoi giorni, con il giorno e la data (lun 30, mar 1…).",
+        "«Mese»: ogni mese ha il suo nome (gen, feb, mar…)."))
+
+    private val SUGGESTED = Page("guide_sup_consigliati", "I consigliati li aggiungi tu", listOf(
+        "«Consigliati»: quello che propone il sistema. «Aggiungi» mette l'articolo in lista; il pulsante in basso li aggiunge tutti insieme.",
+        "«Da decidere»: giacenza sotto zero, fermi da più di 30 giorni o scorta per più di 2 mesi. Li aggiungi solo uno per uno.",
+        "«Lista»: solo gli articoli che hai aggiunto. Si invia da qui."))
+    private val STRIP = Page("guide_altra_lista_giallo", "Articolo di un'altra lista", listOf(
+        "Striscia gialla in alto: l'articolo è di un altro fornitore. C'è scritto di chi è e in quale lista lo aggiungi.",
+        "Quando l'hai aggiunto torni dov'eri, anche tra un fornitore settimanale e l'altro.",
+        "Se l'articolo è già in lista, lo vedi appena lo scansioni."))
+    private val SALES_YEAR = Page("guide_vendite_anno", "Vendite: l'anno da gennaio", listOf(
+        "«Mese»: blu quest'anno, da gennaio a dicembre; grigio lo stesso mese dell'anno scorso.",
+        "«Sett.»: sotto ogni colonna ci sono i giorni e il mese della settimana, per esempio 14–20 dic."))
+
+    // 2027-01-01: «Arrivi e vendite» redone
+    private val PICS = Page("guide_icone", "Icone nuove", listOf(
+        "Ogni sezione ha la sua icona: la stessa nella Home, in Acquisti e nelle righe delle liste.",
+        "La pagina «Oggi» ora si chiama «Home»."))
+    private val OTHER_LIST = Page("guide_altra_lista", "Ogni articolo nella sua lista", listOf(
+        "Scansiona qualsiasi articolo, in DETERSIVI o in Fornitori settimanali: in alto vedi in quale lista va.",
+        "Il pulsante lo aggiunge a quella lista. In basso compare un messaggio per qualche secondo.",
+        "Poi torni dov'eri. Se c'è scritto «Lo ordina l'ufficio» non devi fare niente; «Fuori assortimento» = non si riordina più."))
+    private val WORDS = Page("guide_cerca_parole", "Cerca: le parole già usate", listOf(
+        "Tocca una parola per cercarla di nuovo. «Cancella» le toglie tutte.",
+        "Qui sotto gli articoli che hai aperto."))
+    private val ARRIVI = Page("guide_arrivi", "Arrivi e vendite", listOf(
+        "Sulla scheda di un articolo tocca «Arrivi e vendite».",
+        "«In arrivo»: che giorno arriva e quanti pezzi. Verde = scarico prenotato, grigio = solo previsto.",
+        "«Arrivi»: ogni quanto arriva e quanti pezzi hai venduto dopo ogni arrivo.",
+        "In basso i pezzi che hanno il BMS e gli altri negozi."))
+
+    // 2027-01-02 (test app only): the same week where the store books
+    private val BOOK_WEEK = Page("guide_ord_prenota_settimana", "Prenota scarico: la settimana", listOf(
+        "Il calendario accanto alla ricerca: chi è già prenotato ogni giorno e, sotto la data, i posti liberi. Lo scanner ricorda la vista che usi.",
+        "«+ Aggiungi uno scarico» (o «+», se quel giorno c'è già qualcuno): scegli il fornitore, scrivi colli e bancali, «Prenota». Non c'è? «+ Nuovo».",
+        "In grigio chi viene per l'altro negozio: i posti sono gli stessi."))
+
+    // 2027-01-02 (test app only): the results of the search
+    private val RESULTS = Page("guide_cerca_risultati", "Cerca cosa ordinare", listOf(
+        "Scrivi una parola nella ricerca di Home: gli articoli sono divisi per categoria. «Aggiungi» li mette nella lista giusta.",
+        "L'angolo blu «NOVITÀ»: il tuo negozio non l'ha mai avuto. Tocca la foto per vederla grande.",
+        "«Da chiedere»: i grossisti li hanno, noi non ancora. Tocca «Chiedi» e l'ufficio ti risponde."))
+
+    // 2027-01-02 (test app only): the minimum of each supplier, ordering together through BMS
+    private val TOGETHER = Page("guide_sup_bms", "Il minimo e gli ordini tramite BMS", listOf(
+        "Ogni fornitore: quanto hai in lista / il minimo, e quanto manca. «€226 ordinabili»: i consigliati bastano per il minimo. Con «raggiunto» invii.",
+        "«Tramite BMS»: da solo il tuo negozio non arriva al minimo, si ordina insieme ad altri negozi. Il tuo minimo è più basso.",
+        "Arrivato lì, «Invia» ti chiede: subito tramite BMS, o continui per la consegna diretta."))
+
+    // 2027-01-03: the first update of the stores with everything the TEST app had since 2026-12-29. Every scanner only shows
+    // the newest release by itself, so this one has the pages a store needs to start working; the rest stays in the menu.
+    private val LAUNCH = ORDERS_PAGES + listOf(BOOK_WEEK, WEEK, SUPPLIER_PAGES[0].copy(image = "guide_sup_bms"), SUGGESTED,
+        Page("guide_sup_lista", "Controlla e invia", listOf(
+            "In «Lista»: − e + cambiano i colli, a 0 l'articolo è fuori. Tocca il numero per scriverlo.",
+            "Manca qualcosa? Scansiona l'articolo o cercalo.",
+            "«Invia»: parte tutta la lista. Sotto il minimo non si può inviare: la lista resta salvata.")),
+        TOGETHER, SUPPLIER_PAGES[2], STRIP, RESULTS)
+
     val RELEASES = listOf(
+        Release("2027-01-03-nuova-app", "La nuova app", LAUNCH, orders = true),
+        Release("2027-01-03-gestione-nuova-app", "La nuova app", LAUNCH, manager = true),
+        Release("2027-01-02-bms", "Ordinare insieme, tramite BMS", listOf(TOGETHER), orders = true),
+        Release("2027-01-02-cerca", "Cerca cosa ordinare", listOf(RESULTS, BOOK_WEEK), orders = true),
+        Release("2027-01-02-settimana", "La settimana", listOf(BOOK_WEEK, WEEK), orders = true),
+        Release("2027-01-01-consigliati", "Consigliati e lista", listOf(SUGGESTED), orders = true),
+        Release("2027-01-01-striscia", "Articolo di un'altra lista", listOf(STRIP), orders = true),
+        Release("2027-01-01-vendite-anno", "Vendite: l'anno da gennaio", listOf(SALES_YEAR)),
+        Release("2027-01-01-icone", "Icone nuove", listOf(PICS), orders = true),
+        Release("2027-01-01-liste", "Scansiona e aggiungi", listOf(OTHER_LIST, WORDS), orders = true),
+        Release("2027-01-01-arrivi", "Arrivi e vendite", listOf(ARRIVI)),
+        Release("2026-12-31-vendite-date", "Vendite: date più chiare", listOf(SALES_DATES)),
+        Release("2026-12-31-settimanali", "Fornitori settimanali", listOf(STEPS, CAMERA), orders = true),
+        Release("2026-12-31-logo", "Il logo del fornitore", listOf(LOGO), orders = true),
+        Release("2026-12-31-settimana", "Merce arrivata: la settimana", listOf(WEEK), orders = true),
+        Release("2026-12-30-fornitori-proposte", "Fornitori settimanali: più veloce", listOf(NEWS, PROPOSAL), orders = true),
+        Release("2026-12-29-fornitori", "Fornitori settimanali", SUPPLIER_PAGES, orders = true),
+        Release("2026-12-29-ordini", "Ordini e arrivi", ORDERS_PAGES, orders = true),
         Release("2026-12-27-trasf-bms", "Trasferimenti: anche al BMS", listOf(NEWTR_BMS)),
         Release("2026-12-27-gestione-trasf-bms", "Trasferimenti: anche al BMS", listOf(NEWTR_BMS), manager = true),
         Release("2026-12-23-cerca-trasf", "Trasferimenti: cerca un articolo", listOf(NEWTR_SEARCH)),
@@ -261,7 +397,7 @@ object Guide {
         )),
     )
 
-    val latest get() = RELEASES.first { !it.bms && !it.manager }
+    val latest get() = RELEASES.first { !it.bms && !it.manager && (!it.orders || ORDERS_LIVE) }
     val latestBms get() = RELEASES.first { it.bms }
     val latestManager get() = RELEASES.first { it.manager }
 

@@ -69,6 +69,8 @@ class StoreListTest {
         assertEquals(null, l.report("2", now))          // corrected long ago: nothing to show
         assertEquals("rejected", l.report("3", now)?.status)
         assertEquals(1, l.openReports)
+        // counted = no «too much stock» any more, unless the office refused the count (2027-01-02)
+        assertEquals(listOf(true, false, false, false), listOf("1", "2", "3", "4").map { l.counted(it, now) })
     }
 
     @Test

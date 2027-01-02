@@ -59,10 +59,44 @@ class MainActivity : Activity() {
     internal var arrivalsBusy = false
     internal var arrivalsErr: String? = null
     internal var ordersSeg = 0
+    /** «Altri fornitori» (SuppliersPages.kt): what the server said last, this scanner's changes, the day and the tab on screen. */
+    internal var suppliers: SView? = null
+    internal var suppliersRead = false
+    internal var suppliersAt = 0L
+    internal var suppliersBusy = false
+    internal var suppliersErr: String? = null
+    internal var suppliersOff = false
+    internal var supplierChanges: LinkedHashMap<String, SChange>? = null
+    internal var suppliersHook: (() -> Unit)? = null
+    internal var supplierDay: Int? = null
+    internal var supplierSeg = 0
+    /** The order pages of 2026-12-29 (OrdersPages.kt): the store chosen on the switch (null = this store) · a page that wants
+     *  to be drawn again when new orders come · its search field · which way the next page slides (1 in, -1 back, 0 not). */
+    internal var ordersStore: Int? = null
+    /** «Merce arrivata» as a week: which one (0 = this week) · go to today when drawn · the list opened from «In ritardo». */
+    internal var weekAt = 0
+    internal var weekToday = false
+    /** The list of «Merce arrivata» opened from the week: «In ritardo» ([weekLate]) or only what is «Da prenotare» ([weekToBook] too). */
+    internal var weekLate = false
+    internal var weekToBook = false
+    /** «Prenota scarico» as a week: weeks from this one, the day booked last (its row is blue). */
+    internal var bookAt = 1
+    internal var bookMark: String? = null
+    internal var arrivalsHook: (() -> Unit)? = null
+    internal var pageField: android.widget.EditText? = null
+    internal var pageFieldNext: android.widget.EditText? = null
+    internal var slide = 0
+    private var movingUntil = 0L
+    internal val pageMoving get() = android.os.SystemClock.uptimeMillis() < movingUntil
     /** Days of sales on the item card's «Venduti» tile (30 / 60 / 90; tap the tile to switch, remembered). */
     internal var soldDays: Int
         get() = getSharedPreferences("scanner_ui", MODE_PRIVATE).getInt("soldDays", 30).takeIf { it in setOf(30, 60, 90) } ?: 30
         set(v) { getSharedPreferences("scanner_ui", MODE_PRIVATE).edit().putInt("soldDays", v).apply() }
+    /** The order of the tiles on Oggi, as this scanner's people dragged them (TileGrid.kt). */
+    internal var tileOrder: String
+        get() = getSharedPreferences("scanner_ui", MODE_PRIVATE).getString("tileOrder", "") ?: ""
+        set(v) { getSharedPreferences("scanner_ui", MODE_PRIVATE).edit().putString("tileOrder", v).apply() }
+    internal var tiles: TileGrid? = null
     /** The test build (CASA&TE Test): no self-update, «PROVA» on the home page. */
     internal val isTest by lazy { resources.getBoolean(R.bool.is_test) }
     /** A full-screen page over the tabs (pairing, counting): scans are ignored there. */
@@ -72,8 +106,11 @@ class MainActivity : Activity() {
     internal lateinit var sheet: SheetHost
     internal var offline = false
     private var syncing = false
-    /** One line shown once (green toast-like bar on the scan tab) after something was put in the list. */
-    internal var flash: String? = null
+    /** The short message at the bottom after something was put in a list (Notice.kt). */
+    internal val notice by lazy { NoticeHost(this) }
+    /** The buttons at the bottom of the full page on screen: the message stays over them. */
+    internal var pageFoot: View? = null
+    internal fun bottomBar(): View? = if (fullScreen) pageFoot else navParts?.second
     internal var search = ""
     /** Set while the home page is in «search» mode (header and bottom bar hidden): Back leaves it. */
     internal var searchExit: (() -> Unit)? = null
@@ -85,7 +122,7 @@ class MainActivity : Activity() {
     private var toCountNow: ToCount? = null
     /** Products still to count (kept per store on a manager scanner: reset when it switches). */
     internal val toCount: ToCount get() = toCountNow ?: ToCount(api.toCount).also { toCountNow = it }
-    internal fun resetToCount() { toCountNow = null }
+    internal fun resetToCount() { toCountNow = null; suppliers = null; suppliersRead = false; suppliersAt = 0; supplierChanges = null }
     /** Waiting for the camera (a photo for the purchasing office, see Photos / RequestSheet). */
     internal var onPhoto: ((ByteArray?) -> Unit)? = null
 
@@ -100,7 +137,7 @@ class MainActivity : Activity() {
         }
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
     }
-    internal fun saveToCount() { api.toCount = toCount.save() }
+    internal fun saveToCount() { api.toCount = toCount.save(); syncSuppliers() }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -213,6 +250,7 @@ class MainActivity : Activity() {
     private var fingerDown = false
     private var lastTouch = 0L
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (pageMoving && ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) return true      // two taps would open two pages
         when (ev.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> fingerDown = true
             android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> fingerDown = false
@@ -266,7 +304,6 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ORDERS_LIVE = isTest                  // «Ordini e arrivi»: only in the TEST app for now (ModulesScreen.ORDERS_LIVE)
         catchCrashes()
         api = Api(this)
         ui = Ui(this)
@@ -348,7 +385,8 @@ class MainActivity : Activity() {
             askStillHere()
         }
         // every 30 minutes (was 3 hours): a forced update must block the old scanners soon
-        if (System.currentTimeMillis() - updateAt > 30 * 60_000L) checkUpdate(false)
+        // (TEST app: every 2 minutes, so a new test build shows up while it is being tried)
+        if (System.currentTimeMillis() - updateAt > (if (isTest) 2 else 30) * 60_000L) checkUpdate(false)
         main.removeCallbacks(tick)
         main.postDelayed(tick, 60_000)
     }
@@ -401,6 +439,7 @@ class MainActivity : Activity() {
     /** Redraws the current tab (cheap: the screens are small). */
     internal fun render() {
         if (!api.paired) return
+        if (tab == Tab.HOME && tiles?.dragging == true) { main.postDelayed({ if (!fullScreen && !sheet.isOpen && !typing) render() }, 1_000); return }
         fullScreen = false
         Guide.open = false
         pageBack = null
@@ -423,7 +462,7 @@ class MainActivity : Activity() {
         val content = if (isBms) (if (tab == Tab.STORES) bmsStoresTab() else bmsHome()) else when (tab) {
             Tab.HOME, Tab.STORES -> homeTab()
             Tab.ORDERS -> ordersTab()
-            Tab.SUPPLIERS -> suppliersTab()
+            Tab.SUPPLIERS -> if (ORDERS_LIVE) suppliersPage() else suppliersTab()
             Tab.SCAN -> detHome()
             Tab.LIST -> listTab()
             Tab.TASKS -> tasksTab()
@@ -443,14 +482,17 @@ class MainActivity : Activity() {
             col.addView(f, ui.lp(h = 0, weight = 1f))
         } else { navParts = null; col.addView(content, ui.lp(h = 0, weight = 1f)) }
         statusBar(dark = false)
+        arrivalsHook = null
+        suppliersHook = null
+        pageField = pageFieldNext.takeIf { tab == Tab.ORDERS || tab == Tab.SUPPLIERS }
+        pageFieldNext = null
         saveScrolls(page)
-        page.removeAllViews()
-        page.addView(col)
+        swapPage(col)
         restoreScrolls(col)
         afterRender?.invoke()
         afterRender = null
         main.post { focusSink() }
-        if (api.guideSeen != guideNow().id) main.postDelayed({ if (!fullScreen && !sheet.isOpen && (tab == Tab.SCAN || isBms)) maybeShowGuide() }, 600)
+        if (api.guideSeen != guideNow().id) main.postDelayed({ if (!fullScreen && !sheet.isOpen && (tab == Tab.SCAN || tab == Tab.HOME || isBms) && !(isManager && api.store < 0)) maybeShowGuide() }, 600)
     }
 
     internal var afterRender: (() -> Unit)? = null
@@ -477,7 +519,7 @@ class MainActivity : Activity() {
     /** The search of the list on screen (ListFind.kt), null on pages without one. */
     internal var finder: Finder? = null
     /** Not now: the store is typing in a search field (a redraw would close the keyboard). */
-    internal val typing get() = finder?.typing == true || search.isNotEmpty()
+    internal val typing get() = finder?.typing == true || search.isNotEmpty() || pageField?.hasFocus() == true
 
     /**
      * Full-screen page without tabs. `back` = where the back key goes, the same as the page's ← arrow (null only
@@ -494,8 +536,36 @@ class MainActivity : Activity() {
         saveScrolls(page)
         finder = null
         navParts = null
-        page.removeAllViews()
-        page.addView(v)
+        pageFoot = null
+        arrivalsHook = null
+        suppliersHook = null
+        pageField = null
+        swapPage(v)
+    }
+
+    /** The new page takes the place of the old one: at once, or sliding when [slide] says so (the order pages). */
+    private fun swapPage(v: View) {
+        val dir = slide
+        slide = 0
+        val old = if (movingUntil == 0L || !pageMoving) page.getChildAt(0) else null
+        (v.parent as? android.view.ViewGroup)?.removeView(v)
+        if (dir == 0 || old == null || old === v || page.width == 0 || !Moves.on()) {
+            for (i in 0 until page.childCount) page.getChildAt(i).animate().setListener(null).cancel()
+            page.removeAllViews()
+            v.translationX = 0f
+            page.addView(v)
+            movingUntil = 0L
+            return
+        }
+        movingUntil = android.os.SystemClock.uptimeMillis() + Moves.PAGE + 40
+        Moves.page(page, v, old, dir)
+    }
+
+    /** A short buzz: booked, registered. */
+    @Suppress("DEPRECATION")
+    internal fun buzz(ms: Long) {
+        val v = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
+        runCatching { v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE)) }
     }
 
     internal fun statusBar(dark: Boolean) {
@@ -506,8 +576,7 @@ class MainActivity : Activity() {
     }
 
     /** Things waiting in the To-do tab (badge). */
-    internal fun todoCount(): Int = toCount.size + checks().size + backInStock().size + list.requestsToRead +
-        (list.server?.requests.orEmpty().count { it.status == "info" && !it.unseen }) + (if (update != null) 1 else 0)
+    internal fun todoCount(): Int = toCount.size + checks().size + backInStock().size + (if (update != null) 1 else 0)
 
     /** Navy bar of the inner pages: Back · store · week · what is in the list. */
     internal fun topBar(back: Boolean, onBack: () -> Unit = { onBackPressed() }): View {
@@ -555,11 +624,13 @@ class MainActivity : Activity() {
     // ================================================================== scanning
     internal fun onScan(raw: String) {
         if (forcedView != null) return     // forced update: nothing works until the app is updated
+        notice.hide()
         // a page that reads the scans itself (picking / receiving a transfer)
         scanHook?.let { if (it(raw)) return }
         if (fullScreen && Guide.open) { api.guideSeen = guideNow().id; render() }
         if (isBms) { if (!fullScreen) { if (sheet.isOpen) sheet.close(); bmsScan(raw) }; return }
         if (fullScreen) return
+        if (ORDERS_LIVE && tab == Tab.SUPPLIERS && supplierScan(raw, null)) return
         // every module shows its own result: outside DETERSIVI the product card (any product, stock of every store)
         if (!inDetersivi()) { if (sheet.isOpen) sheet.close(); return showProduct(raw) }
         val cat = catalog
@@ -604,7 +675,7 @@ class MainActivity : Activity() {
                 // dropped from the assortment after it went in the list (an urgent line too: it is not ordered any more)
                 kind == Kind.OUT -> out.add(Check(l, "Fuori assortimento", 2))
                 l.kind != "urgent" && kind != null && kind != Kind.ORDER && kind != Kind.SUBSTITUTE -> out.add(Check(l, "Non più ordinabile", 2))
-                l.reason.isNullOrEmpty() && Catalog.overstocked(info) -> {
+                l.reason.isNullOrEmpty() && Catalog.overstocked(info) && !list.counted(l.ean) -> {
                     val c = info!!.coverDays((info.transitBoxes ?: 0.0) * (info.pack ?: 0.0))
                     out.add(Check(l, "Hai già ${n(info.stock)} pz" + (if (c != null) " · bastano ${Catalog.months(c)}" else ""), 0))
                 }
@@ -690,6 +761,7 @@ class MainActivity : Activity() {
         if (!api.paired || syncing) return
         if (isManager && api.store < 0) return
         if (isBms) return loadBms(force = !quiet)
+        syncSuppliers()
         syncing = true
         val sent = list.pending.values.toList()
         val at = api.store
@@ -705,6 +777,7 @@ class MainActivity : Activity() {
                     list.applied(r.getOrThrow(), sent)
                     api.savePending(list)
                     offline = false
+                    placeApproved()
                     if (list.pending.isNotEmpty()) sync(true)
                 } else {
                     offline = e !is ApiError
@@ -721,6 +794,7 @@ class MainActivity : Activity() {
 
     internal fun unpaired() {
         api.forget()
+        resetToCount()                        // the next pairing may be another store: nothing of this one goes there
         catalog = null
         list = StoreList()
         sheet.close(false)
@@ -759,7 +833,8 @@ class MainActivity : Activity() {
             Opt("Stato scanner", "Se il lettore non legge i codici", Icons.SCAN, C.SLATE, C.SLATE_SOFT) { scannerStatus() },
             Opt("Scollega scanner", "Servirà un nuovo codice dall'ufficio", Icons.CLOSE, danger = true) {
                 ui.ask("Scollegare lo scanner?", "Servirà un nuovo codice dall'ufficio acquisti." +
-                    (if (list.pending.isNotEmpty()) "\n${list.pending.size} modifiche non ancora inviate andranno perse." else ""),
+                    (if (list.pending.isNotEmpty()) "\n${list.pending.size} modifiche non ancora inviate andranno perse." else "") +
+                    (if (supChanges().isNotEmpty()) "\nLe ultime modifiche ai fornitori settimanali non sono ancora inviate e andranno perse." else ""),
                     "Scollega", C.RED, Icons.CLOSE) { unpaired() }
             },
         ))
@@ -801,7 +876,7 @@ class MainActivity : Activity() {
 
     internal fun checkUpdate(manual: Boolean) {
         updateAt = System.currentTimeMillis()
-        if (isTest) { if (manual) toast("Versione di prova: si aggiorna a mano"); return }
+        if (isTest) { checkTestUpdate(manual); return }
         Thread {
             val u = Updater.latest(api.baseUrl)
             val mine = Updater.installed(this)
@@ -817,6 +892,25 @@ class MainActivity : Activity() {
                     val nu = update
                     if (nu != null) startUpdate(nu)
                     else toast(if (u == null) "Nessuna connessione: riprova più tardi" else "App aggiornata · ${Updater.installedName(this)}")
+                }
+            }
+        }.start()
+    }
+
+    /** TEST app (2026-12-27, user: «not every time from the site»): the newest test build, offered like a normal update;
+     *  never forced, never installed by itself at night. */
+    private fun checkTestUpdate(manual: Boolean) {
+        Thread {
+            val u = Updater.latest(api.baseUrl, test = true)
+            val mine = Updater.installed(this)
+            main.post {
+                val had = update
+                update = if (AppUpdate.isNewer(u, mine)) u else null
+                if (had?.versionCode != update?.versionCode && api.paired && !fullScreen && !sheet.isOpen) render()
+                if (manual) {
+                    val nu = update
+                    if (nu != null) startUpdate(nu)
+                    else toast(if (u == null) "Nessuna connessione: riprova più tardi" else "Versione di prova aggiornata · ${Updater.installedName(this)}")
                 }
             }
         }.start()
@@ -869,7 +963,7 @@ class MainActivity : Activity() {
         val dlg = ui.busy("Aggiornamento", c)
         Thread {
             val r = runCatching {
-                val f = Updater.download(this, api.baseUrl, u) { p -> main.post { bar.progress = p; pct.text = "$p%" } }
+                val f = Updater.download(this, api.baseUrl, u, isTest) { p -> main.post { bar.progress = p; pct.text = "$p%" } }
                 main.post { pct.text = "Installazione…" }
                 Updater.install(this, f)
             }

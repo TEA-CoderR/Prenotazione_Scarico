@@ -10,8 +10,8 @@ import android.content.Intent
   * page: scansearch · searchrecent · detsearch · listclosing · listsearch · send · sendconfirm · sent · thread · instore (+scan) · prodsales (+scan) · pick / treceive (+scan = EANs, comma) · tddt · home · orders · suppliers · det · scan · list · tasks · requests · history · volantino · transfers · newtr (+scan, open register, box 1 = by the box) · bms · bmsstores · bmsorder (+find) · bmsitem (+open qty) · bmsstore (+store)
  * scan: a barcode, as if scanned (opens the item card) once the catalog is there.
  * fit: 0 = pages not fitted to the screen (as before 2026-12-19).
- * open (page orders): actions · book · book2 · register · arrived · notarrived · goodsin.
- * dockbook (+find) · dockday (+open pick, +find = supplier) · dockbooked · dockreceive · dockbolla (+open ok · bad · bad3 · name): the quick booking / receiving of 2026-12-20.
+ * open (page orders): arrived · notarrived · detail (+find) · new · suppliers.
+ * dockbook (+find = typed) · dockbookweek (+find = weeks from now, +open bms) · dockday (+find = supplier) · dockbooked · dockreceive · dockweek (+find = weeks from now, +open bms) · dockbolla (+open ok · bad · bad3 · part · refused · ask · names · done · donepart · donerefused, +find): booking / receiving (2026-12-29, OrdersPages.kt).
  * update: a version name, as if a newer app were on the platform (banner «Nuova versione» on Oggi).
  * In the real app (isTest = false) this does nothing.
  */
@@ -162,58 +162,11 @@ internal fun MainActivity.testHook(i: Intent?) {
             }
             "device" -> { tab = MainActivity.Tab.HOME; render(); main.postDelayed({ menu() }, 600); return }
             "scanpage" -> { tab = MainActivity.Tab.HOME; render(); showScanPage(); return }
-            // «Prenota scarico» / «Merce arrivata» (2026-12-20, DockScreen.kt): search (+find = typed) · days (+open pick) · booked ·
-            // who arrived · the note read by the real recognition on a drawn note (open ok · bad · bad3 = after three photos)
-            "dockbook", "dockday", "dockbooked", "dockreceive", "dockbolla" -> {
-                tab = MainActivity.Tab.HOME; render()
-                io.execute {
-                    val v = runCatching { api.fetchArrivals() }.getOrNull()
-                    main.post {
-                        arrivals = v; arrivalsAt = System.currentTimeMillis()
-                        val g = v?.let { Dock.groups(it.open) }.orEmpty()
-                        val find = i.getStringExtra("find").orEmpty()
-                        val two = g.firstOrNull { find.isNotEmpty() && Dock.norm(it.supplier).startsWith(Dock.norm(find)) }
-                            ?: g.firstOrNull { it.orders.size > 1 } ?: g.firstOrNull()
-                        when (page) {
-                            "dockbook" -> showBookSearch(find)
-                            "dockday" -> two?.let { showBookDay(it.supplier, it.orders) }
-                            "dockbooked" -> two?.let { showBooked(it.supplier, v?.today ?: "2026-12-22",
-                                CalSlot("day", "09:00", "18:00", 5, 3), "P-4821", 2, "1612 (BMS) e 1712") }
-                            "dockreceive" -> showReceivePick()
-                            "dockbolla" -> two?.orders?.firstOrNull()?.let { o ->
-                                when (TestHook.open) {
-                                    "bad" -> showReceive(o, test = false)
-                                    "bad3" -> { showReceive(o, test = false); main.postDelayed({ testRetakeBad() }, 9000); main.postDelayed({ testRetakeBad() }, 18000) }
-                                    "name" -> { showReceive(o, test = true); main.postDelayed({ testTypeReceiver("RONA") }, 9000) }
-                                    else -> showReceive(o, test = true)
-                                }
-                            }
-                        }
-                    }
-                }
-                return
-            }
-            "orders" -> if (TestHook.open != null) {
-                tab = MainActivity.Tab.ORDERS; render()
-                io.execute {
-                    val v = runCatching { api.fetchArrivals() }.getOrNull()
-                    main.post {
-                        arrivals = v
-                        val o = v?.open?.firstOrNull() ?: return@post
-                        when (TestHook.open) {
-                            // «Arrivati» / «Non arrivati» (2026-12-19) · the goods-in of the first order loaded with something missing
-                            "arrived" -> { ordersSeg = 1; render() }
-                            "notarrived" -> { ordersSeg = 2; render() }
-                            "goodsin" -> v.notArrived.firstOrNull()?.let { g -> render(); showGoodsIn(g.supplier, g.orderNo, g.on, g.invoices, g.lines) }
-                            "actions" -> { render(); arrivalActions(o) }
-                            "book" -> v.open.getOrNull(1)?.let { showBookDay(it.supplier, listOf(it)) }
-                            "book2" -> { TestHook.open = "pick"; showBookDay(o.supplier, listOf(o)) }
-                            "register" -> registerTest(o)
-                        }
-                    }
-                }
-                return
-            } else { tab = MainActivity.Tab.ORDERS; render() }
+            // «Prenota scarico» / «Merce arrivata» / «Ordini» (2026-12-29: OrdersPages.kt, BookPage.kt, ReceivePage.kt)
+            "dockbook", "dockbookweek", "dockday", "dockbooked", "dockreceive", "dockweek", "dockbolla" -> { tab = MainActivity.Tab.HOME; render(); testOrders(page, i.getStringExtra("find").orEmpty()); return }
+            // «Altri fornitori» (SuppliersPages.kt): state = what the fake platform says of the list of LA BRIANTINA
+            "supplier", "supday", "tocount" -> { testSuppliers(page, i.getStringExtra("state").orEmpty(), scan, i.getStringExtra("find").orEmpty()); return }
+            "orders" -> { tab = MainActivity.Tab.ORDERS; render(); if (TestHook.open != null) testOrders(page, i.getStringExtra("find").orEmpty()); return }
             null -> {}
             else -> {
                 tab = when (page) {
@@ -247,4 +200,102 @@ internal fun MainActivity.testHook(i: Intent?) {
             }
         }
     } else main.postDelayed({ open() }, 300)
+}
+
+private fun MainActivity.testSuppliers(page: String, state: String, scan: String?, find: String) {
+    val open = TestHook.open
+    tab = MainActivity.Tab.SUPPLIERS
+    api.supplierChanges = ""; supplierChanges = null; suppliers = null; suppliersRead = true; supplierDay = null; supplierSeg = 0
+    suppliersAt = System.currentTimeMillis()
+    toCount.replace(emptyList()); api.toCount = ""; api.countBase = emptyList()
+    io.execute {
+        val v = runCatching { api.testSuppliers(state) }.getOrNull()
+        main.post {
+            if (v == null || isDestroyed) return@post
+            suppliers = v; suppliersAt = System.currentTimeMillis()
+            toCount.replace(v.toCount); api.countBase = v.toCount.map { it.ean }
+            if (state.startsWith("prop")) sync(true)
+            if (page == "tocount") return@post showToCount()
+            if (page == "supday") {
+                when (open) { "all" -> supplierDay = 0; "empty" -> supplierDay = find.toIntOrNull() }
+                render()
+                if (open == "pick") main.postDelayed({ pickDay(SupplierOrders.dayOf(supToday())) }, 300)
+                scan?.let { e -> main.postDelayed({ onScan(e) }, 500) }
+                return@post
+            }
+            if (open == "offline") { suppliersBusy = true   // no Wi-Fi: nothing leaves
+                supChanges()["LABRIANTINA"] = SChange(emptyMap(), "send", System.currentTimeMillis()) }
+            supplierSeg = when (open) { "best" -> 1; "every" -> 2; else -> 0 }
+            openSupplier("LABRIANTINA")
+            main.postDelayed({
+                when (open) {
+                    "confirm" -> supCard("LABRIANTINA")?.let { confirmSupplier(it) }
+                    "nothing" -> supCard("LABRIANTINA")?.let { confirmNothing(it) {} }
+                    // an item in no Griglia: + find = the supplier picked, open pickprop = the choice of the supplier
+                    "prop", "pickprop" -> scan?.let { e -> onScan(e); main.postDelayed({ testProposal(find, open == "pickprop") }, 1200) }
+                    "below" -> confirmSupplier(supCard("LABRIANTINA")!!)
+                    "stock" -> { scan?.let { e -> onScan(e) }; pending?.let { it.mode = 1; showItem() } }
+                    else -> scan?.split(',')?.forEachIndexed { k, e -> main.postDelayed({ onScan(e) }, 400L * k) }
+                }
+            }, 500)
+        }
+    }
+}
+
+/** Opens one of the order pages with the orders of the (fake) platform; [find] = the supplier it begins with. */
+private fun MainActivity.testOrders(page: String, find: String) {
+    val open = TestHook.open
+    io.execute {
+        val v = runCatching { api.fetchArrivals() }.getOrNull()
+        main.post {
+            if (v == null || isDestroyed) return@post
+            arrivals = v; arrivalsAt = System.currentTimeMillis()
+            fun pick(l: List<AOrder>) = l.firstOrNull { find.isNotEmpty() && Dock.norm(it.supplier).startsWith(Dock.norm(find)) } ?: l.firstOrNull()
+            when (page) {
+                "dockbook" -> { Lists.query["book"] = find; showBookList() }
+                // as a week (+find = weeks from this one, +open bms)
+                "dockbookweek" -> { bookAt = find.toIntOrNull() ?: 1; if (open == "bms") ordersStore = 0; showBookWeek() }
+                "dockreceive" -> { Lists.query["receive"] = find; showReceiveList() }
+                // «Merce arrivata» as a week (+find = weeks from this one, +open bms)
+                "dockweek" -> { weekAt = find.toIntOrNull() ?: 0; if (open == "bms") ordersStore = 0; showReceiveWeek() }
+                "dockday" -> pick(if (find.isEmpty()) Orders.toBook(v.open, v.today) else v.open)?.let { showBook(it, { showBookList() }) }
+                "dockbooked" -> pick(v.open.filter { Orders.isBooked(it, v.today) })?.let { showBooked(it, null) }
+                "dockbolla" -> pick(Orders.comingToday(v.open, v.today).ifEmpty { v.open })?.let { testNote(it, open) }
+                else -> when (open) {
+                    "arrived" -> { ordersSeg = 1; render() }
+                    "notarrived" -> { ordersSeg = 2; render() }
+                    "detail" -> pick(v.open)?.let { showOrder(it) { render() } }
+                    "new" -> showNewOrder(Next.BOOK) { render() }
+                    "suppliers" -> showNewOrder(Next.BOOK, pick = true) { render() }
+                    else -> { ordersSeg = 0; render() }
+                }
+            }
+        }
+    }
+}
+
+private fun MainActivity.testNote(o: AOrder, open: String?) {
+    val who = "Anna Rossi"
+    val few = (o.boxes - 3).coerceAtLeast(1)
+    when (open) {
+        "done" -> return showRegistered(o, Orders.Receipt("full", true, "1842", o.boxes.coerceAtLeast(1), who, "", "", "", ""))
+        "donepart" -> return showRegistered(o, Orders.Receipt("partial", true, "1842", few, who, "3 colli di piatti piani", "", "", ""))
+        "donerefused" -> return showRegistered(o, Orders.Receipt("refused", true, "1842", 0, who, "", "damaged", "Bancale rovesciato", ""))
+    }
+    showReceive(o, camera = false) { showReceiveList() }
+    val t = testReceive ?: return
+    when (open) {
+        null -> {}
+        "bad" -> t.photo(false)
+        "bad3" -> for (n in 0..2) main.postDelayed({ t.photo(false) }, n * 9000L)
+        "names" -> main.postDelayed({ t.names() }, 500)
+        else -> {
+            t.photo(true)
+            main.postDelayed({
+                when (open) { "part" -> t.kind(1); "refused" -> t.kind(2) }
+                t.fill("1842", if (open == "part") few else o.boxes.coerceAtLeast(1), who)
+                if (open == "ask") main.postDelayed({ t.ask() }, 700)
+            }, 9000)
+        }
+    }
 }
