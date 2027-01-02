@@ -7,6 +7,7 @@ import { seed } from "@/db/seed";
 import type { SessionUser } from "@/lib/auth/site-access";
 import { BookingError } from "@/lib/booking/errors";
 import { addReceipt, publishOrders, receiptPhoto, receiptsAfter, scannerArrivals, storeArrivals } from "@/lib/store/arrivals";
+import { createBooking } from "@/lib/booking/service";
 import { addManualOrder, arrivalCalendar, bookArrival, cancelArrivalBooking, vehicleFor } from "@/lib/store/store-bookings";
 import { zonedToUtc } from "@/lib/time";
 
@@ -85,6 +86,22 @@ describe.skipIf(!url)("store bookings, manual orders, delivery notes (PostgreSQL
     expect(r.bookings).toEqual([expect.objectContaining({ extId: "A", date: "2026-12-03", slot: "day", status: "confirmed" })]);
   });
 
+  it("Saturday and Sunday: open for a scanner that asks, booked by the store; holidays and the carriers' site stay closed", async () => {
+    const c = await arrivalCalendar(db, scanner, 3, NOW, true);
+    const day = (d: string) => c.days.find((x) => x.date === d)!;
+    for (const d of ["2026-12-05", "2026-12-06"]) expect(day(d).slots).toEqual([{ slot: "day", time: "09:00", endTime: "18:00", capacity: 5, free: 5 }]);
+    expect(day("2026-12-08").slots).toEqual([]); // Immacolata
+    expect(day("2026-12-26").slots).toEqual([]); // Santo Stefano, a Saturday
+    const a = (await storeArrivals(db, staff, 3, NOW)).open.find((o) => o.supplier === "DOPLA")!;
+    const b = await bookArrival(db, scanner, 3, a.id, { date: "2026-12-05", pallets: 1 }, NOW);
+    expect(b).toMatchObject({ date: "2026-12-05", slot: "day" });
+    expect((await arrivalCalendar(db, scanner, 3, NOW, true)).days.find((x) => x.date === "2026-12-05")!.slots[0].free).toBe(4);
+    await expectCode(bookArrival(db, scanner, 3, a.id, { date: "2026-12-26" }, NOW), "SITE_CLOSED");
+    const carrier = { entityCode: 3, date: "2026-12-05", slot: "day", vehicleType: "van", pallets: 1, parcels: 0, carrierName: "X", contactEmail: "x@example.com", lang: "it" } as const;
+    await expectCode(createBooking(db, carrier, { now: NOW }), "SITE_CLOSED");
+    await expectCode(createBooking(db, carrier, { now: NOW, staff: { by: "Ufficio" } }), "SITE_CLOSED");
+  });
+
   it("moving a booking frees the old place; cancelling removes it; outside two months or on a closed day is refused", async () => {
     const { open } = await storeArrivals(db, staff, 3, NOW);
     const a = open.find((o) => o.supplier === "DOPLA")!;
@@ -93,7 +110,7 @@ describe.skipIf(!url)("store bookings, manual orders, delivery notes (PostgreSQL
     expect(moved.moved).toBe(true);
     const [o] = await db.select().from(booking).where(eq(booking.id, old));
     expect(o.status).toBe("cancelled");
-    await expectCode(bookArrival(db, staff, 3, a.id, { date: "2026-12-05", slot: "am" }, NOW), "SITE_CLOSED");
+    await expectCode(bookArrival(db, staff, 3, a.id, { date: "2026-12-08", slot: "am" }, NOW), "SITE_CLOSED");
     await expectCode(bookArrival(db, staff, 3, a.id, { date: "2027-03-01", slot: "am" }, NOW), "DATE_NOT_BOOKABLE");
     // Another store's scanner cannot touch it.
     await expectCode(bookArrival(db, otherScanner, 3, a.id, { date: "2026-12-07", slot: "am" }, NOW), "FORBIDDEN");

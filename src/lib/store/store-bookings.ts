@@ -22,11 +22,14 @@ import { actorOf, dockCodes, dockOrder, TZ, type ArrivalActor } from "./arrivals
 export const CALENDAR_DAYS = 61;
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
-/** The calendar of the store's dock: the next two months, half days with the places still free. */
-export async function arrivalCalendar(db: Db, who: ArrivalActor, code: number, now = new Date()) {
+/**
+ * The calendar of the store's dock: the next two months, half days with the places still free. `weekend` = Saturday and Sunday
+ * open too (the scanner asks for them since 2027-01-02; older apps do not and see them closed as before).
+ */
+export async function arrivalCalendar(db: Db, who: ArrivalActor, code: number, now = new Date(), weekend = false) {
   await actorOf(db, who, code);
   const today = localDate(now, TZ);
-  const days = await getCalendar(db, code, today, CALENDAR_DAYS, now);
+  const days = await getCalendar(db, code, today, CALENDAR_DAYS, now, { weekend });
   return {
     today,
     last: addDays(today, CALENDAR_DAYS - 1),
@@ -197,7 +200,7 @@ export async function bookArrival(db: Db, who: ArrivalActor, code: number, order
       notes: [`Prenotato dal negozio · ${actor.label}`, v.note].filter(Boolean).join(" · "),
       lang: "it",
     },
-    { now, staff: { by: `Negozio ${by}` } },
+    { now, staff: { by: `Negozio ${by}` }, weekend: true },
   );
   // the new place is taken: only now the old one is let go (a refused move keeps the booking it had)
   let moved = false;
