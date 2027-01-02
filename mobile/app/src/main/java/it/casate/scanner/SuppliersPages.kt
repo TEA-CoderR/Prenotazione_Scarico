@@ -603,19 +603,19 @@ private fun MainActivity.supplierFoot(c: SCard, again: () -> Unit): View {
     return f
 }
 
-/** «In lista €345 · minimo BMS €407 … mancano €62» over the bar. */
+/** «In lista €345 · minimo BMS €407 … mancano €62» over the bar; nothing in the list yet: «€676 · minimo €300 … ✓ Puoi ordinare», like the card. */
 private fun MainActivity.goalLine(c: SCard): View {
     val p = c.plan
     val g = SupplierOrders.goal(c)
     val v = ui.col()
     val r = ui.row()
-    r.addView(ui.text("In lista ", 14f, C.INK).oneLine(), ui.lp(w = WRAP))
-    r.addView(ui.text(g.now, 16f, C.INK, ui.bold).oneLine(), ui.lp(w = WRAP))
+    if (g.offer == null) r.addView(ui.text("In lista ", 14f, C.INK).oneLine(), ui.lp(w = WRAP))
+    r.addView(ui.text(g.offer?.substringBefore(" ·") ?: g.now, 16f, C.INK, ui.bold).oneLine(), ui.lp(w = WRAP))
     r.addView(ui.text(" · minimo " + (if (c.bms) "BMS " else if (p.bms) "diretta " else "") + g.min, 14f, C.MUTED).oneLine(), ui.lp(w = 0, weight = 1f))
-    r.addView(goalNote(g, 14f), ui.lp(w = WRAP, start = 6))
+    r.addView(if (g.offer == null) goalNote(g, 14f) else if (g.can) canOrder() else ui.text("Non ancora", 14f, C.MUTED, ui.bold).oneLine(), ui.lp(w = WRAP, start = 6))
     v.addView(r)
     val part = if (p.bms && c.direct) (p.share / p.min!!.value).toFloat() to "BMS " + SupplierOrders.minText(p.goal(false)!!) else null
-    v.addView(GoalBar(ui, g, part, if (part != null) "diretta " + SupplierOrders.minText(p.min!!) else ""), ui.lp(h = ui.dp(if (part == null) 6 else 30), top = if (part == null) 7 else 4))
+    v.addView(GoalBar(ui, g, part, if (part != null) "diretta " + SupplierOrders.minText(p.min!!) else "", light = true), ui.lp(h = ui.dp(if (part == null) 6 else 30), top = if (part == null) 7 else 4))
     return v
 }
 
