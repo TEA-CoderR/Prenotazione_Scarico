@@ -907,7 +907,7 @@ export function ArrivalsView() {
       return "board";
     }
   });
-  const [who, setWho] = useState<number | null>(null);
+  const [whoPicked, setWho] = useState<number | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
   if (!data) return <Loading error={error} />;
   const canRegister = me.user.role !== "buyer";
@@ -923,6 +923,8 @@ export function ArrivalsView() {
     } catch {}
   };
   const dock = data.dock ?? [];
+  // the filter belongs to the dock it was chosen on: after changing store it must not hide everything (2027-01-02)
+  const who = dock.some((d) => d.code === whoPicked) ? whoPicked : null;
   const mine = (o: Order) => who == null || o.entityCode === who;
   const all = groupArrivals(data.open.filter(mine), data.recent.filter(mine));
   const hit = (o: Order) => {

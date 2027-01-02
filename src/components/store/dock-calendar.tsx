@@ -276,7 +276,7 @@ export function CalendarView() {
     }
   });
   const [anchor, setAnchor] = useState<string | null>(null);
-  const [who, setWho] = useState<number | null>(null);
+  const [whoPicked, setWho] = useState<number | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
   const [pickedOrder, setPickedOrder] = useState<number | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
@@ -289,6 +289,8 @@ export function CalendarView() {
   const data = orders.data;
   const c = cal.data && cal.data.from === from ? cal.data : null;
   const dock = data?.dock ?? [];
+  // the filter belongs to the dock it was chosen on: after changing store it must not hide everything (2027-01-02)
+  const who = dock.some((d) => d.code === whoPicked) ? whoPicked : null;
   const whoName = dock.find((d) => d.code === who)?.name;
   const bookings = (c?.bookings ?? []).filter((b) => who == null || b.entityCode === who || b.orders.some((o) => o.store === whoName));
   if (!data || !at) return <Loading error={orders.error} />;
