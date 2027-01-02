@@ -120,9 +120,9 @@ internal class SearchList(private val a: MainActivity, private val detOnly: Bool
         val f = FrameLayout(a)
         val v = ui.row(Gravity.TOP)
         v.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12))
-        v.addView(ui.photo(r.ean, r.name, 48, C.MUTED, zoomable = false))
+        v.addView(ui.photo(r.ean, r.name, 48, C.MUTED))       // tap = bigger photo
         val c = ui.col()
-        c.addView(ui.text(r.name.ifEmpty { r.ean }, 15f, C.INK, ui.bold).lines(3).apply { setPadding(0, 0, if (r.fresh) ui.dp(30) else 0, 0) })
+        c.addView(ui.text(r.name.ifEmpty { r.ean }, 15f, C.INK, ui.bold).lines(3))
         val low = ui.row(Gravity.BOTTOM)
         val t = ui.col()
         t.addView(ui.text(r.ean, 13f, C.MUTED).oneLine())
@@ -135,7 +135,7 @@ internal class SearchList(private val a: MainActivity, private val detOnly: Bool
         ui.tap(v, 0) { open(r) }
         v.contentDescription = r.name + if (r.fresh) " · novità" else ""
         f.addView(v)
-        if (r.fresh) f.addView(Ribbon(a), FrameLayout.LayoutParams(ui.dp(46), ui.dp(46), Gravity.TOP or Gravity.END))
+        if (r.fresh) f.addView(Ribbon(a), FrameLayout.LayoutParams(ui.dp(40), ui.dp(40), Gravity.TOP or Gravity.START))
         return f
     }
 
@@ -288,7 +288,7 @@ internal class SearchList(private val a: MainActivity, private val detOnly: Bool
     private fun noRow(ean: String, name: String, note: String, onTap: () -> Unit): View {
         val v = ui.row()
         v.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
-        v.addView(ui.photo(ean, name, 48, C.MUTED, zoomable = false))
+        v.addView(ui.photo(ean, name, 48, C.MUTED))
         val c = ui.col()
         c.addView(ui.text(name.ifEmpty { ean }, 15f, C.INK, ui.bold).lines(2))
         c.addView(ui.text(listOf(ean, note).filter { it.isNotEmpty() }.joinToString(" · "), 13f, C.MUTED).lines(2), ui.lp(top = 3))
@@ -300,7 +300,7 @@ internal class SearchList(private val a: MainActivity, private val detOnly: Bool
     private companion object { const val MAX_NO = 60 }
 }
 
-/** «NOVITÀ» across the top right corner of a row. */
+/** «NOVITÀ» across the top left corner of a row; it lets the touch through to the photo. */
 private class Ribbon(c: Context) : View(c) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.BLUE }
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER; letterSpacing = 0.04f }
@@ -310,12 +310,12 @@ private class Ribbon(c: Context) : View(c) {
         val w = width.toFloat()
         val b = w * 0.43f                                  // how much of the edge the band takes
         band.rewind()
-        band.moveTo(0f, 0f); band.lineTo(b, 0f); band.lineTo(w, w - b); band.lineTo(w, w); band.close()
+        band.moveTo(w, 0f); band.lineTo(w - b, 0f); band.lineTo(0f, w - b); band.lineTo(0f, w); band.close()
         g.drawPath(band, fill)
         g.save()
-        g.rotate(45f, w / 2, w / 2)
-        ink.textSize = w * 0.205f
-        // the middle of the band: (w + b/2) / 2 from the left, (w − b/2) / 2 from the top, seen along the diagonal
+        g.rotate(-45f, w / 2, w / 2)
+        ink.textSize = w * 0.215f
+        // the middle of the band: (w − b/2) / 2 from the left and from the top, seen along the diagonal
         g.drawText("NOVITÀ", w / 2, w / 2 - b / 2 * 0.7071f - (ink.ascent() + ink.descent()) / 2, ink)
         g.restore()
     }
