@@ -400,6 +400,14 @@ object SupplierOrders {
 
 /** «Da contare» on the store's scanners: base = the list the server gave last; both sides' additions and removals are kept. */
 object CountSync {
+    const val STEP = 200
+    private val CODE = Regex("\\d{1,20}")
+    /** The server only keeps barcodes in digits; anything else stays on this scanner (and never blocks the rest). */
+    fun shared(ean: String) = CODE.matches(ean)
+    fun steps(add: List<ToCount.Item>, remove: List<String>): List<Pair<List<ToCount.Item>, List<String>>> {
+        val a = add.chunked(STEP); val r = remove.chunked(STEP)
+        return (0 until maxOf(a.size, r.size)).map { (a.getOrNull(it) ?: emptyList()) to (r.getOrNull(it) ?: emptyList()) }
+    }
     fun added(base: Collection<String>, now: Collection<String>) = now.filter { it !in base }
     fun removed(base: Collection<String>, now: Collection<String>) = base.filter { it !in now }
     /** The server's answer with what this scanner changed while it was being asked. */

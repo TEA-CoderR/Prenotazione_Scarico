@@ -606,6 +606,8 @@ class H(BaseHTTPRequestHandler):
             if self.command == "POST":
                 b = json.loads(self.body or b"{}")
                 if p.endswith("/count"):
+                    if max(len(b["add"]), len(b["remove"])) > 200 or not all(e.isdigit() and len(e) <= 20 for e in [x["ean"] for x in b["add"]] + b["remove"]):
+                        return self.send({"error": {"code": "VALIDATION", "message": "Dati non validi"}}, 400)   # like the platform
                     SUP_COUNT[0] += [{"ean": x["ean"], "name": x["name"], "by": "TC22", "at": iso(NOW)} for x in b["add"]]
                     SUP_COUNT[1] += b["remove"]
                 else:

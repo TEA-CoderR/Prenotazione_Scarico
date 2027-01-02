@@ -17,7 +17,7 @@ object Guide {
     data class Page(val image: String, val title: String, val points: List<String>)
     /** bms = only for the scanners of the BMS warehouse (their own app); the others only for the stores. */
     data class Release(val id: String, val title: String, val pages: List<Page>, val bms: Boolean = false, val manager: Boolean = false,
-                       /** Only where «Ordini e arrivi» is on (ORDERS_LIVE: the TEST app for now). */ val orders: Boolean = false)
+                       /** Only where «Ordini e arrivi» is on (ORDERS_LIVE). */ val orders: Boolean = false)
 
     // 2026-12-19: shown to stores (Colli), BMS and manager scanners (all three)
     private val COLLI = Page("guide_newtr_colli", "Trasferimenti a colli", listOf(
@@ -158,7 +158,18 @@ object Guide {
         "«Tramite BMS»: da solo il tuo negozio non arriva al minimo, si ordina insieme ad altri negozi. Il tuo minimo è più basso.",
         "Arrivato lì, «Invia» ti chiede: subito tramite BMS, o continui per la consegna diretta."))
 
+    // 2027-01-03: the first update of the stores with everything the TEST app had since 2026-12-29. Every scanner only shows
+    // the newest release by itself, so this one has the pages a store needs to start working; the rest stays in the menu.
+    private val LAUNCH = ORDERS_PAGES + listOf(BOOK_WEEK, WEEK, SUPPLIER_PAGES[0].copy(image = "guide_sup_bms"), SUGGESTED,
+        Page("guide_sup_lista", "Controlla e invia", listOf(
+            "In «Lista»: − e + cambiano i colli, a 0 l'articolo è fuori. Tocca il numero per scriverlo.",
+            "Manca qualcosa? Scansiona l'articolo o cercalo.",
+            "«Invia»: parte tutta la lista. Sotto il minimo non si può inviare: la lista resta salvata.")),
+        TOGETHER, SUPPLIER_PAGES[2], STRIP, RESULTS)
+
     val RELEASES = listOf(
+        Release("2027-01-03-nuova-app", "La nuova app", LAUNCH, orders = true),
+        Release("2027-01-03-gestione-nuova-app", "La nuova app", LAUNCH, manager = true),
         Release("2027-01-02-bms", "Ordinare insieme, tramite BMS", listOf(TOGETHER), orders = true),
         Release("2027-01-02-cerca", "Cerca cosa ordinare", listOf(RESULTS, BOOK_WEEK), orders = true),
         Release("2027-01-02-settimana", "La settimana", listOf(BOOK_WEEK, WEEK), orders = true),

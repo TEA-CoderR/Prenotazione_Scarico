@@ -304,7 +304,6 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ORDERS_LIVE = isTest                  // «Ordini e arrivi»: only in the TEST app for now (ModulesScreen.ORDERS_LIVE)
         catchCrashes()
         api = Api(this)
         ui = Ui(this)
@@ -493,7 +492,7 @@ class MainActivity : Activity() {
         afterRender?.invoke()
         afterRender = null
         main.post { focusSink() }
-        if (api.guideSeen != guideNow().id) main.postDelayed({ if (!fullScreen && !sheet.isOpen && (tab == Tab.SCAN || isBms)) maybeShowGuide() }, 600)
+        if (api.guideSeen != guideNow().id) main.postDelayed({ if (!fullScreen && !sheet.isOpen && (tab == Tab.SCAN || tab == Tab.HOME || isBms) && !(isManager && api.store < 0)) maybeShowGuide() }, 600)
     }
 
     internal var afterRender: (() -> Unit)? = null

@@ -52,7 +52,7 @@ internal fun MainActivity.syncSuppliers(then: ((Throwable?) -> Unit)? = null) {
     val at = api.store
     val sent = LinkedHashMap(supChanges())
     val base = api.countBase
-    val had = toCount.all()
+    val had = toCount.all().filter { CountSync.shared(it.ean) }
     val add = had.filter { it.ean !in base }
     val gone = CountSync.removed(base, had.map { it.ean })
     val old = suppliers
@@ -103,7 +103,7 @@ internal fun MainActivity.syncSuppliers(then: ((Throwable?) -> Unit)? = null) {
             if (said.isNotEmpty()) toast(said)
             then?.invoke(e ?: if (bad.isNotEmpty()) ApiError(400, "VALIDATION", said) else null)
             supRedraw()
-            if (toCount.all().any { it.ean !in api.countBase } && e == null) syncSuppliers()
+            if (toCount.all().any { CountSync.shared(it.ean) && it.ean !in api.countBase } && e == null) syncSuppliers()
         }
     }
 }

@@ -85,7 +85,7 @@ class Api(private val ctx: Context) {
 
     fun forget() {
         val e = prefs.edit().remove("token").remove("device").remove("store").remove("list_view").remove("pending").remove("etag")
-            .remove("kind").remove("stores").remove("store_at").remove("sup_pending").remove("count_base")
+            .remove("kind").remove("stores").remove("store_at").remove("sup_pending").remove("sup_direct").remove("count_base")
         for (k in prefs.all.keys) if (k.contains('@')) e.remove(k)
         e.apply()
         catalogFile.delete()
@@ -312,8 +312,11 @@ class Api(private val ctx: Context) {
     fun testSuppliers(state: String): SView = keepSuppliers(request("GET", "/api/scanner/suppliers?test=$state").second, null, store)
     fun postSupplier(supplier: String, c: SChange, old: SView?, at: Int = store): SView =
         SupplierOrders.calls(c).fold(old) { v, x -> keepSuppliers(request("POST", "/api/scanner/suppliers", SupplierOrders.changeJson(supplier, x).put("have", v?.planAt ?: "")).second, v, at) }!!
+    /** In steps of [CountSync.STEP]: the server takes at most that many at a time (a scanner used for months can have more). */
     fun postCount(add: List<ToCount.Item>, remove: List<String>, old: SView?, at: Int = store): SView =
-        keepSuppliers(request("POST", "/api/scanner/suppliers/count", JSONObject().put("add", JSONArray().apply { add.forEach { put(JSONObject().put("ean", it.ean).put("name", it.name)) } })
+        CountSync.steps(add, remove).fold(old) { v, (a, r) -> postCountStep(a, r, v, at) }!!
+    private fun postCountStep(add: List<ToCount.Item>, remove: List<String>, old: SView?, at: Int): SView =
+        keepSuppliers(request("POST", "/api/scanner/suppliers/count", JSONObject().put("add", JSONArray().apply { add.forEach { put(JSONObject().put("ean", it.ean).put("name", it.name.take(200))) } })
             .put("remove", JSONArray(remove)).put("have", old?.planAt ?: "")).second, old, at)
     var supplierChanges: String
         get() = prefs.getString(scoped("sup_pending"), "") ?: ""

@@ -227,6 +227,19 @@ class SupplierOrdersTest {
         assertEquals(listOf("2", "4"), CountSync.merge(listOf(i("1"), i("2")), listOf("1", "3"), listOf(i("3"), i("4"))).map { it.ean })
     }
 
+    /** A scanner used for months may have hundreds of them, and a code that is no barcode: the server refuses both in one call. */
+    @Test fun toCountGoesInStepsTheServerTakes() {
+        val add = (1..450).map { ToCount.Item("$it", "", 1) }
+        val s = CountSync.steps(add, listOf("7"))
+        assertEquals(listOf(200 to 1, 200 to 0, 50 to 0), s.map { it.first.size to it.second.size })
+        assertEquals(add, s.flatMap { it.first })
+        assertEquals(1, CountSync.steps(emptyList(), listOf("7")).size)
+        assertTrue(CountSync.shared("8001234567890"))
+        assertFalse(CountSync.shared("ABC12") || CountSync.shared("") || CountSync.shared("1".repeat(21)))
+        // what stays on this scanner only is not lost when the server answers
+        assertEquals(listOf("1", "ABC12"), CountSync.merge(listOf(ToCount.Item("1", "", 1)), listOf("1"), listOf(ToCount.Item("1", "", 1), ToCount.Item("ABC12", "", 1))).map { it.ean })
+    }
+
     // ---- ordering together through BMS (2027-01-02)
     private val together = SupplierOrders.parsePlans(JSONObject(json.replace(""""day":2,"min":{"unit":"eur","value":650}""", """"day":2,"how":"bms","share":100,"group":[2,3],"min":{"unit":"eur","value":650}""")).getJSONObject("plan"))[0]
 

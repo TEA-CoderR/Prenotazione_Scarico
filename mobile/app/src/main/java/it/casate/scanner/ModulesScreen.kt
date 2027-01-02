@@ -31,10 +31,9 @@ internal enum class Module(val title: String, val pic: Pics.Pic) {
     UFF("UFFICIO ACQUISTI", Pics.SEND),
 }
 
-/** «Ordini e arrivi» is not ready for the stores yet (2026-12-10, the office; 2026-12-19 still off): shown as «In arrivo a breve»
- *  like «Altri fornitori», nothing is downloaded. Only the TEST app («CASA&TE Test», never in the stores) shows the module as built,
- *  so its screenshots can be checked (MainActivity.onCreate sets it from isTest). */
-internal var ORDERS_LIVE = false
+/** Home with the six tiles, orders, booking, goods in, weekly suppliers (2026-12-29…2027-01-02): on for every scanner.
+ *  Off = the app as it was in 1.0.184 («In arrivo a breve»), should it ever have to go back quickly. */
+internal var ORDERS_LIVE = true
 
 // ---------------------------------------------------------------- data of «Ordini e arrivi» (cached)
 internal fun MainActivity.loadArrivals(force: Boolean = false) {
