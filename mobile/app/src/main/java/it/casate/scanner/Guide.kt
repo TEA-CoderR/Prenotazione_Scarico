@@ -147,7 +147,7 @@ object Guide {
         "In grigio chi viene per l'altro negozio: i posti sono gli stessi."))
 
     val RELEASES = listOf(
-        Release("2027-01-02-prenota-settimana", "Prenota scarico: la settimana", listOf(BOOK_WEEK), orders = true),
+        Release("2027-01-02-settimana", "La settimana", listOf(BOOK_WEEK, WEEK), orders = true),
         Release("2027-01-01-consigliati", "Consigliati e lista", listOf(SUGGESTED), orders = true),
         Release("2027-01-01-striscia", "Articolo di un'altra lista", listOf(STRIP), orders = true),
         Release("2027-01-01-vendite-anno", "Vendite: l'anno da gennaio", listOf(SALES_YEAR)),
